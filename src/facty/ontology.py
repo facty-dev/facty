@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 # ontology files live in the repo's .facty/ dir (machine-local, gitignored)
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 # ── Layer 1: STRUCTURE ──────────────────────────────────────────────────

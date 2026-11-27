@@ -37,6 +37,7 @@ STEP_MODES = {
     "load-facts": {"deterministic"},
     "ingest": {"deterministic", "free"},
     "sense": {"free"},
+    "explore": {"free"},      # the domain-exploration turn: extend the ontology
     "answer": {"ranked"},
 }
 

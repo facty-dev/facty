@@ -110,6 +110,29 @@ def _gate(fn):
 # ── db / bundle / keys ───────────────────────────────────────────────────────
 
 @app.command("init-db")
+def explore(case: str = typer.Argument(..., help="Case to explore"),
+              repo: str = typer.Option("jquery/jquery", help="Repository to extend the ontology for")):
+    """The exploration turn: discover domain-specific layers for this changeset.
+
+    Reads the project ontology (from ./facty research) and the case's changeset,
+    then asks: what domain concerns does THIS change touch that the base ontology
+    has no layer for? The output is DomainLayer docs, committed to the case branch.
+    """
+    from . import explore as explore_mod
+    from .ontology import ProjectOntology
+    onto = ProjectOntology.load(repo.replace("/", "-"))
+    if not onto:
+        _echo(f"no ontology for {repo}; run ./facty research {repo} first")
+        raise typer.Exit(1)
+    case_dir = _case_dir(case)
+    layers = explore_mod.explore(case_dir, onto)
+    if layers:
+        from .client import Client
+        c = Client(db=os.environ.get("TERMINUSDB_DB", "facty"))
+        c.insert_docs(layers, message=f"explore: {len(layers)} domain layer(s)")
+    _echo(json.dumps(layers, indent=1))
+
+
 def research(repo: str = "jquery/jquery", force: bool = False):
     """Research a repository and extract its project ontology (ADR-0014).
 

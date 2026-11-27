@@ -99,6 +99,20 @@ SCHEMA: list[dict] = [
      "support": {"@type": "Optional", "@class": "xsd:decimal"},
      "prunedBy": OPT_STR,
      "@key": {"@type": "Hash", "@fields": ["id"]}},
+    # ── project ontology layer: repo-specific, explored before judging ────
+    # DomainLayer captures what the BASE ontology doesn't cover: the specific
+    # concerns of this repo's domain (auth flows, API contracts, build
+    # conventions, whatever matters HERE). Populated by the exploration turn
+    # (induction), consumed by the pack's rules (deduction).
+    {"@type": "Class", "@id": "DomainLayer",
+     "id": "xsd:string",                      # slug: "api-contracts", "auth-flows"
+     "name": "xsd:string",                    # human-readable
+     "question": "xsd:string",                # what this layer answers about a changeset
+     "paths": {"@type": "Set", "@class": "xsd:string"},  # which files it concerns
+     "rules": {"@type": "Set", "@class": "xsd:string"},   # conventions, quoted
+     "source": OPT_STR,                       # where discovered: "file:line" or "PR#123"
+     "@key": {"@type": "Hash", "@fields": ["id"]}},
+
     # ── abductive base layer (ADR-0014) ────────────────────────────────────
     # The investigation itself as data. Members and separates are document
     # LINKS, not string sets -- relations as nodes are what makes WOQL path()
