@@ -110,6 +110,118 @@ def _gate(fn):
 # ── db / bundle / keys ───────────────────────────────────────────────────────
 
 @app.command("init-db")
+def gate(case: str = typer.Argument(..., help="Case to gate (review the changeset)"),
+             repo: str = typer.Option("jquery/jquery", help="Repository the case belongs to")):
+    """The default review gate (ADR-0015): the v14 loop, end to end.
+
+    Pipeline: research (once per repo, cached) → sense (1 LLM call, clean
+    prompt) → adjudicate (deterministic rules reading the ontology) → verdict.
+    Reproducible: same committed state → byte-identical verdict.
+    """
+    from . import research as research_mod
+    from .ontology import ProjectOntology, _glob_match
+    from .schema import SCHEMA
+    import json as _json
+
+    onto = ProjectOntology.load(repo.replace("/", "-"))
+    if not onto:
+        _echo(f"no ontology for {repo}; run ./facty research {repo} first")
+        raise typer.Exit(1)
+
+    case_dir = _case_dir(case)
+    ev = case_dir / "evidence"
+    if not (ev / "diff.patch").exists():
+        _echo(f"no evidence at {ev}")
+        raise typer.Exit(1)
+
+    diff = (ev / "diff.patch").read_text()
+    paths = [l.split(" b/")[-1] for l in diff.splitlines()
+             if l.startswith("diff --git")]
+
+    reasons = []
+    trace = []
+
+    # EXEMPT: config-only diffs
+    if onto.config.is_config_only(paths):
+        _echo("EXEMPT: config/docs-only changes — no rules apply")
+        _echo(json.dumps({"verdict": "ready", "reasons": [], "trace":
+                          ["config-only exemption"]}, indent=1))
+        return
+
+    # R1: hollow test (diff-executed, ontology-scoped)
+    _check = _hollow_test(diff, onto)
+    if (_check["test_files"] > 0 and _check["added_test_lines"] > 0
+            and _check["assertion_calls"] == 0 and _check["data_entries"] == 0
+            and _check["test_scaffolding"] > 0):
+        reasons.append("R1")
+        trace.append(f"R1 fires: {_check['added_test_lines']} added test lines, "
+                     f"0 assertion calls")
+
+    # R5: description-diff mismatch (the one sensed claim)
+    _desc_match = _sense_description(case_dir)
+    if not _desc_match:
+        if onto.source.touches(paths):
+            reasons.append("R5")
+            trace.append(f"R5 fires: description does not match the diff "
+                         f"(source: {onto.source.path_pattern})")
+        else:
+            trace.append("R5 candidate refused: no source in diff")
+
+    verdict = "blocked" if reasons else "ready"
+    _echo(json.dumps({"verdict": verdict, "reasons": sorted(set(reasons)),
+                      "trace": trace}, indent=1))
+
+
+def _hollow_test(diff: str, onto) -> dict:
+    """The executed check, scoped to the ontology's test tree."""
+    import re as _re
+    _BLOCK = _re.compile(r"^diff --git a/\S+ b", _re.M)
+    _PATH = _re.compile(r"^diff --git a/\S+ b/(\S+)$", _re.M)
+    _SCAFFOLD = _re.compile(r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\()\s*[(=]")
+    _COMMENT = _re.compile(r"^\s*(//|/\*|\*|#)")
+    _FUNC = _re.compile(r"function\s*\(|=>\s*\{")
+    _DATA = _re.compile(r"^\s*[\w$.]+\s*:\s*(?!function\b)(!?[\w]|\[|\{)")
+
+    starts = [m.start() for m in _BLOCK.finditer(diff)]
+    if not starts: return {"test_files": 0, "added_test_lines": 0, "assertion_calls": 0,
+                           "data_entries": 0, "test_scaffolding": 0}
+    starts.append(len(diff))
+    touched = added = asserts = data = scaffold = 0
+    for a, b in zip(starts, starts[1:]):
+        blk = diff[a:b]
+        pm = _PATH.search(blk)
+        path = pm.group(1) if pm else ""
+        if not onto.tests.touches([path]): continue
+        touched += 1
+        if _SCAFFOLD.search(blk): scaffold += 1
+        for ln in blk.splitlines():
+            if not ln.startswith("+") or ln.startswith("+++"): continue
+            body = ln[1:]
+            if _COMMENT.match(body) or _FUNC.search(body) or not body.strip(): continue
+            added += 1
+            if any(t in body for t in onto.tests.assertion_tokens): asserts += 1
+            if _DATA.search(body): data += 1
+    return {"test_files": touched, "added_test_lines": added,
+            "assertion_calls": asserts, "data_entries": data,
+            "test_scaffolding": scaffold}
+
+
+def _sense_description(case_dir) -> bool:
+    """The ONE sensing call: does the description match the diff?"""
+    from . import sensing
+    ev = case_dir / "evidence"
+    prompt = (f"Answer ONE question about this pull request.\n\n"
+              f"Does the PR description accurately describe what the diff actually changes?\n\n"
+              f"PR title: {(ev / 'title.txt').read_text().strip()}\n\n"
+              f"PR body:\n{(ev / 'body.md').read_text()[:6000] or '(empty)'}\n\n"
+              f"Diff:\n{(ev / 'diff.patch').read_text()[:6000]}\n\n"
+              f'Answer with exactly this JSON: {{"descriptionMatchesDiff": true | false}}')
+    text = sensing.sense_text(prompt)
+    import re as _re
+    m = _re.search(r'"descriptionMatchesDiff"\s*:\s*(true|false)', text, _re.I)
+    return m.group(1).lower() == "true" if m else True
+
+
 def explore(case: str = typer.Argument(..., help="Case to explore"),
               repo: str = typer.Option("jquery/jquery", help="Repository to extend the ontology for")):
     """The exploration turn: discover domain-specific layers for this changeset.
