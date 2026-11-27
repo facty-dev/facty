@@ -110,6 +110,19 @@ def _gate(fn):
 # ── db / bundle / keys ───────────────────────────────────────────────────────
 
 @app.command("init-db")
+def research(repo: str = "jquery/jquery", force: bool = False):
+    """Research a repository and extract its project ontology (ADR-0014).
+
+    One LLM call: reads the repo's tree, CONTRIBUTING, manifest, and merge
+    history, then drafts the ontology as typed JSON (source paths, test
+    framework, conventions, enforcement priors). Cached in .facty/ontologies/.
+    """
+    from . import ontology as onto_mod
+    from .research import research as _research
+    o = _research(repo, force=force)
+    _echo(o.to_json())
+
+
 def init_db(ref: OptRef = None):
     c = _client(ref)
     if not c.db_exists():
