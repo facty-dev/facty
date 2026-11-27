@@ -60,6 +60,13 @@ information — please contact support."*
 **Liability always flows back to the humans accountable for the decisions
 they make, regardless of their tool choices.**
 
+**Scope:** this is a claim about *personhood and liability*, not about
+architecture. In the software sense an "agent" is a tool loop with tools
+enabled — a perfectly good thing to build, and a supported client of the engine
+under the `exploratory` profile ([ADR-0013](adr/0013-run-spectrum.md)). The
+claim is only that such a loop cannot be a moral or legal agent, and that its
+outputs do not move responsibility away from the human who shipped it.
+
 This is not a limitation of current technology — it is a category error to
 attribute these properties to statistical models. An LLM is a very
 sophisticated **n-gram approximator**. It retrieves and recombines patterns
@@ -126,6 +133,25 @@ The corrected framing:
 Even marketing departments — which "take more risks" — do not want undue
 liability. The Air Canada case was a customer service chatbot, not a
 high-stakes legal system. Liability exposure is universal.
+
+### What is *not* fixed: who drives the exploration
+
+The correction above is about the **verdict** — determinism there is not a
+dial. It says nothing about how the work *around* the verdict is driven, and
+that is a spectrum ([ADR-0013](adr/0013-run-spectrum.md)):
+
+- `frozen` — a signed pack, a deterministic pipeline, the engine decides.
+- `assisted` — the LLM proposes rules, hypotheses, and facts; a human signs;
+  the engine decides.
+- `exploratory` — an agent loop with tools and the `facty mcp` server, free to
+  author rules and queries per case; the engine stays the oracle, and its
+  verdicts are labelled non-authoritative.
+
+Across all three, every LLM output that can influence a verdict is committed as
+a typed artifact first, so the verdict always replays: determinism by
+construction for the decision, reproducibility by recording for the search.
+What we rejected was *determinism as a marketing setting* — not exploration as
+a working mode.
 
 ---
 
@@ -275,6 +301,7 @@ full reasoning trace (no black boxes).
 | **Determinism** | The engine owns the verdict. Every decision is replayable. |
 | **Auditability** | The reasoning trace is the explanation. No black boxes. |
 | **LLM as tool** | LLMs sense and propose; they never decide. |
+| **Configurable exploration** | The run may be as agentic as you like; the verdict never is. |
 | **Human accountability** | Liability flows to humans, regardless of tool choices. |
 | **No AI personhood** | LLMs are not conscious, not morally agentic, not legal persons. |
 | **Soundness critics** | The symbolic layer is the programmatic stand-in for human critics. |
@@ -286,6 +313,7 @@ full reasoning trace (no black boxes).
 ## See also
 
 - [ADR-0003: Detective DSS — neurosymbolic core](adr/0003-detective-dss-neurosymbolic-core.md) — the architecture
+- [ADR-0013: the run spectrum](adr/0013-run-spectrum.md) — exploration modes vs the verdict invariant
 - [vision.md](vision.md) — the method's philosophical foundations
 - [PRD-005: Neurosymbolic Bridge](prd/PRD-005-neurosymbolic-bridge.md) — LLM + structured data
 - [LLM-Modulo paper (Kambhampati et al., 2024)](https://arxiv.org/abs/2402.01817) — LLMs can't plan, but can help planning

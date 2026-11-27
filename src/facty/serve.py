@@ -18,6 +18,8 @@ snapshot with no PyPI at runtime.
 from __future__ import annotations
 
 import json
+import select
+import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -133,11 +135,38 @@ def make_handler(get_client):
                 self.wfile.write(payload.encode())
                 self.wfile.flush()
 
+            def beat():
+                # A closed tab only surfaces as BrokenPipe on a *write*. With no
+                # commits to send there is nothing to write, so a dead watcher
+                # would poll TerminusDB once a second forever. The keepalive is
+                # what makes the socket fail and ends this thread.
+                self.wfile.write(b": keepalive\n\n")
+                self.wfile.flush()
+
+            def client_gone() -> bool:
+                # An SSE client sends nothing, so anything readable is either a
+                # half-close (EOF) or garbage: both mean stop. Checking the
+                # socket is immediate, where a write only fails after a second
+                # round trip -- a dead watcher would otherwise poll forever.
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                if not readable:
+                    return False
+                try:
+                    return self.connection.recv(1, socket.MSG_PEEK) == b""
+                except OSError:
+                    return True
+
             try:
                 send("state", ops_mod.state(get_client(), case))
                 seen = {c.get("identifier") for c in ops_mod.log(get_client(), case)["log"]}
+                last_beat = time.monotonic()
                 while True:
                     time.sleep(1.0)
+                    if client_gone():
+                        break
+                    if time.monotonic() - last_beat >= 15.0:
+                        beat()
+                        last_beat = time.monotonic()
                     log = ops_mod.log(get_client(), case)["log"]
                     fresh = [c for c in log if c.get("identifier") not in seen]
                     for c in fresh:

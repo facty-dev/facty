@@ -58,7 +58,7 @@ the turn-mode semantics are in the README's data-flow diagram and ADR-0010 §3.)
     `vibe -p` one-shot remains as the no-dependency fallback backend
     (`FACTY_SENSE_BACKEND=vibe`). No TUI, no tmux in any automated path.
 
-## Why no ReAct / LLM-as-judge (the framework rule)
+## Why the engine owns the verdict (and where agents are welcome)
 
 The rule is **not** "no agentic frameworks" — it is: no framework that imposes
 a **ReAct tool loop** (LLM picks the next action) or an **LLM-as-judge** (LLM
@@ -86,6 +86,13 @@ LLM-as-judge — in the verdict path that means no LLM at all (ADR-0003); in
 non-verdict flows (interview FSM, sensing, codemode) the LLM may act only
 inside designated nodes whose outputs are gated through the ops layer (typed,
 committed, replayable).
+
+Scoped by [ADR-0013](adr/0013-run-spectrum.md): that rule governs the **verdict
+path** and anything that becomes an authoritative, signed artifact. An
+exploratory agent loop — tools enabled, the LLM authoring rules or queries per
+case — is a supported *client* of the engine (`facty mcp`), provided every step
+commits a Turn and its verdicts are labelled non-authoritative. Frozen packs
+for production; agent loops for finding out what the rules should be.
 
 ## The Sherlock loop on TerminusDB
 

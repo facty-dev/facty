@@ -497,3 +497,75 @@ Facts that touch our decision:
   Mermaid via `Graph.render()` (no `mermaid_code` in this version). Rule kept:
   in-process executor only — every node commits its Turn doc via
   `turn.execute_one_turn`, TDB stays the system of record.
+
+## pydantic-ai `durable_exec` — explored 2026-11-26 (PO question), NOT adopted now
+
+Live-verified against the installed pin (**pydantic-ai 2.63.0** slim + mistral
+extra, Python 3.14 — read from `.venv`, not docs):
+
+- `pydantic_ai.durable_exec` ships in 2.63.0 with no extra install. The core
+  is a **capability attached to an Agent** (`BaseDurabilityCapability` +
+  `DurableOperationBackend`, two tiers: `CallableOperationBackend` /
+  `RegisteredOperationBackend`). The durable unit is an **agent run**, not a
+  graph: journaled operations = model requests, message compaction,
+  event-stream handlers, toolset call/get-tools/validate (incl. MCP),
+  workspace calls, capability operations. IDENTITY/JSON codecs; persisted op
+  names (`JournalOperationNamer`) are compatibility data, never renamed
+  casually. **It does NOT make pydantic-graph FSMs durable** — the interview
+  FSM's durability stays its per-node Turn commits.
+- Engines are lazy subpackages raising instructive ImportError without the
+  extra: `temporal` (`temporalio`; sandboxed workflow runner, replay-isolation
+  guard), `dbos` (`dbos>=2.10.0`; `DBOSDurability` "routes model requests,
+  MCP I/O, and event handlers through DBOS steps" — active only inside our
+  own `@DBOS.workflow`; outside a workflow the run is a normal non-durable
+  agent run), `prefect` (server-based). Package-internal AGENTS.md names
+  Temporal/DBOS/Prefect/Restate as compatibility targets — no Restate engine
+  in this version. None of the three SDKs is installed in our venv.
+- Harness docs (pydantic.dev durable-execution/workspaces pages — **newer
+  than our 2.63.0 pin, treat UX details as version-drifted until pinned**):
+  durable runs record the workspace reference and any worker's replay
+  reattaches to that environment (`conversation_id_from_run_id` ties message
+  history across workflows); DBOS workspace runs execute tool calls
+  sequentially — recovery replays each recorded result; Temporal replay
+  re-runs approval listeners, so external effects must be idempotent (same
+  discipline as our ops gate). The supported-workspaces table includes
+  **"Smol Sandbox — a smolvm microVM on your machine"** (Apple-silicon Mac or
+  Linux+KVM) as a first-class harness workspace — upstream has absorbed our
+  isolation substrate into the harness line. Relevant only if/when we adopt
+  `pydantic-ai-harness`, not in the 2.63.0 slim pin.
+- DBOS external facts (dbos.dev): checkpoints completed steps in **Postgres**
+  ("workflows, background jobs, queues, scheduling directly inside your
+  application, using your existing Postgres database"); suspends long-waiting
+  workflows to the database and resumes after crash/restart. **dbos package
+  not installed here — license + Postgres schema need a live check before any
+  adoption commit.**
+- Evaluation vs our stack (matched against `turn.py`/`interview.py` as read):
+  the dialogic journey's *epistemic* state stays on the case branch (Turn
+  docs; frames derivable; replay = branch + `FACTY_SENSE=cache` — unchanged).
+  `durable_exec` would own only the *mechanical* loop: sensing/tool-call
+  retries without duplicate spend, multi-day slot waits (workflow suspension
+  instead of the current client-held `awaiting` handshake — `execute_step`
+  returns options and commits nothing, the UI re-invokes with
+  `--choice/--value`), crash-resume of exploratory agent runs (ADR-0013
+  `exploratory` profile) and codemode retry loops. The interview FSM at
+  current scale needs none of it: a crash costs ≤ one turn; `next_step`
+  resumes from the branch.
+- Adoption rule if/when the exploratory profile is scheduled: the journal
+  never holds decision state (extends the pydantic-graph "no second
+  persistence" rule) — a frame/topic push happens only after its Turn
+  commits; journaled LLM steps must replay identical under `FACTY_SENSE=cache`
+  (resume-consistency check in selftest). Engine order: DBOS first (library +
+  Postgres, no server; costs one extra system DB in the SmolVM image, baked at
+  build time), Temporal only for fleet-scale hosted multi-day runs, Prefect
+  last (server overlaps `serve.py`, adds nothing we need).
+- What `durable_exec` does NOT solve: the topic-stack/frame artifact itself.
+  A Frame/TopicStack doc type on the case branch (frame = deterministic
+  function of committed state: forward/backward chaining results, hypothesis
+  rankings/priors, constraint solutions) is an artifact-model design task
+  that comes first; durability coordinates the journey through frames, TDB
+  stores them.
+- Decision: keep pydantic-graph for the interview loop; revisit `durable_exec`
+  (+DBOS) when ADR-0013 moves the exploratory profile from proposed to
+  scheduled. Sources: installed `.venv/.../pydantic_ai/durable_exec/` tree
+  (incl. its internal AGENTS.md) + METADATA extras, pydantic.dev harness
+  docs (durable-execution, workspaces), dbos.dev.

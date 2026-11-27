@@ -66,11 +66,14 @@ schema = ontology, enforced on every write).
 1. **The engine owns the verdict.** The LLM senses and proposes; the
    symbolic engine verifies, chains, prunes, and decides. Never put an
    LLM call in the verdict path (LLM-Modulo; ADR-0003 §1). Rules take
-   precedence over probabilities. Agentic frameworks/libraries are allowed
-   only if they impose no ReAct loop and no LLM-as-judge (PO rule,
-   2026-11-17) — in the verdict path that means no LLM at all; elsewhere the
-   LLM may act only in designated nodes whose outputs are gated through the
-   ops layer (typed, committed, replayable).
+   precedence over probabilities. The verdict *function* is pure; the *run*
+   around it is a configurable spectrum — `frozen` / `assisted` /
+   `exploratory` (ADR-0013). No ReAct loop and no LLM-as-judge in the verdict
+   path; an exploratory agent loop elsewhere is a supported client of the
+   engine (that is what `facty mcp` is for). Whatever the profile, every LLM
+   output that can influence a verdict is gated through the ops layer first
+   (typed, committed, replayable), and exploratory verdicts are labelled
+   non-authoritative.
 2. **SmolVM, not gondolin.** The retired gondolin/pi runtime is gone (ADR-0005);
    isolation is one SmolVM machine booted from the root `Dockerfile`
    (`docker build -t facty . && docker save facty | smolvm machine run --net --image - -- bash`,
@@ -262,8 +265,9 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 ### Agent runtime facts (post-ADR-0005)
 
 - The LLM surface is the **Vibe CLI** with project profiles in `.vibe/agents/`
-  (default dev model `deepseek-v4-1-flash-1017` — open-weight, Mistral-hosted,
-  1M window; `mistral-large-4-0` kept as a second row for the profiles)
+  (default dev model `zai-glm-5-3` — open-weight, Mistral-hosted, 1M window; PO
+  default since 2026-11-25, previously `deepseek-v4-1-flash-1017`, kept as a
+  config row)
   alias; `thinking = "high"`
   for dev/pack-authoring — the highest level mistral-large-4 supports — and
   `"low"` pinned on the `sensing` profile to keep the machine loop cheap). Machine-driven LLM calls go through pydantic-ai

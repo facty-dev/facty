@@ -8,17 +8,27 @@
 # like max_context_length are fine here too: one-shot sensing prompts are tiny,
 # so a larger window only moves the compaction threshold, never the cost.
 #
-# Default dev model: DeepSeek V4.1 Flash (open-weight, Mistral-hosted; 1M
-# window) — PO's current working model, and open-weights-first per AGENTS.md
-# rule 10. Both rows below carry the same window/threshold so switching models
-# via `/model` never changes the compaction headroom. No custom aliases: keys
-# are canonical catalogue ids (see the resume-pin note at the bottom).
-active_model = "deepseek-v4-1-flash-1017"
+# Default dev model: GLM 5.3 (open-weight, Mistral-hosted; 1M window) — PO's
+# current working model (2026-11-25), open-weights-first per AGENTS.md rule 10.
+# All three rows carry the same window/threshold so switching models via
+# `/model` never changes the compaction headroom. No custom aliases: keys are
+# canonical catalogue ids. DeepSeek V4.1 Flash is kept as the second row.
+active_model = "zai-glm-5-3"
 
 # No co-authorship attribution in commit messages (PO, 2026-11-03).
 # Top-level key (env alt: VIBE_INCLUDE_COMMIT_SIGNATURE=false) — under [[models]]
 # it is not a Vibe setting and warns at startup.
 include_commit_signature = false
+
+# GLM 5.3 — the PO's default dev model (served by Mistral's API, catalogue id
+# zai-glm-5-3). Same window/threshold as the other rows; thinking "max" is the
+# highest level it lists.
+[[models]]
+name = "zai-glm-5-3"
+provider = "mistral"
+thinking = "max"
+max_context_length = 1048576
+auto_compact_threshold = 880000
 
 # DeepSeek V4.1 Flash — open-weight model served by Mistral's API (catalogue id
 # deepseek-v4-1-flash-1017, "Mistral Hosted"). Window 1,048,576 per the live
@@ -51,15 +61,3 @@ thinking = "high"
 max_context_length = 1048576
 auto_compact_threshold = 880000
 
-# RESUME PIN (vibe 3.1.3): each session snapshots `active_model` into its
-# metadata at creation and, on resume, restores it via the runtime-overrides
-# layer — which outranks project config AND VIBE_* env vars
-# (app_server/_session_model.py + _unified_harness_backend_adapter.py
-# `_apply_restored_pin`; layer order in core/config/default_orchestrator.py).
-# That is why every model you switch between must keep a proper [[models]] row
-# here (name = canonical id, no alias): a resumed session pinned to a model
-# with no row falls back with a "settings ignored / not available" notice.
-# Do NOT add a row whose `name` is an alias (e.g. mistral-large-4-0-3): an alias
-# that is itself a model key resolves to nothing (_model_aliases.py) and the
-# literal routed name is rejected by the API ("Invalid model", code 1500).
-# In a resumed session you can always re-pin with `/model <canonical-id>`.

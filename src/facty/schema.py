@@ -99,6 +99,23 @@ SCHEMA: list[dict] = [
      "support": {"@type": "Optional", "@class": "xsd:decimal"},
      "prunedBy": OPT_STR,
      "@key": {"@type": "Hash", "@fields": ["id"]}},
+    # ── abductive base layer (ADR-0014) ────────────────────────────────────
+    # The investigation itself as data. Members and separates are document
+    # LINKS, not string sets -- relations as nodes are what makes WOQL path()
+    # able to traverse "which rivals does this test split".
+    {"@type": "Class", "@id": "RivalSet",
+     "id": "xsd:string", "question": "xsd:string",
+     "exhaustive": OPT_STR,          # declared | unknown -- an unknown set must say so
+     "members": {"@type": "Set", "@class": "Hypothesis"},
+     "@key": {"@type": "Hash", "@fields": ["id"]}},
+    {"@type": "Class", "@id": "Test",
+     "id": "xsd:string", "description": "xsd:string",
+     "kind": "xsd:string",          # measure | run | read | compare
+     "cost": "xsd:string",          # low | medium | high
+     "executedBy": OPT_STR,         # ops-layer tool name; execution is not ontology
+     "separates": {"@type": "Set", "@class": "Hypothesis"},
+     "@key": {"@type": "Hash", "@fields": ["id"]}},
+
     {"@type": "Class", "@id": "Constraint",
      "id": "xsd:string", "type": "xsd:string",           # eliminate | support
      "hypothesis": "xsd:string",

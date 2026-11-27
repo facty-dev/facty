@@ -20,7 +20,7 @@ so the verdict path stays deterministic.
 Env:
   FACTY_SENSE         "live" (default) | "cache"
   FACTY_SENSE_BACKEND "pydantic" (default if importable) | "vibe"
-  FACTY_MODEL         default "mistral-large-4"  (pydantic: "mistral:<model>")
+  FACTY_MODEL         default "zai-glm-5-3"  (pydantic: "mistral:<model>")
   FACTY_THINKING      default "low"  (pydantic model_settings.thinking; machine loop stays cheap)
   VIBE_BIN            default "vibe"
   MISTRAL_API_KEY     picked up by pydantic-ai's mistral provider / vibe auth
@@ -118,7 +118,7 @@ def _cached(key: str, produce, op: str = "sense") -> str:
             raise RuntimeError(f"FACTY_SENSE=cache but no cached response at {cpath}")
         _metric(op, "-", 0.0, None, cached=True)
         return json.loads(cpath.read_text())["text"]
-    model = f"mistral:{os.environ.get('FACTY_MODEL', 'mistral-large-4')}"
+    model = f"mistral:{os.environ.get('FACTY_MODEL', 'zai-glm-5-3')}"
     print(f"[sense] {op} → {model} (prompt {len(key)} chars) …", file=sys.stderr)
     t0 = time.monotonic()
     text, usage = produce()
@@ -145,7 +145,7 @@ def _sense_pydantic(prompt: str, output_type):
     from pydantic_ai import Agent
 
     _maybe_logfire()
-    model = f"mistral:{os.environ.get('FACTY_MODEL', 'mistral-large-4')}"
+    model = f"mistral:{os.environ.get('FACTY_MODEL', 'zai-glm-5-3')}"
     # Machine loop: low thinking (extraction, not deliberation) regardless of
     # any CLI-level model config — pydantic-ai reads no vibe config; the model
     # name and these settings are the whole machine-loop config.
@@ -185,7 +185,7 @@ def _sense_vibe(prompt: str) -> str:
     """Fallback backend: one-shot headless Vibe CLI call (no tools, single turn)."""
     vibe = os.environ.get("VIBE_BIN", "vibe")
     env = dict(os.environ)
-    env.setdefault("VIBE_ACTIVE_MODEL", "mistral-large-4-0")  # canonical id (project config row)
+    env.setdefault("VIBE_ACTIVE_MODEL", "zai-glm-5-3")  # canonical id (project config row)
     cmd = [
         vibe, "-p", f"{SYSTEM_INSTRUCTION}\n\n{prompt}",
         "--agent", "sensing",

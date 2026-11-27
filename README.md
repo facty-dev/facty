@@ -73,12 +73,27 @@ Every step of a run is a committed **turn** with an explicit determinism mode
 | `free` | LLM sensing only — facts carry `confidence` + `source` | from the disk cache (`FACTY_SENSE=cache`) |
 
 The questionnaire loop (engine asks, you or the LLM answer) runs as a typed
-pydantic-graph — no ReAct loops, no LLM-as-judge; the verdict path never calls
-an LLM, a clock, or randomness, so same committed state → byte-identical verdict
+pydantic-graph; the verdict path never calls an LLM, a clock, or randomness, so
+same committed state → byte-identical verdict
 (`./facty selftest` asserts this). That's not a preference, it's the product:
 in *Moffatt v. Air Canada* a chatbot invented a refund policy and the airline
 was held liable — here that failure mode is structurally impossible. See
 [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md).
+
+### Run profiles
+
+The verdict function is pure in every profile; what varies is how much of the
+run the LLM drives ([ADR-0013](docs/adr/0013-run-spectrum.md)):
+
+| Profile | Pack | Loop | Who decides | Replay |
+|---|---|---|---|---|
+| `frozen` | signed, frozen for the run | deterministic pipeline | the engine | byte-identical from the branch |
+| `assisted` | the LLM proposes, a human signs | pipeline + sensing | the engine | committed artifacts + `FACTY_SENSE=cache` |
+| `exploratory` | the LLM may author rules and queries per case | agent loop + `facty mcp` | the engine is the oracle; verdicts are marked non-authoritative | replay-from-record |
+
+Exploration feeds the pack: a finding becomes a rule, the rule is signed, the
+case is re-decided under `frozen` — and then it replays. Determinism by
+construction for the decision, reproducibility by recording for the search.
 
 ## Demo cases
 
