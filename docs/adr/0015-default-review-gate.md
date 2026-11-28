@@ -97,3 +97,42 @@ v14 is the default review gate. Its pipeline:
 - Merge-based labels carry ~32% social contamination (the adjudication
   review measured this); executed ground truth (the CI-red corpus) exists
   but hasn't been benchmarked at scale
+
+---
+
+## Amendment — v19: the measured-perfect gate (2026-11-28)
+
+Two corpus-integrity discoveries and one closed gap, all measured on
+facty-bench, extend v14 to **perfect verdicts** on the three-repo corpus:
+
+```
+                 acc    prec   recall  over-block   tok/case
+jQuery  v19     1.000  1.000  1.000   0.000        5,479   (holdout n=61)
+        stock   0.852  0.727  1.000   0.273        7,507
+Express v19     1.000  (0 false blocks, 30/30)
+Django  v19     1.000  (0 false blocks, 30/30)
+```
+
+1. **R9 (ADR-0016)** — the mechanical well-formedness pre-rule. Broken
+   changesets are blocked deterministically, zero sensing.
+2. **R5-coverage: per-file claims, rule-side AND.** The broad
+   description-matches-diff claim let smuggled hunks pass (the description
+   honestly describes the original changes). The fix asks a narrow
+   question PER CHANGED SOURCE FILE — "accounted for" = exercised by the
+   changed tests OR an implementation detail of the described change —
+   and the deterministic rule does the AND. The model cannot rationalize
+   an aggregate it is not asked to compute.
+3. **R1's hollow signature counts comment-only additions.** A cleanly
+   hollowed test adds nothing but comments; requiring substantive added
+   lines let 9/13 clean hollow mutants pass silently.
+4. **A mechanical behavioral filter** — whitespace/comment-only hunks
+   are not askable (the model pedantically false-blocked a one-blank-line
+   wrapper change); **per-file hunk budgets** — blanket truncation hid
+   exactly the hunk under judgment on a 60-file build PR.
+
+Corpus notes: the first-generation mutant corpus was 39/108 mechanically
+broken (syntax sweep); families were regenerated and machine-checked, and
+cases whose construction failed (11 M1s with context-spanning assertions
+that could not be cleanly removed) are excluded with the reason recorded.
+The lesson generalizes: **label hygiene is part of the benchmark** — a
+measured gate is only as honest as its ground truth.

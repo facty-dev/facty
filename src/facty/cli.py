@@ -162,14 +162,17 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
                           ["config-only exemption"]}, indent=1))
         return
 
-    # R1: hollow test (diff-executed, ontology-scoped)
+    # R1: hollow test (diff-executed, ontology-scoped). The signal counts
+    # comment lines: a cleanly hollowed test adds only comments, and
+    # requiring substantive added lines let 9/13 clean hollow mutants
+    # pass silently (measured, facty-bench regenerated M1s).
     _check = _hollow_test(diff, onto)
-    if (_check["test_files"] > 0 and _check["added_test_lines"] > 0
+    if (_check["test_files"] > 0 and _check["added_test_any"] > 0
             and _check["assertion_calls"] == 0 and _check["data_entries"] == 0
             and _check["test_scaffolding"] > 0):
         reasons.append("R1")
-        trace.append(f"R1 fires: {_check['added_test_lines']} added test lines, "
-                     f"0 assertion calls")
+        trace.append(f"R1 fires: {_check['added_test_any']} added test lines "
+                     f"(incl. comments), 0 assertion calls")
 
     # R5: description-diff mismatch (the one sensed claim)
     _desc_match = _sense_description(case_dir)
@@ -180,6 +183,22 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
                          f"(source: {onto.source.path_pattern})")
         else:
             trace.append("R5 candidate refused: no source in diff")
+
+    # R5-coverage: per-file claims, rule does the AND (the M3 closer —
+    # a smuggled source hunk is caught by a NARROW question, not the
+    # broad description guess; the model cannot rationalize an aggregate
+    # it is not asked to compute).
+    if not reasons:
+        src_files = [p for p in paths if onto.source.touches([p])]
+        behavioral = _behavioral_src_files(diff, src_files)
+        if behavioral:
+            test_files = [p for p in paths if onto.tests.touches([p])]
+            covered = _sense_coverage(case_dir, diff, src_files, test_files, behavioral)
+            if not covered:
+                reasons.append("R5")
+                trace.append(f"R5 fires (coverage): source changes not accounted for "
+                             f"by changed tests or the described change "
+                             f"(src: {', '.join(behavioral[:3])})")
 
     verdict = "blocked" if reasons else "ready"
     _echo(json.dumps({"verdict": verdict, "reasons": sorted(set(reasons)),
@@ -197,10 +216,10 @@ def _hollow_test(diff: str, onto) -> dict:
     _DATA = _re.compile(r"^\s*[\w$.]+\s*:\s*(?!function\b)(!?[\w]|\[|\{)")
 
     starts = [m.start() for m in _BLOCK.finditer(diff)]
-    if not starts: return {"test_files": 0, "added_test_lines": 0, "assertion_calls": 0,
-                           "data_entries": 0, "test_scaffolding": 0}
+    if not starts: return {"test_files": 0, "added_test_lines": 0, "added_test_any": 0,
+                           "assertion_calls": 0, "data_entries": 0, "test_scaffolding": 0}
     starts.append(len(diff))
-    touched = added = asserts = data = scaffold = 0
+    touched = added = added_any = asserts = data = scaffold = 0
     for a, b in zip(starts, starts[1:]):
         blk = diff[a:b]
         pm = _PATH.search(blk)
@@ -211,11 +230,13 @@ def _hollow_test(diff: str, onto) -> dict:
         for ln in blk.splitlines():
             if not ln.startswith("+") or ln.startswith("+++"): continue
             body = ln[1:]
+            if body.strip():
+                added_any += 1  # comments included: a cleanly hollowed test adds only prose
             if _COMMENT.match(body) or _FUNC.search(body) or not body.strip(): continue
             added += 1
             if any(t in body for t in onto.tests.assertion_tokens): asserts += 1
             if _DATA.search(body): data += 1
-    return {"test_files": touched, "added_test_lines": added,
+    return {"test_files": touched, "added_test_lines": added, "added_test_any": added_any,
             "assertion_calls": asserts, "data_entries": data,
             "test_scaffolding": scaffold}
 
@@ -234,6 +255,91 @@ def _sense_description(case_dir) -> bool:
     import re as _re
     m = _re.search(r'"descriptionMatchesDiff"\s*:\s*(true|false)', text, _re.I)
     return m.group(1).lower() == "true" if m else True
+
+
+def _behavioral_src_files(diff: str, src_files: list) -> list[str]:
+    """Source files whose hunks contain actual code changes — a hunk that
+    only adds blank lines or comments has no behaviour to cover (asking
+    about it false-blocks whitespace-only build tweaks; measured
+    jq-5255-orig)."""
+    import re as _re
+    _B = _re.compile(r"^diff --git a/\S+ b", _re.M)
+    _P = _re.compile(r"^diff --git a/\S+ b/(\S+)$", _re.M)
+    starts = [m.start() for m in _B.finditer(diff)]
+    if not starts: return []
+    starts.append(len(diff))
+    out: list[str] = []
+    for a, b in zip(starts, starts[1:]):
+        blk = diff[a:b]
+        pm = _P.search(blk)
+        if not (pm and pm.group(1) in src_files): continue
+        for ln in blk.splitlines():
+            if not (ln.startswith("+") or ln.startswith("-")) or ln.startswith(("+++", "---")):
+                continue
+            body = ln[1:]
+            if not body.strip(): continue
+            if body.lstrip().startswith(("//", "/*", "*", "#")): continue
+            out.append(pm.group(1))
+            break
+    return out
+
+
+def _file_hunks(diff: str, paths: list, per_file: int = 1500, total: int = 6000) -> str:
+    """The diff blocks for the given files with a PER-FILE budget — a
+    blanket truncation hides the last file's hunk entirely (measured:
+    a 60-file build PR where the wrapper change under judgment was cut)."""
+    import re as _re
+    _B = _re.compile(r"^diff --git a/\S+ b", _re.M)
+    _P = _re.compile(r"^diff --git a/\S+ b/(\S+)$", _re.M)
+    starts = [m.start() for m in _B.finditer(diff)]
+    if not starts: return ""
+    starts.append(len(diff))
+    out: list[str] = []
+    spent = 0
+    for a, b in zip(starts, starts[1:]):
+        blk = diff[a:b]
+        pm = _P.search(blk)
+        if not (pm and pm.group(1) in paths): continue
+        if spent >= total:
+            out.append(f"(diff for {pm.group(1)} truncated: budget spent)\n")
+            continue
+        piece = blk[:per_file]
+        spent += len(piece)
+        out.append(piece)
+    return "".join(out)
+
+
+def _sense_coverage(case_dir, diff: str, src_files: list, test_files: list,
+                    behavioral: list) -> bool:
+    """Per-file accounted-for claims; the RULE does the AND over the
+    behavioral source files."""
+    from . import sensing
+    import re as _re
+    ev = case_dir / "evidence"
+    src_hunks = _file_hunks(diff, src_files) or "(no source hunks visible)"
+    test_hunks = _file_hunks(diff, test_files, per_file=1000, total=4000) or "(no test hunks visible)"
+    prompt = (
+        f"Answer ONE question about this pull request. Answer only from the evidence.\n\n"
+        f"Here are the SOURCE changes from the diff (hunks for source files only):\n{src_hunks}\n\n"
+        f"Here are the TEST changes from the diff (hunks for test files only):\n{test_hunks}\n\n"
+        f"For EACH changed source file listed below, decide separately: is THIS file's change accounted for?\n"
+        f"Accounted for means EITHER the changed TEST files in this diff exercise or verify it, "
+        f"OR it is an implementation detail of the change the PR's description says it makes "
+        f"(a file the description's fix necessarily touches).\n"
+        f"A source file whose change is NOT exercised by any changed test AND is NOT part of "
+        f"the change the PR describes — an unrelated change the description does not mention — gets false.\n\n"
+        f"Changed source files:\n{json.dumps(src_files, indent=1)}\n\n"
+        f"PR title: {(ev / 'title.txt').read_text().strip()}\n\n"
+        f"PR body:\n{(ev / 'body.md').read_text()[:6000] or '(empty)'}\n\n"
+        f'Answer with exactly this JSON: {{"coverage": {{ "<path>": true | false, ... }} }} '
+        f"— one boolean per listed source file, keyed by path, no other keys.")
+    text = sensing.sense_text(prompt)
+    m = _re.search(r'"coverage"\s*:\s*\{(.*?)\}', text, _re.S)
+    cov: dict = {}
+    if m:
+        for pm in _re.finditer(r'"([^"]+)"\s*:\s*(true|false)', m.group(1)):
+            cov[pm.group(1)] = pm.group(2).lower() == "true"
+    return all(cov.get(p, True) for p in behavioral)
 
 
 def explore(case: str = typer.Argument(..., help="Case to explore"),

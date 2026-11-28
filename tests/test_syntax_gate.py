@@ -95,3 +95,72 @@ def test_python_deltas():
     deltas = file_deltas(py)
     assert len(deltas) == 1
     assert deltas[0].orphan is False
+
+
+# ── gate coverage mechanics (v19 port) ─────────────────────────────────────
+
+class _FakeTests:
+    assertion_tokens = ("assert", "equal(", "expect(")
+
+    def touches(self, paths):
+        return any(p.startswith("test/") for p in paths)
+
+
+class _FakeOnto:
+    tests = _FakeTests()
+
+
+HOLLOW_DIFF = """diff --git a/test/unit/css.js b/test/unit/css.js
+--- a/test/unit/css.js
++++ b/test/unit/css.js
+@@ -10,4 +10,4 @@
+ QUnit.test("css", function( assert ) {
+-\tassert.equal( 1, 1 );
++\t// (assertion removed)
+\t\tassert.expect( 1 );
+"""
+
+
+def test_r1_counts_comment_only_additions():
+    from facty.cli import _hollow_test
+    check = _hollow_test(HOLLOW_DIFF, _FakeOnto())
+    assert check["assertion_calls"] == 0
+    assert check["added_test_lines"] == 0      # the old signal: nothing substantive
+    assert check["added_test_any"] == 1        # the fixed signal: the comment counts
+    assert check["test_scaffolding"] == 1
+
+
+def test_behavioral_filter_excludes_whitespace_and_comments():
+    from facty.cli import _behavioral_src_files
+    diff = """diff --git a/src/a.js b/src/a.js
+--- a/src/a.js
++++ b/src/a.js
+@@ -1,2 +1,3 @@
+ x
++
+diff --git a/src/b.js b/src/b.js
+--- a/src/b.js
++++ b/src/b.js
+@@ -1,2 +1,2 @@
+ x
++\t// a comment
+diff --git a/src/c.js b/src/c.js
+--- a/src/c.js
++++ b/src/c.js
+@@ -1,2 +1,3 @@
+ y
++\ttimeout: 30000,
+"""
+    files = ["src/a.js", "src/b.js", "src/c.js"]
+    # a.js: blank line only; b.js: comment only; c.js: a code change
+    assert _behavioral_src_files(diff, files) == ["src/c.js"]
+
+
+def test_file_hunks_per_file_budget():
+    from facty.cli import _file_hunks
+    tail_file = "src/wrapper.js"
+    diff = ("diff --git a/src/one.js b/src/one.js\n" + "x" * 100 + "\n"
+            f"diff --git a/{tail_file} b/{tail_file}\n" + "y" * 100 + "\n")
+    out = _file_hunks(diff, ["src/one.js", tail_file], per_file=50, total=50)
+    assert "src/one.js" in out
+    assert "wrapper.js" in out and "truncated" in out
