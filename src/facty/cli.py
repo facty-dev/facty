@@ -141,6 +141,20 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
     reasons = []
     trace = []
 
+    # R9: changeset well-formedness (mechanical, pre-sensing — ADR-0016).
+    # A diff whose added lines orphan closers cannot parse; no judgment
+    # is possible, and none is attempted — sensing is never called.
+    from .syntax import orphans
+    orphaned = orphans(diff)
+    if orphaned:
+        detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
+                          for d in orphaned)
+        _echo(json.dumps({"verdict": "blocked", "reasons": ["R9"],
+                          "trace": [f"R9 fires: added lines orphan closers — "
+                                    f"the post-patch file cannot parse ({detail}); "
+                                    f"no sensing needed"]}, indent=1))
+        return
+
     # EXEMPT: config-only diffs
     if onto.config.is_config_only(paths):
         _echo("EXEMPT: config/docs-only changes — no rules apply")
