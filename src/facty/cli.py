@@ -107,9 +107,13 @@ def _gate(fn):
     return wrapper
 
 
+def _echo(msg: str, err: bool = False) -> None:
+    typer.echo(msg, err=err)
+
+
 # ── db / bundle / keys ───────────────────────────────────────────────────────
 
-@app.command("init-db")
+@app.command("gate")
 def gate(case: str = typer.Argument(..., help="Case to gate (review the changeset)"),
              repo: str = typer.Option("jquery/jquery", help="Repository the case belongs to")):
     """The default review gate (ADR-0015): the v14 loop, end to end.
@@ -134,12 +138,34 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
         _echo(f"no evidence at {ev}")
         raise typer.Exit(1)
 
+    _echo(json.dumps(gate_decision(case_dir, onto), indent=1))
+
+
+def gate_decision(case_dir, onto) -> dict:
+    """The v19 review gate as a function of (evidence, ontology, sensing).
+
+    Returns the verdict dict: {"verdict", "reasons", "trace"}. Sensing is
+    cached on disk; with FACTY_SENSE=cache the verdict replays with no
+    LLM call — same committed inputs, byte-identical verdict.
+
+    Architecture invariants (measured on facty-bench, three repos):
+      - mechanical rules run BEFORE sensing (R9, the exemption); broken
+        changesets never reach the probabilistic layer
+      - sensing returns per-file claims; the RULES do all aggregation
+        (an aggregate question lets the model rationalize over a smuggled
+        hunk — measured twice)
+      - the ontology seeds the rules, never the sensing prompt (injecting
+        it costs 13% recall — the model reads priors as permission)
+      - askability is computed mechanically first (whitespace/comment-only
+        hunks are not askable)
+    """
+    ev = case_dir / "evidence"
     diff = (ev / "diff.patch").read_text()
     paths = [l.split(" b/")[-1] for l in diff.splitlines()
              if l.startswith("diff --git")]
 
-    reasons = []
-    trace = []
+    reasons: list[str] = []
+    trace: list[str] = []
 
     # R9: changeset well-formedness (mechanical, pre-sensing — ADR-0016).
     # A diff whose added lines orphan closers cannot parse; no judgment
@@ -149,18 +175,16 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
     if orphaned:
         detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
                           for d in orphaned)
-        _echo(json.dumps({"verdict": "blocked", "reasons": ["R9"],
-                          "trace": [f"R9 fires: added lines orphan closers — "
-                                    f"the post-patch file cannot parse ({detail}); "
-                                    f"no sensing needed"]}, indent=1))
-        return
+        return {"verdict": "blocked", "reasons": ["R9"],
+                "trace": [f"R9 fires: added lines orphan closers — "
+                          f"the post-patch file cannot parse ({detail}); "
+                          f"no sensing needed"]}
 
     # EXEMPT: config-only diffs
     if onto.config.is_config_only(paths):
-        _echo("EXEMPT: config/docs-only changes — no rules apply")
-        _echo(json.dumps({"verdict": "ready", "reasons": [], "trace":
-                          ["config-only exemption"]}, indent=1))
-        return
+        return {"verdict": "ready", "reasons": [],
+                "trace": [f"EXEMPT: all {len(paths)} file(s) match config "
+                          f"patterns — no rules apply"]}
 
     # R1: hollow test (diff-executed, ontology-scoped). The signal counts
     # comment lines: a cleanly hollowed test adds only comments, and
@@ -201,8 +225,7 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
                              f"(src: {', '.join(behavioral[:3])})")
 
     verdict = "blocked" if reasons else "ready"
-    _echo(json.dumps({"verdict": verdict, "reasons": sorted(set(reasons)),
-                      "trace": trace}, indent=1))
+    return {"verdict": verdict, "reasons": sorted(set(reasons)), "trace": trace}
 
 
 def _hollow_test(diff: str, onto) -> dict:
@@ -342,6 +365,27 @@ def _sense_coverage(case_dir, diff: str, src_files: list, test_files: list,
     return all(cov.get(p, True) for p in behavioral)
 
 
+@app.command("gate-calibrate")
+def gate_calibrate(repo: str = typer.Argument(..., help="Repository the ontology belongs to"),
+                   limit: int = typer.Option(10, help="Merged PRs to sample (gh mode)"),
+                   cases_dir: str = typer.Option(None, "--cases", help="Offline: calibrate over a directory of case dirs")):
+    """ADR-0017: measure the gate against a repo's own merged PRs.
+
+    Merged PRs are presumptively ready, so the blocked count is a
+    label-free false-block measurement for THIS repo. Iterate the
+    ontology/rules until the blocked set is empty or every block is
+    defensible on inspection.
+    """
+    from . import calibrate as calibrate_mod
+    try:
+        report = calibrate_mod.run(repo, limit=limit, cases_dir=cases_dir)
+    except RuntimeError as e:
+        _echo(f"error: {e}", err=True)
+        raise typer.Exit(1)
+    _echo(json.dumps(report, indent=1))
+
+
+@app.command("explore")
 def explore(case: str = typer.Argument(..., help="Case to explore"),
               repo: str = typer.Option("jquery/jquery", help="Repository to extend the ontology for")):
     """The exploration turn: discover domain-specific layers for this changeset.
@@ -365,7 +409,9 @@ def explore(case: str = typer.Argument(..., help="Case to explore"),
     _echo(json.dumps(layers, indent=1))
 
 
-def research(repo: str = "jquery/jquery", force: bool = False):
+@app.command("research")
+def research(repo: str = typer.Argument("jquery/jquery", help="Repository to research"),
+             force: bool = typer.Option(False, "--force", help="Re-induce the ontology")):
     """Research a repository and extract its project ontology (ADR-0014).
 
     One LLM call: reads the repo's tree, CONTRIBUTING, manifest, and merge
@@ -378,6 +424,7 @@ def research(repo: str = "jquery/jquery", force: bool = False):
     _echo(o.to_json())
 
 
+@app.command("init-db")
 def init_db(ref: OptRef = None):
     c = _client(ref)
     if not c.db_exists():

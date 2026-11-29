@@ -1,0 +1,123 @@
+"""Gate calibration: measure a gate against a repo's own merged PRs.
+
+The transfer protocol for ANY repository (ADR-0017):
+
+    research → ontology → calibrate → (iterate) → gate
+
+Merged PRs are presumptively ready: a maintainer accepted them. So the
+false-block rate over a sample of merged PRs is a label-free, mechanical
+measurement of how badly the gate misfires on THIS repo — before it is
+trusted on a live PR. Every blocked merged PR prints its trace; each
+block is either defensible (the gate is right, the merge was sloppy) or
+an ontology/rules misfire to fix. Iterate until the blocked set is empty
+or every block is defensible on inspection.
+
+Offline mode: --cases points at a directory of case dirs (evidence/
+title.txt, body.md, diff.patch) — used by tests and by the bench corpus.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _sh(cmd: list[str]) -> str:
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def sample_merged_prs(repo: str, limit: int, workdir: Path) -> list[Path]:
+    """Materialise recent merged PRs as case dirs (evidence only, offline)."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    pulls = json.loads(_sh(["gh", "api",
+                            f"repos/{repo}/pulls?state=closed&sort=updated"
+                            f"&direction=desc&per_page=100",
+                            "--jq", f"[.[] | select(.merged_at != null)][0:{limit}]"]
+                           ) or "[]")
+    out: list[Path] = []
+    for p in pulls:
+        n = p["number"]
+        case = workdir / f"pr-{n}"
+        ev = case / "evidence"
+        ev.mkdir(parents=True, exist_ok=True)
+        (ev / "title.txt").write_text(p.get("title", "") + "\n")
+        (ev / "body.md").write_text(p.get("body") or "")
+        diff = _sh(["gh", "api", "-H", "Accept: application/vnd.github.diff",
+                    f"repos/{repo}/pulls/{n}"])
+        if not diff.strip():
+            continue  # empty diff: nothing to gate
+        (ev / "diff.patch").write_text(diff)
+        out.append(case)
+    return out
+
+
+def calibrate(repo: str, onto, cases: list[Path]) -> dict:
+    """Run the gate over the sample; aggregate the misfire report."""
+    from .cli import gate_decision
+
+    rows = []
+    for case_dir in cases:
+        d = gate_decision(case_dir, onto)
+        d["case"] = case_dir.name
+        rows.append(d)
+
+    blocked = [r for r in rows if r["verdict"] == "blocked"]
+    by_reason: dict[str, int] = {}
+    for r in blocked:
+        for reason in r["reasons"]:
+            by_reason[reason] = by_reason.get(reason, 0) + 1
+
+    # ontology pattern hit-counts across the sample: zero hits on a
+    # pattern means the research phase mis-induced it for this repo
+    hit = {"source": 0, "test": 0}
+    for case_dir in cases:
+        diff_p = case_dir / "evidence" / "diff.patch"
+        if not diff_p.exists():
+            continue
+        paths = [l.split(" b/")[-1] for l in diff_p.read_text().splitlines()
+                 if l.startswith("diff --git")]
+        if onto.source.touches(paths):
+            hit["source"] += 1
+        if onto.tests.touches(paths):
+            hit["test"] += 1
+
+    n = len(rows)
+    return {
+        "repo": repo,
+        "sampled": n,
+        "ready": n - len(blocked),
+        "blocked": len(blocked),
+        "false_block_rate": round(len(blocked) / max(1, n), 3),
+        "by_reason": by_reason,
+        "ontology_hits": hit,
+        "blocked_cases": [{"case": r["case"], "reasons": r["reasons"],
+                           "trace": r["trace"]} for r in blocked],
+        "verdict": ("calibrated — no merged PR was blocked"
+                    if not blocked else
+                    "inspect the blocked merged PRs: defensible blocks stay, "
+                    "misfires mean the ontology or rules need iteration"),
+    }
+
+
+def run(repo: str, limit: int = 10, cases_dir: str | None = None) -> dict:
+    from .ontology import ProjectOntology
+
+    onto = ProjectOntology.load(repo.replace("/", "-"))
+    if not onto:
+        raise RuntimeError(f"no ontology for {repo}; run ./facty research {repo} first")
+
+    if cases_dir:
+        base = Path(cases_dir)
+        cases = [d for d in sorted(base.iterdir())
+                 if (d / "evidence" / "diff.patch").exists()]
+    else:
+        cases = sample_merged_prs(repo, limit, ROOT / ".cache" / "calibrate" / repo.replace("/", "-"))
+    if not cases:
+        raise RuntimeError("no cases sampled (offline dir empty, or gh returned nothing)")
+    return calibrate(repo, onto, cases)
