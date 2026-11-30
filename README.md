@@ -44,6 +44,25 @@ Same result on Express and Django (30/30 each, zero wrong blocks). The
 verdict path never calls an LLM, so the same committed inputs replay to
 the same verdict — that is the product, and the benchmark is the proof.
 
+### The benchmarked use case: should this PR merge?
+
+The measured decision is concrete: **merge, or block with a named
+reason.** Getting that decision right mechanically is what makes
+**unsupervised merges** possible — at least into UAT environments, the
+tier where review volume is relentless, the decisions are hardest, and
+scarce human attention is spent on exactly the checks a machine can be
+*proven* to make. Humans stay the head where they matter most:
+production merges, policy, the exceptional case.
+
+That is also the structural answer to the **reverse centaur** — the
+failure mode where a human sits in front of a machine's confident prose
+and automation bias turns them into a rubber stamp (the machine
+decides, the human serves the illusion of oversight). Here the verdict
+is deterministic code with a plain-language trace: a human who checks
+the work audits a legible logical chain; a human who steps back has
+delegated to something replayable and inspectable, never to vibes.
+([docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) §5.)
+
 ## Quickstart
 
 Needs Docker (TerminusDB on :6363 — `docker compose up -d`) and uv.
