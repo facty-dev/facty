@@ -142,6 +142,29 @@ is signed → the case is re-decided under `frozen` → and then it replays,
 same inputs, same verdict. Determinism by construction for the decision;
 reproducibility by recording for the search.
 
+## The orchestration layer
+
+Four GitHub Actions workflows, each a thin shell around the one engine:
+
+| Workflow | What it does | When |
+|---|---|---|
+| `ci.yml` | pytest + the gate regression corpus (keyless, deterministic) | every push and PR |
+| `review-gate.yml` | the gate on each PR — advisory comments with the named rule and trace | every PR |
+| `uat-merge.yml` | the gate in **blocking** mode + auto-merge when it passes — the unsupervised merge to UAT | PRs labeled `auto-merge` |
+| `calibrate.yml` | false-block rate over the repo's merged PR history | weekly (Mondays 06:00 UTC) |
+
+The flow: a PR opens → CI tests run, the gate comments with its verdict
+(a named rule in plain language, the trace, the remedy) → if the PR
+carries the `auto-merge` label, the gate runs in blocking mode: it says
+**ready** and the tests pass → the PR merges with no human involved;
+it says **blocked** → the named reason is already on the PR and the
+check fails. Without `MISTRAL_API_KEY` the gate returns `unproven` and
+the merge does not happen — fail closed.
+
+This is the reverse-centaur-free merge: deterministic code decides, the
+human either audits a legible trace or has delegated to something
+replayable — never to vibes.
+
 ## Demo cases
 
 Each is one **signed bundle**: a folder of rules, constraints, hypotheses

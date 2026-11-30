@@ -1,0 +1,20 @@
+# CI: the test suite + the gate regression corpus (always required).
+# The gate-selftest replays the six synthetic fixtures from the committed
+# sensing cache — deterministic, keyless, fails loudly on any prompt or
+# rule change that flips a verdict.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - name: Full test suite (pytest + gate regression corpus)
+        run: uv run pytest tests/ -q

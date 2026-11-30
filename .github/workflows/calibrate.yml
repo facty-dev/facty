@@ -1,0 +1,33 @@
+# Scheduled calibration: measure the gate's false-block rate on this
+# repo's own merged PR history. The report is posted as a workflow
+# summary — when the rate is clean, the gate can go from advisory to
+# blocking (remove --comment's advisory default in review-gate.yml,
+# or trust the uat-merge workflow which already blocks).
+#
+# Per ADR-0017: merged PRs are presumptively ready, so the blocked
+# count is a label-free misfire measurement. Every blocked merged PR
+# prints its trace for triage.
+name: calibrate
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # Mondays 06:00 UTC
+  workflow_dispatch:      # manual trigger for ad-hoc checks
+
+permissions:
+  pull-requests: read
+
+jobs:
+  calibrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Calibrate the gate against merged PR history
+        run: |
+          echo "# Gate calibration report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          uv run ./facty gate-calibrate "$GITHUB_REPOSITORY" --limit 20 >> $GITHUB_STEP_SUMMARY 2>&1 || true
+        env:
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

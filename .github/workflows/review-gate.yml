@@ -1,7 +1,16 @@
-# The facty review gate, run on itself (ADR-0017/0018): the pipeline as
-# harness. Advisory first — the verdict lands as a PR comment; flip to
-# --no-advisory once gate-calibrate shows a clean false-block rate, and
-# the check starts blocking merges.
+# The advisory review gate: every PR gets a facty verdict comment.
+#
+# The orchestration layer (ADR-0017/0018):
+#
+#   ci.yml         → pytest + gate-selftest (always required)
+#   review-gate   → the facty gate, advisory (this file) — every PR
+#   uat-merge.yml  → the gate in blocking mode + auto-merge (label-triggered)
+#   calibrate.yml  → scheduled false-block measurement on merged PRs
+#
+# This file is the advisory tier: the verdict is posted for the human
+# to read (the named rule, the trace, the remedy). It never blocks a
+# merge. When the calibration report shows a clean false-block rate,
+# the uat-merge workflow provides the blocking tier.
 name: review-gate
 
 on:

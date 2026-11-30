@@ -191,6 +191,10 @@ def gate_pr(repo: str, number: int, comment: bool = False,
         _sh(["gh", "pr", "comment", str(number), "-R", repo, "--body", body])
         print(f"comment posted on {repo}#{number}")
 
-    if out["verdict"] == "blocked" and not advisory:
-        return 1
+    if not advisory:
+        # blocking mode: anything that is not an affirmative "ready" fails.
+        # "blocked" names a rule; "unproven" means the gate could not fully
+        # judge (e.g. keyless CI without MISTRAL_API_KEY) — both fail closed.
+        if out["verdict"] != "ready":
+            return 1
     return 0

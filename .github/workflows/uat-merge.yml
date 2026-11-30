@@ -1,0 +1,78 @@
+# The UAT auto-merge: the product promise, running on facty itself.
+#
+# When a PR is labeled "auto-merge" (or targets a uat/* branch):
+#   1. CI tests must pass (ci.yml is a required check)
+#   2. The facty gate must say "ready" (--no-advisory, blocking mode)
+#   3. If both pass → the PR merges automatically, no human involved
+#   4. If the gate blocks → the named reason is posted, no merge
+#
+# This is the reverse-centaur-free merge: the deterministic verdict +
+# the test suite decide; a human who checks the work audits a legible
+# trace; a human who steps back has delegated to something replayable.
+#
+# Fail closed: without MISTRAL_API_KEY the gate returns "unproven" and
+# the merge does not happen.
+name: uat-merge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  pull-requests: write
+  contents: write
+
+jobs:
+  # step 1: the gate decides (blocking — exit 1 on a named rule)
+  gate:
+    if: contains(github.event.pull_request.labels.*.name, 'auto-merge') || startsWith(github.event.pull_request.base.ref, 'uat/')
+    runs-on: ubuntu-latest
+    outputs:
+      verdict: ${{ steps.gate.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - id: gate
+        name: Run the gate (blocking)
+        run: |
+          set +e
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment --no-advisory
+          EXIT=$?
+          echo "exit=$EXIT"
+          if [ $EXIT -eq 0 ]; then
+            echo "verdict=ready" >> $GITHUB_OUTPUT
+          elif [ $EXIT -eq 1 ]; then
+            echo "verdict=blocked" >> $GITHUB_OUTPUT
+          else
+            echo "verdict=not-gateable" >> $GITHUB_OUTPUT
+          fi
+          exit 0  # the merge job decides; this job reports
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+
+  # step 2: merge only when the gate says ready (CI is a separate required check)
+  merge:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'ready'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge the PR (unsupervised — the gate and the tests decided)
+        run: gh pr merge "$PR_NUMBER" --squash --delete-branch
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # step 3: when the gate blocks, the reason is already posted by --comment;
+  # this job makes the block visible as a failed check
+  blocked:
+    needs: gate
+    if: needs.gate.outputs.verdict != 'ready'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gate did not clear this PR — see the comment for the named rule
+        run: |
+          echo "Gate verdict: ${{ needs.gate.outputs.verdict }}"
+          echo "The PR comment names the rule that fired and what to do about it."
+          exit 1
