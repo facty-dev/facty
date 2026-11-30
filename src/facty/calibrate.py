@@ -193,15 +193,21 @@ def gate_pr(repo: str, number: int, comment: bool = False,
 
         if out["reasons"]:
             lines.append(reasons)
-        # what the gate checked — every rule, fired or not, with the counter
-        # detail. A "ready" verdict is as auditable as a "blocked" one.
+        # the checklist: each condition states what PASSING means (the
+        # positive phrasing from the reason registry), checked [x] when the
+        # condition was satisfied, unchecked [ ] when the rule fired.
+        # A "ready" verdict shows every box checked — you can see at a
+        # glance that everything was verified and passed.
         checks = out.get("checks", [])
         if checks:
-            fired = "x" if out["verdict"] == "blocked" else " "
-            lines.append("\n**What the gate checked:**\n")
+            from .reasons import condition as _condition
+            lines.append("\n**What the gate verified:**\n")
             for ck in checks:
-                mark = "x" if ck.get("fired") else " "
-                lines.append(f"- [{mark}] `{ck['rule']}`: {ck.get('detail', '')}")
+                passed = not ck.get("fired", False)
+                mark = "x" if passed else " "
+                cond = _condition(ck["rule"])
+                status = "✓" if passed else "✗"
+                lines.append(f"- [{mark}] {cond}: {ck.get('detail', '')}")
         lines.append("\n<details><summary>trace</summary>\n\n```\n"
                      + "\n".join(out["trace"]) + "\n```\n\n</details>")
         if mech:
