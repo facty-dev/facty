@@ -38,7 +38,7 @@ jobs:
         id: gate
         run: |
           set +e
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment --no-advisory > gate-output.txt 2>&1
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --no-advisory > gate-output.txt 2>&1
           EXIT=$?
 
           if [ $EXIT -eq 0 ]; then
