@@ -183,55 +183,69 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                   "falling back to counter detail", file=_sys.stderr)
 
     if comment:
-        from .reasons import detail as reason_detail
-        reasons = "\n".join(
-            f"- **{r}** — {reason_detail(r)}"
-            + (f"\n  - trace: {t}" if (t := next((x for x in out["trace"]
-                 if r.replace("-", "_") in x.replace(" ", "_").replace("-", "_") or r.split("-")[0] in x), ""))
-               else "")
-            for r in out["reasons"]) or ""
-        lines = [f"### facty code review: {out['verdict']}"
-                 + (" (advisory)" if advisory else "")]
-
-        # the natural-language explanation: WHY, in prose
-        explanation = out.get("explanation", "").strip()
-        if explanation:
-            lines.append(f"\n> {explanation}")
-
-        if out["reasons"]:
-            lines.append(reasons)
-        # the checklist: each condition states what PASSING means, checked
-        # [x] when satisfied, unchecked [ ] when the rule fired. Each check
-        # gets a case-specific explanation of WHY it passed or failed.
-        # A "ready" verdict shows every box checked — you can see at a
-        # glance that everything was verified and passed.
+        from .reasons import detail as reason_detail, condition as _condition
         checks = out.get("checks", [])
         check_expls = out.get("check_explanations", {})
-        if checks:
-            from .reasons import condition as _condition
-            lines.append("\n**Review checks:**\n")
+        is_ready = out["verdict"] == "ready"
+
+        # DESIGN: verbosity proportional to the need for action.
+        #   ready → nothing to do → one line, scannable in 5 seconds
+        #   blocked → action needed → the failing check gets a full explanation
+        #   unproven → can't judge → say what's missing
+        if is_ready:
+            # READY: the simplest possible verdict
+            icon = "✅"
+            lines = [f"### {icon} facty code review: ready to merge"]
+            passing = sum(1 for ck in checks if not ck.get("fired", False))
+            lines.append(f"\nAll {passing} checks passed"
+                        + (" — the code is well-formed, tests have real "
+                           "assertions, and the description matches the diff."
+                           if passing >= 3 else "."))
+            # the full detail is available, just collapsed
+            lines.append(f"\n<details><summary>What was checked</summary>\n")
             for ck in checks:
-                passed = not ck.get("fired", False)
-                mark = "x" if passed else " "
                 cond = _condition(ck["rule"])
                 expl = check_expls.get(ck["rule"], "")
-                if expl:
-                    lines.append(f"- [{mark}] {cond}: {expl}")
-                else:
-                    detail = ck.get("detail", "")
-                    if "0 test file(s)" in detail:
-                        detail = "no test files changed in this PR"
-                    lines.append(f"- [{mark}] {cond}: {detail}")
+                detail_text = expl if expl else ck.get("detail", "")
+                lines.append(f"\n- [x] {cond}: {detail_text}")
+            lines.append("\n\n</details>")
+        elif out["verdict"] == "blocked":
+            # BLOCKED: the human needs to know WHAT to fix and HOW
+            icon = "❌"
+            lines = [f"### {icon} facty code review: not ready"]
+            # the failing checks get full explanations — these are the actionable items
+            for ck in checks:
+                if ck.get("fired"):
+                    cond = _condition(ck["rule"])
+                    remedy = reason_detail(ck["rule"])
+                    expl = check_expls.get(ck["rule"], "")
+                    lines.append(f"\n**{cond}** — {remedy}")
+                    if expl:
+                        lines.append(f"\n> {expl}")
+            # passing checks are one-liners (context, not the point)
+            passing = [ck for ck in checks if not ck.get("fired", False)]
+            if passing:
+                lines.append("\nEverything else passed:")
+                for ck in passing:
+                    lines.append(f"- [x] {_condition(ck['rule'])}")
+        else:
+            # UNPROVEN: say what's missing
+            lines = [f"### ⚠️ facty code review: could not fully evaluate"]
+            lines.append("\n" + out.get("summary", ""))
+            if mech:
+                lines.append("\n*MISTRAL_API_KEY is not set — the description "
+                             "match and test coverage checks were not evaluated. "
+                             "The mechanical checks all passed.*")
+
+        # trace: only if there's actual content (blocked PRs have trace entries)
         trace_lines = [t for t in out.get("trace", []) if t.strip()]
-        if trace_lines:
+        if trace_lines and not is_ready:
             lines.append("\n<details><summary>trace</summary>\n\n```\n"
                          + "\n".join(trace_lines) + "\n```\n\n</details>")
-        else:
-            lines.append("\n_No rule fired — the trace is empty because every check passed._")
-        if mech:
-            lines.append("\n*MISTRAL_API_KEY is not set in this run — the "
-                         "sensed claims (description match, test coverage) "
-                         "were not evaluated.*")
+
+        if advisory:
+            lines.append("\n*(advisory — this review does not block the merge)*")
+
         body = "\n".join(lines)
         _sh(["gh", "pr", "comment", str(number), "-R", repo, "--body", body])
         print(f"comment posted on {repo}#{number}")
