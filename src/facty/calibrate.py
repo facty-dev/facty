@@ -228,6 +228,12 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                 lines.append("\nEverything else passed:")
                 for ck in passing:
                     lines.append(f"- [x] {_condition(ck['rule'])}")
+
+            # tell the human the next step: fix, push, re-review
+            lines.append("\n---\n"
+                        "Fix the issue above and push — the review will re-run "
+                        "automatically on your next commit. If it passes, the PR "
+                        "will merge without further action.")
         else:
             # UNPROVEN: say what's missing
             lines = [f"### ⚠️ facty code review: could not fully evaluate"]
