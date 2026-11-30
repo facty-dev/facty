@@ -358,7 +358,7 @@ def _sense_description(case_dir) -> bool:
 def _behavioral_src_files(diff: str, src_files: list) -> list[str]:
     """Source files whose hunks contain actual code changes — a hunk that
     only adds blank lines or comments has no behaviour to cover (asking
-    about it false-blocks whitespace-only build tweaks; measured
+    about it wrongly rejects whitespace-only build tweaks; measured
     jq-5255-orig)."""
     import re as _re
     _B = _re.compile(r"^diff --git a/\S+ b", _re.M)
@@ -446,10 +446,10 @@ def gate_calibrate(repo: str = typer.Argument(..., help="Repository the ontology
                    cases_dir: str = typer.Option(None, "--cases", help="Offline: calibrate over a directory of case dirs")):
     """ADR-0017: measure the gate against a repo's own merged PRs.
 
-    Merged PRs are presumptively ready, so the blocked count is a
-    label-free false-block measurement for THIS repo. Iterate the
-    ontology/rules until the blocked set is empty or every block is
-    defensible on inspection.
+    Merged PRs are presumptively ready, so every rejected one is a
+    false positive changeset rejection — a good change the review
+    wrongly turned away. Iterate the ontology/rules until the
+    rejections stop or every remaining one is defensible on inspection.
     """
     from . import calibrate as calibrate_mod
     try:

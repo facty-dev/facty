@@ -38,14 +38,16 @@ construction-true mutations (no annotators, no model opinions):
 | Reviewer | jQuery | Express | Django | Kubernetes |
 |---|---|---|---|---|
 | Raw LLM judge — correct | 85% | 53% | 80% | 81% |
-| Raw LLM judge — wrong blocks | 21% | 58% | 38% | 41% |
+| Raw LLM judge — false positive changeset rejections | 21% | 58% | 38% | 41% |
 | **Facty — correct** | **100%** | **100%** | **100%** | **100%** |
-| **Facty — wrong blocks** | **0** | **0** | **0** | **0** |
+| **Facty — false positive changeset rejections** | **0** | **0** | **0** | **0** |
 
 Four repositories, three languages (JavaScript, Python, Go), 191
-labeled cases — every one correct, zero good PRs blocked. The raw LLM
-judge's wrong-block rate (21-58%) is the uninstall-me number: a gate
-that blocks more than one in five good PRs gets ignored. The verdict
+labeled cases — every one correct, zero good changesets rejected. A
+false positive changeset rejection is a good change the review wrongly
+turned away. The raw LLM judge does it 21-58% of the time — the
+uninstall-me number: a review that wrongly rejects more than one in
+five good PRs gets ignored. The verdict
 path never calls an LLM, so the same committed inputs replay to the
 same verdict — that is the product, and the benchmark is the proof.
 
@@ -65,7 +67,7 @@ flowchart TB
 
     subgraph FACTORY["THE FACTORY (induces the knowledge base from the repo)"]
         RES["research: reads the repo<br/>(tree, CONTRIBUTING, history)"]
-        CAL["calibrate: measures<br/>false-block rate on merged PRs"]
+        CAL["calibrate: measures false positive<br/>changeset rejections on merged PRs"]
         RES --> ONTO
         CAL --> ONTO
     end
@@ -207,7 +209,7 @@ Four GitHub Actions workflows, each a thin shell around the one engine:
 | `ci.yml` | pytest + the gate regression corpus (keyless, deterministic) | every push and PR |
 | `review-gate.yml` | the review on each PR — advisory comments with the named rule and trace | every PR |
 | `uat-merge.yml` | the review in **blocking** mode + auto-merge when it passes — the unsupervised merge to UAT | PRs labeled `auto-merge` |
-| `calibrate.yml` | false-block rate over the repo's merged PR history | weekly (Mondays 06:00 UTC) |
+| `calibrate.yml` | false positive changeset rejections, measured over the repo's merged PR history | weekly (Mondays 06:00 UTC) |
 
 The flow: a PR opens → CI tests run, the gate comments with its verdict
 (a named rule in plain language, the trace, the remedy) → if the PR

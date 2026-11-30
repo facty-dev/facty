@@ -4,13 +4,14 @@ The transfer protocol for ANY repository (ADR-0017):
 
     research → ontology → calibrate → (iterate) → gate
 
-Merged PRs are presumptively ready: a maintainer accepted them. So the
-false-block rate over a sample of merged PRs is a label-free, mechanical
-measurement of how badly the gate misfires on THIS repo — before it is
-trusted on a live PR. Every blocked merged PR prints its trace; each
-block is either defensible (the gate is right, the merge was sloppy) or
-an ontology/rules misfire to fix. Iterate until the blocked set is empty
-or every block is defensible on inspection.
+Merged PRs are presumptively ready: a maintainer accepted them. So a
+sample of merged PRs measures false positive changeset rejections —
+good changes the review wrongly turned away — mechanically and without
+labels, before the review is trusted on a live PR. Every wrongly
+rejected merged PR prints its trace; each one is either defensible
+(the review is right, the merge was sloppy) or an ontology/rules
+misfire to fix. Iterate until the rejections stop or every remaining
+one is defensible on inspection.
 
 Offline mode: --cases points at a directory of case dirs (evidence/
 title.txt, body.md, diff.patch) — used by tests and by the bench corpus.
@@ -58,7 +59,7 @@ def sample_merged_prs(repo: str, limit: int, workdir: Path) -> list[Path]:
 
 
 def calibrate(repo: str, onto, cases: list[Path]) -> dict:
-    """Run the gate over the sample; aggregate the misfire report."""
+    """Run the gate over the sample; aggregate the false-positive report."""
     from .cli import gate_decision
 
     rows = []
@@ -98,10 +99,11 @@ def calibrate(repo: str, onto, cases: list[Path]) -> dict:
         "ontology_hits": hit,
         "blocked_cases": [{"case": r["case"], "reasons": r["reasons"],
                            "trace": r["trace"]} for r in blocked],
-        "verdict": ("calibrated — no merged PR was blocked"
+        "verdict": ("calibrated — no merged PR was wrongly rejected"
                     if not blocked else
-                    "inspect the blocked merged PRs: defensible blocks stay, "
-                    "misfires mean the ontology or rules need iteration"),
+                    "inspect the wrongly rejected merged PRs: a defensible "
+                    "rejection stays; a misfire means the ontology or rules "
+                    "need iteration"),
     }
 
 

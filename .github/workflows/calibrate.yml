@@ -1,15 +1,16 @@
-# Scheduled calibration: measure the gate's false-block rate on this
-# repo's own merged PR history.
+# Scheduled calibration: measure how often this repo's own review
+# wrongly rejects changes — the false positive changeset rejection
+# count over merged PR history.
 #
 # A human opening this workflow should see:
 #   Job: "Measure review accuracy on merged PRs" — the report is the
 #   workflow summary (readable without downloading anything), and the
 #   full JSON is downloadable as an artifact for longitudinal tracking.
 #
-# Per ADR-0017: merged PRs are presumptively ready, so the blocked count
-# is a label-free misfire measurement. Every blocked merged PR prints
-# its trace for triage.
-name: Review accuracy — false-block rate on merged PRs
+# Per ADR-0017: merged PRs are presumptively ready, so every rejected
+# one is a false positive — a good change the review wrongly turned
+# away. Each one prints its trace for triage.
+name: Review accuracy — false positive changeset rejections, measured on merged PRs
 
 on:
   schedule:
@@ -35,8 +36,9 @@ jobs:
           echo "# Gate calibration report" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "_Sampled up to 20 recently merged PRs. Merged PRs are" >> $GITHUB_STEP_SUMMARY
-          echo "presumptively ready, so any blocked PR is a potential false" >> $GITHUB_STEP_SUMMARY
-          echo "block — every one prints its trace for triage._" >> $GITHUB_STEP_SUMMARY
+          echo "presumptively ready, so any rejection is a false positive —" >> $GITHUB_STEP_SUMMARY
+          echo "a good change the review wrongly turned away. Every one" >> $GITHUB_STEP_SUMMARY
+          echo "prints its trace for triage._" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           uv run ./facty gate-calibrate "$GITHUB_REPOSITORY" --limit 20 > review-accuracy-report.json 2>&1
           cat review-accuracy-report.json >> $GITHUB_STEP_SUMMARY
@@ -44,7 +46,7 @@ jobs:
 
           # extract the headline for the job annotation
           BLOCKED=$(jq -r '.blocked // "?"' review-accuracy-report.json)
-          echo "## Calibration: $BLOCKED blocked merged PR(s) — see the full report below" >> $GITHUB_STEP_SUMMARY
+          echo "## Calibration: $BLOCKED merged PR(s) wrongly rejected — see the full report below" >> $GITHUB_STEP_SUMMARY
         env:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
