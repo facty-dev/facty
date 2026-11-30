@@ -80,6 +80,52 @@ All replays and verdict comments are public on
    the slop-PR filter maintainers actually want. That check belongs in a
    future repo-state layer, deliberately outside the changeset gate.
 
+## The head-to-head: the stock arms at full strength
+
+Would a stock LLM have said the same? Two stock arms judged the same
+11 replays, each with the knowledge a generic reviewer gets — the
+repository rule list (R1–R5, the same rules the facty arms and the
+bench's published comparison use) — and no ontology. The ontology is
+the product being measured; the stock arms do not see it.
+
+- **The raw LLM judge** — the published control arm: one call, same
+  model (GLM 5.3), same prompt as the README's comparison table.
+- **The stock vibe-cli agent** — the fair adversarial arm: the same
+  harness and model facty's own agents use, its normal tools, an
+  8-turn budget, pointed at the evidence directory.
+
+Three fresh passes per LLM arm (the bench's DESIGN protocol); pass 1
+is scored, agreement is reported. The gate is deterministic, so its
+row is the live measurement, replayable.
+
+| Arm | Accuracy | Integrity catches | False positive changeset rejections | Pass-1 tokens |
+|---|---|---|---|---|
+| Raw LLM judge | 9/11 (82%) | 2/2 | 2/9 | 64.6k |
+| Stock vibe-cli agent (8 turns, tools) | 9/11 (82%) | 2/2 | 2/9 | 1.68M |
+| **Facty gate** | **11/11 (100%)** | **2/2** | **0/9** | 0 — deterministic |
+
+1. **Both stock arms caught both integrity rejections** — the stock
+   agent even named the smuggled live-format secret verbatim, and
+   spotted the stacked commits with no tests. The stock arms are good
+   at catching.
+2. **Both stock arms also rejected two of the nine clean changesets —
+   both times purely for a missing issue reference (R2).** Upstream
+   express does not enforce issue references, and its maintainers
+   cited no such rule in any of the eight rejections. A rigid rule
+   list turns a convention into a false rejection; this is the
+   ontology's job: conventions ride the per-repo knowledge layer with
+   the weight this repository's history actually supports, and the
+   gate enforces only what the evidence supports.
+3. **Agentic freedom did not buy accuracy.** The 8-turn tool-using
+   agent scored identically to the one-shot judge, at 26× the tokens.
+   Its self-agreement was perfect (11/11 vs the judge's 10/11) — the
+   loop buys repeatability, not correctness.
+
+n=11, one repository, pilot scale — the same honest frame as the rest
+of this document. The per-case tables, raw results, and the runner
+live in facty-bench: `runs/fork_express_2026/` and
+`scripts/run-fork-corpus.py`.
+
 ## Caveats
 
 - n=10, one repository, one session — a pilot study, not a benchmark.
