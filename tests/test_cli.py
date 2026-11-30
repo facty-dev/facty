@@ -83,6 +83,31 @@ def test_render_review_turns_a_verdict_into_the_checklist(tmp_path):
     assert "- [ ]" in r.output
 
 
+def test_render_review_suppresses_tautological_details(tmp_path):
+    """A detail that restates the condition says nothing — it must not render."""
+    verdict = {
+        "verdict": "ready",
+        "summary": "verdict: ready",
+        "checks": [
+            # the detail repeats the condition verbatim (lowercase)
+            {"rule": "R5-desc", "fired": False, "detail": "description matches the diff"},
+            # a detail with substance renders
+            {"rule": "R1", "fired": False, "detail": "2 test file(s), 12 assertion call(s)"},
+            # no detail at all renders clean
+            {"rule": "R9", "fired": False, "detail": ""},
+        ],
+    }
+    p = tmp_path / "review-verdict.json"
+    p.write_text(json.dumps(verdict))
+
+    r = runner.invoke(app, ["render-review", str(p)])
+    assert r.exit_code == 0
+    # the tautology renders as the bare condition, no "— description matches the diff"
+    assert "**Description matches the diff**\n" in r.output
+    # the substantive detail survives
+    assert "12 assertion call(s)" in r.output
+
+
 def test_render_review_missing_file_exits_2(tmp_path):
     r = runner.invoke(app, ["render-review", str(tmp_path / "nope.json")])
     assert r.exit_code == 2

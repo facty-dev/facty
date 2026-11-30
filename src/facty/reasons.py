@@ -89,3 +89,15 @@ def condition(slug_or_code: str) -> str:
     if r and r.condition:
         return r.condition
     return _STRUCTURAL_CONDITIONS.get(slug_or_code, slug_or_code)
+
+
+def checklist_line(ck: dict) -> str:
+    """One checklist line for a check: the condition, checked or not,
+    then the detail — unless the detail merely restates the condition
+    (a tautology says nothing; the bare condition reads better)."""
+    cond = condition(ck["rule"])
+    mark = "x" if not ck.get("fired") else " "
+    detail = (ck.get("detail") or "").strip()
+    if not detail or detail.lower() == cond.lower():
+        return f"- [{mark}] **{cond}**"
+    return f"- [{mark}] **{cond}** — {detail}"

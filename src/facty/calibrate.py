@@ -183,7 +183,8 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                   "falling back to counter detail", file=_sys.stderr)
 
     if comment:
-        from .reasons import detail as reason_detail, condition as _condition
+        from .reasons import (detail as reason_detail, condition as _condition,
+                              checklist_line)
         checks = out.get("checks", [])
         check_expls = out.get("check_explanations", {})
         is_ready = out["verdict"] == "ready"
@@ -204,10 +205,13 @@ def gate_pr(repo: str, number: int, comment: bool = False,
             # the full detail is available, just collapsed
             lines.append(f"\n<details><summary>What was checked</summary>\n")
             for ck in checks:
-                cond = _condition(ck["rule"])
                 expl = check_expls.get(ck["rule"], "")
-                detail_text = expl if expl else ck.get("detail", "")
-                lines.append(f"\n- [x] {cond}: {detail_text}")
+                if expl:
+                    lines.append(f"\n- [x] {_condition(ck['rule'])}: {expl}")
+                else:
+                    # no LLM explanation — the same renderer the workflow
+                    # summary uses, so the two surfaces cannot drift
+                    lines.append("\n" + checklist_line(ck))
             lines.append("\n\n</details>")
         elif out["verdict"] == "blocked":
             # BLOCKED: the human needs to know WHAT to fix and HOW
