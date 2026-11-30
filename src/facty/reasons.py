@@ -78,7 +78,14 @@ def summary_line(verdict: str, reasons: list[str]) -> str:
     return "Ready — no rule fired."
 
 
+_STRUCTURAL_CONDITIONS = {
+    "config-only-exemption": "Genuine code changes (not just config)",
+}
+
+
 def condition(slug_or_code: str) -> str:
     """The positive phrasing of a check: what passing it means."""
     r = _find(slug_or_code)
-    return r.condition if r and r.condition else slug_or_code
+    if r and r.condition:
+        return r.condition
+    return _STRUCTURAL_CONDITIONS.get(slug_or_code, slug_or_code)

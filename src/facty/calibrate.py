@@ -172,8 +172,15 @@ def gate_pr(repo: str, number: int, comment: bool = False,
     # the natural-language explanation (LLM as communicator, not judge —
     # cached, replays deterministically, falls back to the template)
     if not mech and comment:
-        from .cli import _sense_explanation
+        from .cli import _sense_explanation, _sense_check_explanations
         out["explanation"] = _sense_explanation(case, out)
+        diff_text = (case / "evidence" / "diff.patch").read_text()
+        out["check_explanations"] = _sense_check_explanations(
+            case, out.get("checks", []), diff_text)
+        if not out["check_explanations"]:
+            import sys as _sys
+            print("[gate-pr] per-check explanations unavailable — "
+                  "falling back to counter detail", file=_sys.stderr)
 
     if comment:
         from .reasons import detail as reason_detail
@@ -211,9 +218,16 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                 if expl:
                     lines.append(f"- [{mark}] {cond}: {expl}")
                 else:
-                    lines.append(f"- [{mark}] {cond}: {ck.get('detail', '')}")
-        lines.append("\n<details><summary>trace</summary>\n\n```\n"
-                     + "\n".join(out["trace"]) + "\n```\n\n</details>")
+                    detail = ck.get("detail", "")
+                    if "0 test file(s)" in detail:
+                        detail = "no test files changed in this PR"
+                    lines.append(f"- [{mark}] {cond}: {detail}")
+        trace_lines = [t for t in out.get("trace", []) if t.strip()]
+        if trace_lines:
+            lines.append("\n<details><summary>trace</summary>\n\n```\n"
+                         + "\n".join(trace_lines) + "\n```\n\n</details>")
+        else:
+            lines.append("\n_No rule fired — the trace is empty because every check passed._")
         if mech:
             lines.append("\n*MISTRAL_API_KEY is not set in this run — the "
                          "sensed claims (description match, test coverage) "
