@@ -58,4 +58,6 @@ own docs and note what could not be verified externally.
   messages, and `assets/` state only.
 - Use the existing templates; keep their section structure.
 - Be terse and concrete. No filler prose.
+- Human-facing prose passes the tropes check before it ships:
+  `.vibe/skills/tropes-check/tropes.md` (mirrored from tropes.fyi).
 - End your run with a short summary of every file you wrote or changed.

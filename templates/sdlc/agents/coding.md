@@ -43,3 +43,5 @@ skills; note any gap in your result.
   `info/ok/warn/err` helpers (match `scripts/sdlc-branch.sh`).
 - No new dependencies without stating why in your result message.
 - Be terse and concrete. No filler prose.
+- Human-facing prose passes the tropes check before it ships:
+  `.vibe/skills/tropes-check/tropes.md` (mirrored from tropes.fyi).
