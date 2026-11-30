@@ -200,7 +200,7 @@ def _sense_vibe(prompt: str) -> str:
         "--trust",
     ]
     proc = subprocess.run(cmd, cwd=ROOT, env=env,
-                          capture_output=True, text=True, timeout=720)
+                          capture_output=True, text=True, timeout=120)
     if proc.returncode != 0:
         raise RuntimeError(f"vibe -p failed ({proc.returncode}): {proc.stderr[:800]}")
     if proc.stdout.strip().startswith(("{", "[")):
