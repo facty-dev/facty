@@ -292,8 +292,12 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 ## Environment quirks (sandboxed pi sessions on this host)
 
 - **git fails on global config**: the sandbox blocks `~/.gitconfig`. Use
-  `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git ...`, and
-  pass `-c user.name=... -c user.email=...` for commits. Also: this repo
+  `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git ...`.
+  Commit identity comes from the REPO-LOCAL config (`user.name` /
+  `user.email` — `chartpath` / `chart@fastmail.com`; both facty repos have
+  it set) — commit plainly and let it apply. Only pass
+  `-c user.name=... -c user.email=...` in a repo with no local config,
+  and then use those same values — never invented ones. Also: this repo
   may not be initialized as a git repo yet — the git-native pipeline
   (`sdlc-branch.sh`, `asset-sync.sh`) requires it; check before promising
   pipeline runs.
