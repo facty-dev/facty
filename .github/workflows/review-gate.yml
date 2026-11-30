@@ -1,17 +1,16 @@
 # The advisory review gate: every PR gets a facty verdict comment.
 #
+# A human opening this workflow should see:
+#   Job: "Evaluate the pull request" — the gate runs, the verdict is
+#   printed in the job summary, the full JSON is downloadable as an
+#   artifact for audit.
+#
 # The orchestration layer (ADR-0017/0018):
-#
-#   ci.yml         → pytest + gate-selftest (always required)
-#   review-gate   → the facty gate, advisory (this file) — every PR
-#   uat-merge.yml  → the gate in blocking mode + auto-merge (label-triggered)
-#   calibrate.yml  → scheduled false-block measurement on merged PRs
-#
-# This file is the advisory tier: the verdict is posted for the human
-# to read (the named rule, the trace, the remedy). It never blocks a
-# merge. When the calibration report shows a clean false-block rate,
-# the uat-merge workflow provides the blocking tier.
-name: review-gate
+#   CI — gate tests          → every push and PR (this repo's quality floor)
+#   review-gate (this file)  → every PR: advisory comment with the named rule
+#   uat-merge                → blocking gate + auto-merge for labeled PRs
+#   calibrate                → weekly false-block measurement on merged PRs
+name: Review gate — advisory
 
 on:
   pull_request:
@@ -21,14 +20,41 @@ permissions:
   pull-requests: write
 
 jobs:
-  gate:
+  evaluate-the-pull-request:
+    name: Evaluate the pull request
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - name: Run the review gate (advisory)
-        run: uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment
+      - name: Check out the repository (the committed ontology is here)
+        uses: actions/checkout@v4
+
+      - name: Install Python dependencies (uv)
+        uses: astral-sh/setup-uv@v5
+
+      - name: Run the facty review gate on this PR
+        run: |
+          # gate-pr prints: the human summary line, then the full verdict JSON
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > gate-verdict.txt 2>&1
+          # extract the verdict JSON (everything after the summary line)
+          tail -n +2 gate-verdict.txt > gate-verdict.json
+
+          # workflow summary: the verdict and every check, human-readable
+          echo "## Facty review gate verdict" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          head -1 gate-verdict.txt >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The full verdict (every rule, every counter) is in the \`gate-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
+          echo "The named reason and remedy are posted on the PR." >> $GITHUB_STEP_SUMMARY
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+
+      - name: Upload the full gate verdict (for audit)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-verdict
+          path: |
+            gate-verdict.json
+            gate-verdict.txt
+          retention-days: 90

@@ -1,13 +1,15 @@
 # Scheduled calibration: measure the gate's false-block rate on this
-# repo's own merged PR history. The report is posted as a workflow
-# summary — when the rate is clean, the gate can go from advisory to
-# blocking (remove --comment's advisory default in review-gate.yml,
-# or trust the uat-merge workflow which already blocks).
+# repo's own merged PR history.
 #
-# Per ADR-0017: merged PRs are presumptively ready, so the blocked
-# count is a label-free misfire measurement. Every blocked merged PR
-# prints its trace for triage.
-name: calibrate
+# A human opening this workflow should see:
+#   Job: "Calibrate against merged PR history" — the report is the
+#   workflow summary (readable without downloading anything), and the
+#   full JSON is downloadable as an artifact for longitudinal tracking.
+#
+# Per ADR-0017: merged PRs are presumptively ready, so the blocked count
+# is a label-free misfire measurement. Every blocked merged PR prints
+# its trace for triage.
+name: Calibration — false-block rate on merged PRs
 
 on:
   schedule:
@@ -18,16 +20,46 @@ permissions:
   pull-requests: read
 
 jobs:
-  calibrate:
+  calibrate-against-merged-pr-history:
+    name: Calibrate against merged PR history
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - name: Calibrate the gate against merged PR history
+      - name: Check out the repository (the committed ontology is here)
+        uses: actions/checkout@v4
+
+      - name: Install Python dependencies (uv)
+        uses: astral-sh/setup-uv@v5
+
+      - name: Run the calibration — sample merged PRs, gate each, report
         run: |
           echo "# Gate calibration report" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          uv run ./facty gate-calibrate "$GITHUB_REPOSITORY" --limit 20 >> $GITHUB_STEP_SUMMARY 2>&1 || true
+          echo "_Sampled up to 20 recently merged PRs. Merged PRs are" >> $GITHUB_STEP_SUMMARY
+          echo "presumptively ready, so any blocked PR is a potential false" >> $GITHUB_STEP_SUMMARY
+          echo "block — every one prints its trace for triage._" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          uv run ./facty gate-calibrate "$GITHUB_REPOSITORY" --limit 20 > calibration-report.json 2>&1
+          cat calibration-report.json >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # extract the headline for the job annotation
+          BLOCKED=$(uv run python -c "
+import json, sys
+try:
+    r = json.loads(open('calibration-report.json').read())
+    print(r.get('blocked', '?'))
+except Exception:
+    print('?')
+          ")
+          echo "## Calibration: $BLOCKED blocked merged PR(s) — see the full report below" >> $GITHUB_STEP_SUMMARY
         env:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload the calibration report (for longitudinal tracking)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: calibration-report
+          path: calibration-report.json
+          retention-days: 365

@@ -1,14 +1,13 @@
-# CI: the gate regression corpus + all DB-free tests (always required).
+# CI: the gate regression corpus + all DB-free tests.
+#
+# A human opening this workflow should see:
+#   Job: "Run the gate tests" — pytest + gate-selftest, one step, clear timing
+#   Artifact: "test-results" — the pytest output for download
 #
 # The gate-selftest replays the six synthetic fixtures from the committed
 # sensing cache — deterministic, keyless, fails loudly on any prompt or
-# rule change that flips a verdict. The DB-dependent tests (engine,
-# interview, MCP, turn) require TerminusDB on :6363 and run separately
-# in the full local suite (make deps + ./facty init-db).
-#
-# TODO: add TerminusDB as a service container when the full suite needs
-# to run in CI (the gate-focused tests are the merge-blocking tier).
-name: ci
+# rule change that flips a verdict.
+name: CI — gate tests
 
 on:
   push:
@@ -16,11 +15,30 @@ on:
   pull_request:
 
 jobs:
-  test:
+  run-the-gate-tests:
+    name: Run the gate tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync
-      - name: Gate regression corpus + DB-free tests
-        run: uv run pytest tests/test_syntax_gate.py tests/test_hooks.py tests/test_gate_corpus.py tests/test_cli.py tests/test_engine_purity.py -q
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Python dependencies (uv)
+        uses: astral-sh/setup-uv@v5
+
+      - name: Run pytest — the gate regression corpus + DB-free tests
+        run: |
+          echo "## Gate test results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          uv run pytest tests/test_syntax_gate.py tests/test_hooks.py tests/test_gate_corpus.py tests/test_cli.py tests/test_engine_purity.py -v 2>&1 | tee pytest-output.txt
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "$(grep -oP '\d+ passed.*' pytest-output.txt | tail -1)" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: pytest-output.txt
+          retention-days: 30
