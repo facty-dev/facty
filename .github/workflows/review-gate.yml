@@ -32,8 +32,10 @@ jobs:
 
       - name: Review the pull request
         run: |
-          # gate-pr prints: the human summary line, then the full verdict JSON
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > review-output.txt 2>&1
+          # gate-pr prints the human summary line, then the verdict JSON —
+          # stdout is the machine contract. stderr (sensing timing, comment
+          # confirmation) shows in this log, not in the file.
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > review-output.txt
           # extract the verdict JSON (everything after the summary line)
           tail -n +2 review-output.txt > review-verdict.json
 

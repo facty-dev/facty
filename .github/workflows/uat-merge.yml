@@ -16,6 +16,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
 
+# opened and labeled fire near-simultaneously on a new auto-merge PR;
+# collapse them so only one run ever reaches the merge step (two runs
+# racing gh pr merge is a guaranteed red "Merge already in progress")
+concurrency:
+  group: uat-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   pull-requests: write
   contents: write
@@ -38,7 +45,9 @@ jobs:
         id: gate
         run: |
           set +e
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --no-advisory > gate-output.txt 2>&1
+          # stdout is the machine contract: summary line + verdict JSON.
+          # stderr (sensing timing) shows in this log, not in the file.
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --no-advisory > gate-output.txt
           EXIT=$?
 
           if [ $EXIT -eq 0 ]; then
