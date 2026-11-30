@@ -502,6 +502,43 @@ def gate_pr_cmd(repo: str = typer.Argument(..., help="Repository the PR belongs 
                                            advisory=advisory))
 
 
+def render_review_text(verdict: dict) -> str:
+    """A saved verdict JSON as the summary a person reads first.
+
+    The headline from the gate, then every check with its plain-language
+    condition and what it found. The CI workflows save the verdict JSON
+    as an artifact and append this rendering to the step summary — the
+    same information on both surfaces, no download needed.
+    """
+    from .reasons import condition
+    lines = [verdict.get("summary", ""), "", "### What the review checked", ""]
+    for ck in verdict.get("checks", []):
+        mark = "x" if not ck.get("fired") else " "
+        cond = condition(ck["rule"])
+        detail = ck.get("detail", "")
+        lines.append(f"- [{mark}] **{cond}** — {detail}")
+    return "\n".join(lines) + "\n"
+
+
+@app.command("render-review")
+def render_review(verdict_path: Annotated[Path, typer.Argument(
+        help="A saved gate-pr verdict JSON (review-verdict.json)")]):
+    """Render a saved verdict as the human-readable workflow summary.
+
+    The gate saves its verdict JSON; this command turns that same file
+    into the summary a person reads first — the headline, then every
+    check with its plain-language condition. The workflows append the
+    output to $GITHUB_STEP_SUMMARY, so the summary and the artifact
+    always carry the same information.
+    """
+    try:
+        verdict = json.loads(Path(verdict_path).read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        _echo(f"error: could not read verdict JSON: {e}", err=True)
+        raise typer.Exit(2)
+    _echo(render_review_text(verdict))
+
+
 @app.command("gate-selftest")
 def gate_selftest():
     """The gate regression corpus: every fixture must replay its frozen verdict.

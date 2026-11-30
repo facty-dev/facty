@@ -55,3 +55,35 @@ def test_cases_lists_signed_bundles():
     assert r.exit_code == 0
     assert "bundle\tinsurance-claim-fraud" in r.output
     assert "signed" in r.output
+
+
+def test_render_review_turns_a_verdict_into_the_checklist(tmp_path):
+    """The workflow summary surface: same verdict JSON, readable checklist."""
+    verdict = {
+        "verdict": "ready",
+        "summary": "verdict: ready — 5 checks, 0 fired",
+        "checks": [
+            {"rule": "R1", "fired": False, "detail": "3 test edits, 6 asserts"},
+            {"rule": "R5-desc", "fired": True, "detail": "no test changes claimed"},
+        ],
+    }
+    p = tmp_path / "review-verdict.json"
+    p.write_text(json.dumps(verdict))
+
+    r = runner.invoke(app, ["render-review", str(p)])
+    assert r.exit_code == 0
+    # the headline survives
+    assert "verdict: ready" in r.output
+    # the machine codes never appear as the primary name (AGENTS.md rule 10) —
+    # the plain-language condition does
+    assert "Tests have real assertions" in r.output
+    assert "Description matches the diff" in r.output
+    # passing checks are checked, failing ones are not
+    assert "- [x]" in r.output
+    assert "- [ ]" in r.output
+
+
+def test_render_review_missing_file_exits_2(tmp_path):
+    r = runner.invoke(app, ["render-review", str(tmp_path / "nope.json")])
+    assert r.exit_code == 2
+    assert "could not read" in r.output

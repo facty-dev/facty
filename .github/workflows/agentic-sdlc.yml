@@ -57,17 +57,20 @@ jobs:
           mkdir -p .agentic/messages/{decision-to-coding,coding-to-decision,human-review}
           mkdir -p .agentic/decisions .agentic/reviews
 
-          cat > .agentic/state.json << 'EOF'
+          cat > .agentic/state.json << EOF
           {
             "version": "1.0",
             "pr": ${{ github.event.pull_request.number }},
             "repo": "${{ github.repository }}",
-            "branch": "${{ github.head_ref }}",
+            "branch": "$PR_BRANCH",
             "started_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "current_phase": "${{ needs.check-trigger.outputs.phase }}",
+            "current_phase": "$SDLC_PHASE",
             "phases": {}
           }
           EOF
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+          SDLC_PHASE: ${{ needs.check-trigger.outputs.phase }}
 
       - name: Commit state
         run: |
@@ -77,30 +80,16 @@ jobs:
           git commit -m "chore: initialize SDLC state [skip ci]" || true
           git push
 
-  start-discovery:
-    name: Phase — Discovery (OST)
+  report-phase-status:
+    name: The phase pipelines are not built yet
     needs: [check-trigger, update-state]
-    if: needs.check-trigger.outputs.should-run == 'true' && needs.check-trigger.outputs.phase == 'discovery'
-    uses: ./.github/workflows/phase-discovery.yml
-    secrets: inherit
-
-  start-prd:
-    name: Phase — PRD
-    needs: [check-trigger, update-state]
-    if: needs.check-trigger.outputs.should-run == 'true' && needs.check-trigger.outputs.phase == 'prd'
-    uses: ./.github/workflows/phase-prd.yml
-    secrets: inherit
-
-  start-bdd:
-    name: Phase — BDD Specs
-    needs: [check-trigger, update-state]
-    if: needs.check-trigger.outputs.should-run == 'true' && needs.check-trigger.outputs.phase == 'bdd'
-    uses: ./.github/workflows/phase-bdd.yml
-    secrets: inherit
-
-  start-implement:
-    name: Phase — Implementation
-    needs: [check-trigger, update-state]
-    if: needs.check-trigger.outputs.should-run == 'true' && needs.check-trigger.outputs.phase == 'implement'
-    uses: ./.github/workflows/phase-implement.yml
-    secrets: inherit
+    if: needs.check-trigger.outputs.should-run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Say where the SDLC phases stand
+        run: |
+          echo "## SDLC label noted — the phase pipelines are future work" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The pack-factory phase workflows (discovery → prd → bdd → implement)" >> $GITHUB_STEP_SUMMARY
+          echo "are not implemented yet (ADR-0005 keeps the port in flight, T9)." >> $GITHUB_STEP_SUMMARY
+          echo "The SDLC state for this PR was initialized; nothing else runs." >> $GITHUB_STEP_SUMMARY

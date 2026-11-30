@@ -44,22 +44,9 @@ jobs:
           head -1 review-output.txt >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
-          echo "### What the review checked" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          uv run python -c "
-import json, sys
-sys.path.insert(0, 'src')
-from facty.reasons import condition
-try:
-    verdict = json.load(open('review-verdict.json'))
-    for ck in verdict.get('checks', []):
-        mark = 'x' if not ck.get('fired') else ' '
-        cond = condition(ck['rule'])
-        detail = ck.get('detail', '')
-        print(f'- [{mark}] **{cond}** — {detail}')
-except Exception as e:
-    print(f'(details unavailable: {e})')
-" >> $GITHUB_STEP_SUMMARY
+          # every check with its plain-language condition (render-review
+          # reads the saved verdict JSON — one renderer, two surfaces)
+          uv run ./facty render-review review-verdict.json >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "The full JSON is also downloadable as the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
         env:
