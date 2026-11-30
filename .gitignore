@@ -42,7 +42,8 @@ __pycache__/
 *.egg-info/
 
 # Facty local data dir (content-addressed store, keys override) — never commit
-.facty/
+.facty/*
+!.facty/ontologies/
 
 # Web UI (ADR-0011): deps and build output are baked at image build, not committed
 web/node_modules/

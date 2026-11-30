@@ -165,7 +165,9 @@ def handle_session_start(payload: dict) -> dict:
     onto = ProjectOntology.load(repo.replace("/", "-")) if repo else None
     if not onto:
         return {}
-    rules = [c.rule for c in (onto.conventions or [])][:8]
+    conv = getattr(onto, "conventions", None) or getattr(onto, "rules", None) or []
+    rules = [getattr(c, "rule", None) or (c.get("rule") if isinstance(c, dict) else str(c))
+             for c in conv][:8]
     ctx = (f"Project conventions (measured, from the facty ontology for "
            f"{repo}):\n"
            f"- source tree: {onto.source.path_pattern}; "

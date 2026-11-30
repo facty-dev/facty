@@ -1,0 +1,25 @@
+# The facty review gate, run on itself (ADR-0017/0018): the pipeline as
+# harness. Advisory first — the verdict lands as a PR comment; flip to
+# --no-advisory once gate-calibrate shows a clean false-block rate, and
+# the check starts blocking merges.
+name: review-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Run the review gate (advisory)
+        run: uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}

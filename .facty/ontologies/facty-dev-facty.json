@@ -1,0 +1,164 @@
+{
+ "repo": "facty-dev/facty",
+ "source": {
+  "path_pattern": "src/**",
+  "language": "python"
+ },
+ "tests": {
+  "path_pattern": "tests/**",
+  "framework": "pytest",
+  "assertion_tokens": [
+   "import pytest",
+   "def test_",
+   "assert",
+   "pytest.raises",
+   "@pytest.fixture",
+   "@pytest.mark"
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "pyproject.toml",
+   "uv.lock",
+   ".python-version",
+   ".env.example",
+   "Makefile",
+   "Dockerfile",
+   "entrypoint.sh",
+   "compose.yaml",
+   "AGENTS.md",
+   ".github/**",
+   ".vibe/**",
+   ".vscode/**"
+  ]
+ },
+ "build": {
+  "build_command": "",
+  "test_command": ""
+ },
+ "rules": [
+  {
+   "statement": "Architectural invariant: 'no LLM in the verdict path' \u2014 package description reads 'Facty \u2014 detective DSS: TerminusDB + SmolVM + Vibe CLI (mistral-large-4), no LLM in the verdict path'; LLM calls must not appear in the verdict path.",
+   "source": "pyproject.toml:8",
+   "enforced": true
+  },
+  {
+   "statement": "Engine core is exactly the module set src/facty/{client,engine,rules,woql} and is 'stdlib-only and runs anywhere' \u2014 changes to these modules must not import the declared third-party dependencies.",
+   "source": "pyproject.toml:10-11",
+   "enforced": true
+  },
+  {
+   "statement": "Programmatic LLM use is confined to the sensing layer: 'pydantic-ai is the programmatic LLM backend for sensing (machine-driven workflows)'; 'the mistral extra provides the `mistralai` package'.",
+   "source": "pyproject.toml:11-12",
+   "enforced": true
+  },
+  {
+   "statement": "The vibe CLI backend is 'the no-dependency fallback and the human-facing surface' (target model mistral-large-4 per description) and must remain usable without the LLM backend packages.",
+   "source": "pyproject.toml:8,13-14",
+   "enforced": true
+  },
+  {
+   "statement": "Trust spine: 'M1 trust spine: Ed25519 bundle signatures, Fernet export encryption' via cryptography>=50.0.2 \u2014 bundle signatures are Ed25519 and bundle exports are Fernet-encrypted.",
+   "source": "pyproject.toml:17",
+   "enforced": true
+  },
+  {
+   "statement": "Python floor: 'requires-python = \">=3.14\"'; the repo also pins the interpreter via a .python-version file.",
+   "source": "pyproject.toml:9",
+   "enforced": true
+  },
+  {
+   "statement": "Single CLI entry point: '[project.scripts] facty = \"facty.cli:main\"' \u2014 the facty command dispatches to facty.cli:main; typer>=0.27.3 is the declared CLI dependency.",
+   "source": "pyproject.toml:18,25-26",
+   "enforced": true
+  },
+  {
+   "statement": "src-layout packaging: '[tool.setuptools.packages.find] where = [\"src\"]' \u2014 importable package code (package 'facty') belongs under src/, not at repo root.",
+   "source": "pyproject.toml:5-6,31-32",
+   "enforced": true
+  },
+  {
+   "statement": "uv manages the environment: '[tool.uv] package = true # uv sync installs the project itself into .venv' and uv.lock is committed at repo root \u2014 dependency edits are expected to keep uv.lock in sync.",
+   "source": "pyproject.toml:28-29",
+   "enforced": true
+  },
+  {
+   "statement": "Tests run with pytest, pinned 'pytest>=9.2.0' in the dev dependency group; test code lives under tests/.",
+   "source": "pyproject.toml:34-37",
+   "enforced": true
+  },
+  {
+   "statement": "Runtime dependency whitelist (closed set): pydantic-ai[mistral]>=1.0, cryptography>=50.0.2, typer>=0.27.3, pypdf>=6.21.4, python-docx>=1.2.0, openpyxl>=3.1.5, extract-msg>=0.58.2; adding a runtime dependency requires editing this manifest, and engine-core modules import none of them.",
+   "source": "pyproject.toml:15-23",
+   "enforced": true
+  }
+ ],
+ "exemptions": [
+  {
+   "condition": "LLM calls are permitted in the sensing layer (machine-driven workflows) via pydantic-ai/mistralai; the 'no LLM in the verdict path' invariant does not apply to sensing code.",
+   "source": "pyproject.toml:8,11-12"
+  },
+  {
+   "condition": "Third-party imports from the declared dependency list (pydantic-ai[mistral], cryptography, typer, pypdf, python-docx, openpyxl, extract-msg) are permitted in modules outside the engine core set src/facty/{client,engine,rules,woql}, i.e. sensing, CLI, and document-parsing code.",
+   "source": "pyproject.toml:10-17"
+  },
+  {
+   "condition": "The vibe CLI backend is the 'no-dependency fallback' \u2014 it is exempt from requiring pydantic-ai/mistralai at runtime.",
+   "source": "pyproject.toml:13-14"
+  }
+ ],
+ "commit": {
+  "format": "",
+  "source": ""
+ },
+ "priors": [
+  {
+   "convention": "Engine-core modules src/facty/{client,engine,rules,woql} remain stdlib-only",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": ""
+  },
+  {
+   "convention": "Importable code follows the src-layout (packages discovered under src/)",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": ""
+  },
+  {
+   "convention": "LLM usage stays confined to the sensing layer; verdict path is LLM-free",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": ""
+  },
+  {
+   "convention": "Human-facing CLI work goes through the vibe CLI backend rather than the programmatic pydantic-ai backend",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": ""
+  },
+  {
+   "convention": "Dependency edits are accompanied by a uv.lock update",
+   "observed_rate": 0.0,
+   "sample_size": 0,
+   "source": ""
+  },
+  {
+   "convention": "Changes under src/facty/** are paired with pytest files under tests/**",
+   "observed_rate": 0.0,
+   "sample_size": 0,
+   "source": ""
+  },
+  {
+   "convention": "Repository defines a CONTRIBUTING.md or PR template",
+   "observed_rate": 0.0,
+   "sample_size": 1,
+   "source": ""
+  },
+  {
+   "convention": "Merged-PR metadata (titles, changed-file lists) is available as evidence",
+   "observed_rate": 0.0,
+   "sample_size": 0,
+   "source": ""
+  }
+ ]
+}

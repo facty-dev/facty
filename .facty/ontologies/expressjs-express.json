@@ -1,0 +1,117 @@
+{
+ "repo": "expressjs/express",
+ "source": {
+  "path_pattern": "lib/**",
+  "language": "javascript"
+ },
+ "tests": {
+  "path_pattern": "test/**",
+  "framework": "mocha (supertest in devDependencies for HTTP-level acceptance tests)",
+  "assertion_tokens": [
+   "describe(",
+   "it(",
+   "assert.",
+   "expect(",
+   "should.",
+   "equal(",
+   "ok(",
+   "==="
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   ".eslintrc.yml",
+   ".eslintignore",
+   ".editorconfig",
+   ".gitignore",
+   ".npmrc",
+   ".github/**",
+   "package.json",
+   "Readme.md",
+   "History.md",
+   "LICENSE",
+   "examples/**",
+   ".mailmap",
+   "AUTHORS",
+   "CHANGELOG*",
+   "HISTORY*",
+   "*.lock",
+   "docs/**",
+   "build/**",
+   "*.md",
+   "*.rst",
+   ".git*"
+  ]
+ },
+ "build": {
+  "build_command": "npm run lint (eslint .) \u2014 no build/compile step; plain CommonJS JavaScript (lint:fix = eslint . --fix)",
+  "test_command": "npm test \u2192 mocha --require test/support/env --reporter spec --check-leaks test/ test/acceptance/ (CI variant: npm run test-ci with nyc coverage, excluding examples/test/benchmarks)"
+ },
+ "rules": [],
+ "exemptions": [
+  {
+   "condition": "docs-only changes (Readme.md, typo/comment fixes including lib comments) are merged without tests",
+   "source": "PR #7529 (Readme.md only); merged PR title 'docs: fix typos and a stale API reference in lib comments'"
+  },
+  {
+   "condition": "dependency bumps touching only package.json are merged without tests",
+   "source": "PRs #7580, #7565, #7563 (changed files: package.json only)"
+  },
+  {
+   "condition": "GitHub Actions / CI workflow updates are merged without tests",
+   "source": "PR #7575 (.github/workflows/{ci,codeql,legacy,npm-publish,scorecard}.yml only)"
+  },
+  {
+   "condition": "reverts of dependency bumps are merged without tests",
+   "source": "merge-history: Revert \"build(deps-dev): bump supertest from 6.3.0 to 7.3.0\""
+  }
+ ],
+ "commit": {
+  "format": "conventional commits '<type>(<scope>): <subject>' \u2014 observed types: build (scopes: deps, deps-dev), deps, docs; reverts formatted as 'Revert \"<original title>\"'; occasional non-standard capitalization observed ('Deps: update proxy-addr to 2.0.8')",
+  "source": "merge-history (15 recent merged PR titles)"
+ },
+ "priors": [
+  {
+   "convention": "merged PRs touch only chore/docs/config files, not lib/ source",
+   "observed_rate": 1.0,
+   "sample_size": 5,
+   "source": "merge-history"
+  },
+  {
+   "convention": "source-changing PRs also add tests",
+   "observed_rate": 0.0,
+   "sample_size": 0,
+   "source": "merge-history (not measurable: 0 of 5 sampled PRs touched lib/)"
+  },
+  {
+   "convention": "dependency-bump PRs change package.json only (no source, no test files)",
+   "observed_rate": 1.0,
+   "sample_size": 3,
+   "source": "merge-history (PRs #7580, #7565, #7563)"
+  },
+  {
+   "convention": "PR titles follow conventional-commit format type(scope): subject",
+   "observed_rate": 0.87,
+   "sample_size": 15,
+   "source": "merge-history"
+  },
+  {
+   "convention": "merge history dominated by dependency/CI chores rather than feature work",
+   "observed_rate": 0.73,
+   "sample_size": 15,
+   "source": "merge-history"
+  },
+  {
+   "convention": "docs-only PRs change Readme.md only",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": "merge-history (PR #7529)"
+  },
+  {
+   "convention": "CI workflow PRs change .github/workflows/* only",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": "merge-history (PR #7575)"
+  }
+ ]
+}

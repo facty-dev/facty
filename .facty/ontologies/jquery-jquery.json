@@ -1,0 +1,135 @@
+{
+ "repo": "jquery/jquery",
+ "source": {
+  "path_pattern": "src/**/*.js",
+  "language": "javascript"
+ },
+ "tests": {
+  "path_pattern": "test/unit/**/*.js",
+  "framework": "qunit",
+  "assertion_tokens": [
+   "QUnit.test",
+   "QUnit.module",
+   "assert.expect",
+   "assert.equal",
+   "assert.strictEqual",
+   "assert.deepEqual",
+   "assert.ok",
+   "assert.throws",
+   "assert.async",
+   "testIframe"
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "package.json",
+   "package-lock.json",
+   "eslint.config.js",
+   ".editorconfig",
+   ".gitattributes",
+   ".gitignore",
+   ".npmignore",
+   ".npmrc",
+   ".mailmap",
+   ".release-it.cjs",
+   "jtr-isolate.yml",
+   ".github/**",
+   ".husky/**",
+   "build/**",
+   "dist/**",
+   "dist-module/**",
+   "*.md",
+   "AUTHORS.txt",
+   "AUTHORS",
+   "LICENSE",
+   "CHANGELOG*",
+   "HISTORY*",
+   "*.lock",
+   "docs/**",
+   "examples/**",
+   "*.rst",
+   ".git*"
+  ]
+ },
+ "build": {
+  "build_command": "npm run build (node ./build/command.js; variants: build:main, build:all, build:clean)",
+  "test_command": ""
+ },
+ "rules": [
+  {
+   "statement": "Note: This is the code development repository for *jQuery Core* only. Before opening an issue or making a pull request, be sure you're in the right place.",
+   "source": "CONTRIBUTING.md:8",
+   "enforced": false
+  },
+  {
+   "statement": "And although new features are rare, anything passing our [guidelines](https://github.com/jquery/jquery/wiki/Adding-new-features) will be considered.",
+   "source": "CONTRIBUTING.md:17",
+   "enforced": false
+  },
+  {
+   "statement": "Please review our [commit & pull request guide](https://contribute.jquery.org/commits-and-pull-requests/) and [style guides](https://contribute.jquery.org/style-guide/) for instructions on how to maintain a fork and submit patches.",
+   "source": "CONTRIBUTING.md:19",
+   "enforced": true
+  },
+  {
+   "statement": "When opening a pull request, you'll be asked to sign our Contributor License Agreement.",
+   "source": "CONTRIBUTING.md:21",
+   "enforced": true
+  },
+  {
+   "statement": "Make sure you have reproduced the bug with all browser extensions and add-ons disabled, as these can sometimes cause things to break in interesting and unpredictable ways.",
+   "source": "CONTRIBUTING.md:50",
+   "enforced": false
+  }
+ ],
+ "exemptions": [
+  {
+   "condition": "Build/release tooling and CI workflow changes (build/**, .github/workflows/**) are merged with no accompanying tests",
+   "source": "PR #5943 (build/release/archive.js, build/release/dist.js), PR #5942 (.github/workflows/verify-release.yml, build/release/verify.js), PR #5938 (.github/workflows/filestash.yml) \u2014 merge-history"
+  },
+  {
+   "condition": "Dependency updates (package.json, package-lock.json) are merged without new tests; existing test/unit expectations may be tweaked in the same PR",
+   "source": "PR #5941, PR #5939 changed-file lists; titles 'Build: Update dev dependencies', 'Build: Bump the npm-security group...' \u2014 merge-history"
+  },
+  {
+   "condition": "Docs/metadata chores (AUTHORS.txt, changelog.md, *.md) are merged without tests",
+   "source": "PR titles 'Release: Update AUTHORS.txt' \u2014 merge-history"
+  }
+ ],
+ "commit": {
+  "format": "Component: Summary \u2014 capitalized jQuery area/module prefix (Build, Release, CSS, Tests, Core, Ajax, ...) followed by ': ' and an imperative summary; backports to the 3.x branch append ' (3.x)'",
+  "source": "merge-history (15/15 recent PR titles follow 'Component: ...'); commit & pull request guide referenced from CONTRIBUTING.md:19"
+ },
+ "priors": [
+  {
+   "convention": "PR title uses 'Component: ' prefix (Build/Release/CSS/Tests/...)",
+   "observed_rate": 1.0,
+   "sample_size": 15,
+   "source": "merge-history"
+  },
+  {
+   "convention": "Backport PRs carry a '(3.x)' title suffix",
+   "observed_rate": 0.2,
+   "sample_size": 15,
+   "source": "merge-history"
+  },
+  {
+   "convention": "Merged PR is a chore (Build:/Release: prefixed) rather than a src change",
+   "observed_rate": 0.73,
+   "sample_size": 15,
+   "source": "merge-history"
+  },
+  {
+   "convention": "Sampled merged PR includes test/unit/** file changes",
+   "observed_rate": 0.4,
+   "sample_size": 5,
+   "source": "merge-history"
+  },
+  {
+   "convention": "src/** changes are accompanied by test/unit/** changes (unmeasured: 0 of 5 sampled changed-file lists touched src/)",
+   "observed_rate": 0.0,
+   "sample_size": 0,
+   "source": "merge-history"
+  }
+ ]
+}

@@ -141,7 +141,7 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
     _echo(json.dumps(gate_decision(case_dir, onto), indent=1))
 
 
-def gate_decision(case_dir, onto) -> dict:
+def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     """The v19 review gate as a function of (evidence, ontology, sensing).
 
     Returns the verdict dict: {"verdict", "reasons", "trace"}. Sensing is
@@ -199,8 +199,12 @@ def gate_decision(case_dir, onto) -> dict:
                      f"(incl. comments), 0 assertion calls")
 
     # R5: description-diff mismatch (the one sensed claim)
-    _desc_match = _sense_description(case_dir)
-    if not _desc_match:
+    if mechanical_only:
+        trace.append("sensing unavailable: description and coverage claims not evaluated")
+    else:
+        _desc_match = _sense_description(case_dir)
+        _desc_matched = _desc_match
+    if not mechanical_only and not _desc_matched:
         if onto.source.touches(paths):
             reasons.append("R5")
             trace.append(f"R5 fires: description does not match the diff "
@@ -208,11 +212,18 @@ def gate_decision(case_dir, onto) -> dict:
         else:
             trace.append("R5 candidate refused: no source in diff")
 
+    # keyless CI: the mechanical layer is complete, but without senses the
+    # honest verdict is abstention, not "ready"
+    if mechanical_only and not reasons:
+        return {"verdict": "unproven", "reasons": [],
+                "trace": trace + ["mechanical layer clean; the full gate needs "
+                                  "MISTRAL_API_KEY for its sensed claims"]}
+
     # R5-coverage: per-file claims, rule does the AND (the M3 closer —
     # a smuggled source hunk is caught by a NARROW question, not the
     # broad description guess; the model cannot rationalize an aggregate
     # it is not asked to compute).
-    if not reasons:
+    if not reasons and not mechanical_only:
         src_files = [p for p in paths if onto.source.touches([p])]
         behavioral = _behavioral_src_files(diff, src_files)
         if behavioral:
@@ -410,6 +421,23 @@ def hook():
     """
     from . import hooks as hooks_mod
     raise typer.Exit(hooks_mod.main())
+
+
+@app.command("gate-pr")
+def gate_pr_cmd(repo: str = typer.Argument(..., help="Repository the PR belongs to"),
+                number: int = typer.Argument(..., help="PR number"),
+                comment: bool = typer.Option(False, "--comment", help="Post the verdict on the PR (needs GH_TOKEN)"),
+                advisory: bool = typer.Option(True, help="Advisory mode: exit 0 even when blocked (flip to block merges once calibrated)")):
+    """ADR-0017/0018, the CI surface: gate one pull request.
+
+    Materialises the PR evidence via gh, runs the v19 gate under the
+    committed repo ontology, prints the verdict JSON. Exit codes: 0 pass
+    (or advisory), 1 blocked, 2 not gateable. Without MISTRAL_API_KEY the
+    mechanical layer still runs and the verdict is the honest abstention.
+    """
+    from . import calibrate as calibrate_mod
+    raise typer.Exit(calibrate_mod.gate_pr(repo, number, comment=comment,
+                                           advisory=advisory))
 
 
 @app.command("explore")

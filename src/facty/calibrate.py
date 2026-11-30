@@ -121,3 +121,70 @@ def run(repo: str, limit: int = 10, cases_dir: str | None = None) -> dict:
     if not cases:
         raise RuntimeError("no cases sampled (offline dir empty, or gh returned nothing)")
     return calibrate(repo, onto, cases)
+
+
+def materialize_pr(repo: str, number: int, workdir: Path) -> Path:
+    """One PR's evidence as a case dir (gh): title, body, diff."""
+    import json as _json
+
+    workdir.mkdir(parents=True, exist_ok=True)
+    case = workdir / f"pr-{number}"
+    ev = case / "evidence"
+    ev.mkdir(parents=True, exist_ok=True)
+    pr = _json.loads(_sh(["gh", "api", f"repos/{repo}/pulls/{number}"]) or "{}")
+    (ev / "title.txt").write_text(pr.get("title", "") + "\n")
+    (ev / "body.md").write_text(pr.get("body") or "")
+    diff = _sh(["gh", "api", "-H", "Accept: application/vnd.github.diff",
+                f"repos/{repo}/pulls/{number}"])
+    if not diff.strip():
+        raise RuntimeError(f"PR {number} has an empty diff — nothing to gate")
+    (ev / "diff.patch").write_text(diff)
+    return case
+
+
+def gate_pr(repo: str, number: int, comment: bool = False,
+            advisory: bool = True) -> int:
+    """Gate one pull request. Returns an exit code: 0 pass, 1 blocked,
+    2 not gateable (no ontology / no diff). With --comment the verdict
+    is posted on the PR (needs GH_TOKEN)."""
+    import os
+
+    from .cli import gate_decision
+    from .ontology import ProjectOntology
+
+    onto = ProjectOntology.load(repo.replace("/", "-"))
+    if not onto:
+        print(f"no ontology for {repo} — run: ./facty research {repo} "
+              f"(the ontology lives in .facty/ontologies/, committed)")
+        return 2
+
+    try:
+        case = materialize_pr(repo, number, ROOT / ".cache" / "gate-pr" / repo.replace("/", "-"))
+    except RuntimeError as e:
+        print(str(e))
+        return 2
+
+    mech = not os.environ.get("MISTRAL_API_KEY")
+    out = gate_decision(case, onto, mechanical_only=mech)
+    print(json.dumps(out, indent=1))
+
+    if comment:
+        reasons = "\n".join(f"- **{r}**: {t}" for r, t in
+                            zip(out["reasons"], out["trace"]) ) or ""
+        lines = [f"### facty review gate: {out['verdict']}"
+                 + (" (advisory)" if advisory else "")]
+        if out["reasons"]:
+            lines.append(reasons)
+        lines.append("\n<details><summary>trace</summary>\n\n```\n"
+                     + "\n".join(out["trace"]) + "\n```\n\n</details>")
+        if mech:
+            lines.append("\n*MISTRAL_API_KEY is not set in this run — the "
+                         "sensed claims (description match, test coverage) "
+                         "were not evaluated.*")
+        body = "\n".join(lines)
+        _sh(["gh", "pr", "comment", str(number), "-R", repo, "--body", body])
+        print(f"comment posted on {repo}#{number}")
+
+    if out["verdict"] == "blocked" and not advisory:
+        return 1
+    return 0
