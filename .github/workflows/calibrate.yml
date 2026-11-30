@@ -1,4 +1,4 @@
-# Scheduled calibration: measure the gate's false-block rate on this
+# Scheduled calibration: measure the review's false-block rate on this
 # repo's own merged PR history.
 #
 # A human opening this workflow should see:
@@ -24,7 +24,7 @@ jobs:
     name: Measure review accuracy on merged PRs
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the repository (the committed ontology is here)
+      - name: Check out the repository 
         uses: actions/checkout@v4
 
       - name: Install Python dependencies (uv)

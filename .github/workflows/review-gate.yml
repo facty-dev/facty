@@ -1,7 +1,7 @@
 # The advisory review gate: every PR gets a facty verdict comment.
 #
 # A human opening this workflow should see:
-#   Job: "Evaluate the pull request" — the gate runs, the verdict is
+#   Job: "Evaluate the pull request" — the review runs, the verdict is
 #   printed in the job summary, the full JSON is downloadable as an
 #   artifact for audit.
 #
@@ -24,7 +24,7 @@ jobs:
     name: Evaluate the pull request
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the repository (the committed ontology is here)
+      - name: Check out the repository 
         uses: actions/checkout@v4
 
       - name: Install Python dependencies (uv)
