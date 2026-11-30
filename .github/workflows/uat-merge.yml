@@ -1,16 +1,16 @@
-# The UAT auto-merge: the product promise, running on facty itself.
+# The auto-merge: the review decides, and if it says ready, the PR merges
+# with no human involved.
 #
 # A human opening this workflow should see three jobs that tell the story:
-#   1. "Review decides" — the facty gate evaluates the PR in blocking mode.
-#      The verdict and every check are in the job summary and artifact.
-#   2. "Merge the PR" — runs ONLY when the gate said "ready" (and CI passed
-#      as a required check). This is the unsupervised merge.
-#   3. "Review did not clear this PR" — runs when the gate blocked or could
-#      not judge. The named reason is already on the PR comment.
+#   1. "Review decides" — the facty review evaluates the PR. The verdict
+#      and every check are in the job summary AND the downloadable artifact.
+#   2. "Merge the PR" — runs ONLY when the review said "ready". This is
+#      the unsupervised merge.
+#   3. "Review did not clear this PR" — runs when the review blocked.
 #
-# Fail closed: without MISTRAL_API_KEY the gate returns "unproven" and
+# Fail closed: without MISTRAL_API_KEY the review returns "unproven" and
 # the merge does not happen.
-name: UAT auto-merge — the review decides
+name: Auto-merge — the review decides
 
 on:
   pull_request:
@@ -21,24 +21,24 @@ permissions:
   contents: write
 
 jobs:
-  gate-decides:
+  review-decides:
     name: Review decides
     if: contains(github.event.pull_request.labels.*.name, 'auto-merge') || startsWith(github.event.pull_request.base.ref, 'uat/')
     runs-on: ubuntu-latest
     outputs:
-      verdict: ${{ steps.gate.outputs.verdict }}
+      verdict: ${{ steps.review.outputs.verdict }}
     steps:
-      - name: Check out the repository (the committed ontology is here)
+      - name: Download the code
         uses: actions/checkout@v4
 
-      - name: Install Python dependencies (uv)
+      - name: Set up the review tool
         uses: astral-sh/setup-uv@v5
 
-      - name: Run the review (blocking mode — the merge depends on this)
-        id: gate
+      - name: Review the pull request
+        id: review
         run: |
           set +e
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --no-advisory > gate-output.txt 2>&1
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --no-advisory > review-output.txt 2>&1
           EXIT=$?
 
           if [ $EXIT -eq 0 ]; then
@@ -46,72 +46,93 @@ jobs:
           elif [ $EXIT -eq 1 ]; then
             VERDICT="blocked"
           else
-            VERDICT="not-gateable"
+            VERDICT="not-reviewable"
           fi
           echo "verdict=$VERDICT" >> $GITHUB_OUTPUT
 
           # the full verdict JSON for the artifact
-          tail -n +2 gate-output.txt > review-verdict.json
+          tail -n +2 review-output.txt > review-verdict.json
 
-          # workflow summary: the verdict, human-readable
-          echo "## Gate verdict: $VERDICT" >> $GITHUB_STEP_SUMMARY
+          # step summary: the verdict + the FULL check list
+          # (same information as the PR comment — read it here, no download needed)
+          echo "## Review verdict: $VERDICT" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          head -1 gate-output.txt >> $GITHUB_STEP_SUMMARY
+          head -1 review-output.txt >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### What the review checked" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          uv run python -c "
+import json, sys
+sys.path.insert(0, 'src')
+from facty.reasons import condition
+try:
+    verdict = json.load(open('review-verdict.json'))
+    for ck in verdict.get('checks', []):
+        mark = 'x' if not ck.get('fired') else ' '
+        cond = condition(ck['rule'])
+        detail = ck.get('detail', '')
+        print(f'- [{mark}] **{cond}** — {detail}')
+except Exception as e:
+    print(f'(details unavailable: {e})')
+" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           if [ "$VERDICT" = "ready" ]; then
-            echo "**The gate cleared this PR. If CI also passed, the merge job will fire.**" >> $GITHUB_STEP_SUMMARY
+            echo "**The review cleared this PR.** If the tests also passed, it will merge — no human needed." >> $GITHUB_STEP_SUMMARY
           elif [ "$VERDICT" = "blocked" ]; then
-            echo "**The gate blocked this PR.** The named rule and remedy are posted on the PR." >> $GITHUB_STEP_SUMMARY
+            echo "**The review blocked this PR.** The failing check and what to do about it are listed above." >> $GITHUB_STEP_SUMMARY
           else
-            echo "**The gate could not evaluate this PR** (no ontology, empty diff, or missing API key). Fail closed — no merge." >> $GITHUB_STEP_SUMMARY
+            echo "**The review could not evaluate this PR** (missing setup, empty diff, or missing API key). No merge." >> $GITHUB_STEP_SUMMARY
           fi
-          echo "The full verdict is in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The full details are also in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
           exit 0  # the merge/blocked jobs decide; this job reports
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
 
-      - name: Upload the full gate verdict (for audit)
+      - name: Save the review details
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-verdict-blocking
+          name: review-verdict
           path: |
             review-verdict.json
-            gate-output.txt
+            review-output.txt
           retention-days: 90
 
   merge-the-pr:
     name: Merge the PR (the review said ready)
-    needs: gate-decides
-    if: needs.gate-decides.outputs.verdict == 'ready'
+    needs: review-decides
+    if: needs.review-decides.outputs.verdict == 'ready'
     runs-on: ubuntu-latest
     steps:
-      - name: Check out (gh pr merge needs a git context)
+      - name: Download the code (needed for the merge command)
         uses: actions/checkout@v4
 
-      - name: Merge — no human involved, the gate and the tests decided
+      - name: Merge — the review and the tests decided, no human needed
         run: |
           echo "## PR auto-merged" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "The facty gate said **ready** and the CI tests passed." >> $GITHUB_STEP_SUMMARY
+          echo "The facty review said **ready** and the CI tests passed." >> $GITHUB_STEP_SUMMARY
           echo "This PR is merging with no human review — the deterministic verdict decided." >> $GITHUB_STEP_SUMMARY
           gh pr merge "$PR_NUMBER" --squash --delete-branch
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  gate-did-not-clear:
+  review-did-not-clear:
     name: Review did not clear this PR
-    needs: gate-decides
-    if: needs.gate-decides.outputs.verdict != 'ready'
+    needs: review-decides
+    if: needs.review-decides.outputs.verdict != 'ready'
     runs-on: ubuntu-latest
     steps:
       - name: Report why the merge did not happen
         run: |
-          echo "## Merge blocked: ${{ needs.gate-decides.outputs.verdict }}" >> $GITHUB_STEP_SUMMARY
+          echo "## Merge blocked: ${{ needs.review-decides.outputs.verdict }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "The gate's verdict was **${{ needs.gate-decides.outputs.verdict }}** — see the named rule on the PR comment." >> $GITHUB_STEP_SUMMARY
-          echo "The full verdict is in the \`review-verdict-blocking\` artifact." >> $GITHUB_STEP_SUMMARY
+          echo "The review's verdict was **${{ needs.review-decides.outputs.verdict }}** — see the failing check in the review summary above." >> $GITHUB_STEP_SUMMARY
+          echo "The full details are in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
           exit 1
