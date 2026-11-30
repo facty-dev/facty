@@ -19,15 +19,15 @@ jobs:
     name: Run the gate tests
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the repository
+      - name: Download the code
         uses: actions/checkout@v4
 
-      - name: Install Python dependencies (uv)
+      - name: Set up the review tool
         uses: astral-sh/setup-uv@v5
 
       - name: Run pytest — the gate regression corpus + DB-free tests
         run: |
-          echo "## Gate test results" >> $GITHUB_STEP_SUMMARY
+          echo "## Test results" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           uv run pytest tests/test_syntax_gate.py tests/test_hooks.py tests/test_gate_corpus.py tests/test_cli.py tests/test_engine_purity.py -v 2>&1 | tee pytest-output.txt

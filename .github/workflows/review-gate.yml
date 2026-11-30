@@ -1,15 +1,15 @@
-# The advisory review gate: every PR gets a facty verdict comment.
+# The advisory review: every PR gets a facty verdict comment.
 #
 # A human opening this workflow should see:
-#   Job: "Evaluate the pull request" — the gate runs, the verdict is
-#   printed in the job summary, the full JSON is downloadable as an
-#   artifact for audit.
+#   Job: "Review the pull request" — the review runs, the verdict AND
+#   the full check list are in the summary (readable immediately),
+#   and the full JSON is downloadable as an artifact for audit.
 #
 # The orchestration layer (ADR-0017/0018):
 #   CI — gate tests          → every push and PR (this repo's quality floor)
 #   review-gate (this file)  → every PR: advisory comment with the named rule
-#   uat-merge                → blocking gate + auto-merge for labeled PRs
-#   calibrate                → weekly false-block measurement on merged PRs
+#   uat-merge                → blocking review + auto-merge for labeled PRs
+#   calibrate                → weekly accuracy measurement on merged PRs
 name: Automated review — advisory
 
 on:
@@ -20,41 +20,59 @@ permissions:
   pull-requests: write
 
 jobs:
-  evaluate-the-pull-request:
-    name: Evaluate the pull request
+  review-the-pull-request:
+    name: Review the pull request
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the repository (the committed ontology is here)
+      - name: Download the code
         uses: actions/checkout@v4
 
-      - name: Install Python dependencies (uv)
+      - name: Set up the review tool
         uses: astral-sh/setup-uv@v5
 
-      - name: Run the facty code review on this PR
+      - name: Review the pull request
         run: |
           # gate-pr prints: the human summary line, then the full verdict JSON
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > review-verdict.txt 2>&1
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > review-output.txt 2>&1
           # extract the verdict JSON (everything after the summary line)
-          tail -n +2 review-verdict.txt > review-verdict.json
+          tail -n +2 review-output.txt > review-verdict.json
 
-          # workflow summary: the verdict and every check, human-readable
-          echo "## Facty review gate verdict" >> $GITHUB_STEP_SUMMARY
+          # step summary: the verdict + the FULL check list
+          # (same information as the PR comment — read it here, no download needed)
+          echo "## Review verdict" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          head -1 review-verdict.txt >> $GITHUB_STEP_SUMMARY
+          head -1 review-output.txt >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "The full verdict (every rule, every counter) is in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
-          echo "The named reason and remedy are posted on the PR." >> $GITHUB_STEP_SUMMARY
+
+          echo "### What the review checked" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          uv run python -c "
+import json, sys
+sys.path.insert(0, 'src')
+from facty.reasons import condition
+try:
+    verdict = json.load(open('review-verdict.json'))
+    for ck in verdict.get('checks', []):
+        mark = 'x' if not ck.get('fired') else ' '
+        cond = condition(ck['rule'])
+        detail = ck.get('detail', '')
+        print(f'- [{mark}] **{cond}** — {detail}')
+except Exception as e:
+    print(f'(details unavailable: {e})')
+" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The full JSON is also downloadable as the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
 
-      - name: Upload the full gate verdict (for audit)
+      - name: Save the review details
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: review-verdict
           path: |
             review-verdict.json
-            review-verdict.txt
+            review-output.txt
           retention-days: 90
