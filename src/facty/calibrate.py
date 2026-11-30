@@ -166,6 +166,7 @@ def gate_pr(repo: str, number: int, comment: bool = False,
 
     mech = not os.environ.get("MISTRAL_API_KEY")
     out = gate_decision(case, onto, mechanical_only=mech)
+    print(out.get("summary", ""))
     print(json.dumps(out, indent=1))
 
     if comment:

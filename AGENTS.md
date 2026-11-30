@@ -125,7 +125,15 @@ schema = ontology, enforced on every write).
    artifact: a signed bundle + `./facty selftest`, or a committed
    Turn/derivation trace. (Lesson from the 2026 AI-industry reckoning —
    [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) §7.)
-10. **Open weights first; model-agnostic by design.** Provider choice is
+10. **Human readability is the priority for anything a person reads.**
+    Verdicts, traces, PR comments, CLI output, reports, UI copy — every
+    surface a human might see leads with names that explain themselves.
+    Machine codes (R1, R5, R9…) are trace keys for the benchmark's label
+    vocabulary; they never appear as the primary name in human-facing
+    output. The reason registry (`src/facty/reasons.py`) is the single
+    source: stable slug, plain-language title, remedy. If a new reason is
+    added without a registry entry, that is a bug.
+11. **Open weights first; model-agnostic by design.** Provider choice is
     config, not code (`FACTY_MODEL` / the provider registry, ADR-0010 §3):
     BYO open-weight and local in-VM serving are first-class; US closed
     models are not a goal (not allow-listed, no code paths for them).

@@ -42,13 +42,32 @@ REGISTRY: dict[str, Reason] = {
 }
 
 
+BY_SLUG: dict[str, Reason] = {r.slug: r for r in REGISTRY.values()}
+
+
+def _find(key: str) -> Reason | None:
+    """A reason by trace code or by slug — verdicts carry slugs, traces
+    carry codes; both must resolve to the human entry."""
+    return REGISTRY.get(key) or BY_SLUG.get(key)
+
+
 def human(code: str) -> str:
     """The slug for a trace code — unknown codes pass through unchanged."""
     r = REGISTRY.get(code)
     return r.slug if r else code
 
 
-def detail(code: str) -> str:
-    """The human explanation for a trace code."""
-    r = REGISTRY.get(code)
-    return f"{r.title}. {r.remedy}" if r else code
+def detail(key: str) -> str:
+    """The human explanation, by code or slug."""
+    r = _find(key)
+    return f"{r.title}. {r.remedy}" if r else key
+
+
+def summary_line(verdict: str, reasons: list[str]) -> str:
+    """One human sentence for the top of any verdict output."""
+    if verdict == "blocked":
+        titles = [_find(r).title if _find(r) else r for r in reasons]
+        return "Blocked: " + "; ".join(titles) + "."
+    if verdict == "unproven":
+        return "Not proven — the mechanical layer is clean but the sensed claims were not evaluated."
+    return "Ready — no rule fired."

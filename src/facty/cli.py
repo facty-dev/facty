@@ -138,7 +138,9 @@ def gate(case: str = typer.Argument(..., help="Case to gate (review the changese
         _echo(f"no evidence at {ev}")
         raise typer.Exit(1)
 
-    _echo(json.dumps(gate_decision(case_dir, onto), indent=1))
+    out = gate_decision(case_dir, onto)
+    _echo(out.get("summary", ""))
+    _echo(json.dumps(out, indent=1))
 
 
 def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
@@ -175,7 +177,9 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     if orphaned:
         detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
                           for d in orphaned)
+        from .reasons import summary_line as _sl
         return {"verdict": "blocked", "reasons": ["unparseable-changeset"],
+                "summary": _sl("blocked", ["unparseable-changeset"]),
                 "trace": [f"R9 fires: added lines orphan closers — "
                           f"the post-patch file cannot parse ({detail}); "
                           f"no sensing needed"]}
@@ -183,6 +187,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     # EXEMPT: config-only diffs
     if onto.config.is_config_only(paths):
         return {"verdict": "ready", "reasons": [],
+                "summary": "Ready — config-only changes, no rules apply.",
                 "trace": [f"EXEMPT: all {len(paths)} file(s) match config "
                           f"patterns — no rules apply"]}
 
@@ -216,6 +221,8 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     # honest verdict is abstention, not "ready"
     if mechanical_only and not reasons:
         return {"verdict": "unproven", "reasons": [],
+                "summary": "Not proven — the mechanical layer is clean but "
+                           "the sensed claims were not evaluated.",
                 "trace": trace + ["mechanical layer clean; the full gate needs "
                                   "MISTRAL_API_KEY for its sensed claims"]}
 
@@ -236,7 +243,9 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
                              f"(src: {', '.join(behavioral[:3])})")
 
     verdict = "blocked" if reasons else "ready"
-    return {"verdict": verdict, "reasons": sorted(set(reasons)), "trace": trace}
+    from .reasons import summary_line as _sl
+    return {"verdict": verdict, "reasons": sorted(set(reasons)),
+            "summary": _sl(verdict, sorted(set(reasons))), "trace": trace}
 
 
 def _hollow_test(diff: str, onto) -> dict:
