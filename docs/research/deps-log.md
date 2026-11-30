@@ -569,3 +569,43 @@ extra, Python 3.14 — read from `.venv`, not docs):
   scheduled. Sources: installed `.venv/.../pydantic_ai/durable_exec/` tree
   (incl. its internal AGENTS.md) + METADATA extras, pydantic.dev harness
   docs (durable-execution, workspaces), dbos.dev.
+
+## TerminusDB JS/TS distribution — surveyed 2026-11-30, adopt the client at the next UI pass
+
+- `@terminusdb/terminusdb-client` **v12.0.0** (npm; repo
+  terminusdb/terminusdb-client-js, updated 2026-11; last publish
+  2025-12). TypeScript-first: generated declarations in
+  `dist/typescript`, "TypeScript works out of the box with `import`"
+  (README §TypeScript); WOQL functions accept `"v:name"` strings or
+  `Var`/`Vars`; shared result/error shapes importable by name.
+  Version-matched to our server (v12). Crucially clean: the viewer
+  classes (`View`, `WOQLResult`, `WOQLTable`, `WOQLGraph`) were
+  deprecated in 12.0.9 and REMOVED in 12.1.0 — the client is now
+  connect+query only, zero UI opinions dragged along.
+- Integration rule (ADR-0010 parity): in the browser the package is a
+  typed WOQL builder — `import { WOQL }`, build the query, POST the
+  JSON to the serve gateway's read-only query surface. The browser
+  never holds TerminusDB credentials and never talks to :6363
+  directly; `WOQLClient`'s connection class (it targets TerminusDB's
+  own API paths) stays server-side if used at all.
+- The React SDK family — `@terminusdb/terminusdb-documents-ui` v6.0.10
+  (`FrameViewer`, schema-driven document views),
+  `terminusdb-react-table`, `terminusdb-react-components` v4.3.1,
+  `terminusdb-react-graph` **v0.0.4** (pre-1.0), `terminusdb-console`
+  — is React-only; our web UI is Svelte 5 (ADR-0011 survey), so none
+  of it is adopted. Two borrowings noted as patterns, not packages:
+  schema-driven document views (FrameViewer reads a schema and
+  renders per-type forms — facty's artifacts are TerminusDB documents
+  with a committed schema, the same trick is doable in Svelte), and
+  their console's graph/table surfaces as UI-design references
+  (landscape-2026.md).
+- The `terminusdb` npm package itself (v12.0.9) is the SERVER
+  distributed via npm — not needed; we run the container image.
+- Decision: adopt `@terminusdb/terminusdb-client` for the web-UI pass
+  (WOQL builder + typed shapes, routed through the gateway); do not
+  adopt the React SDK; graph rendering stays `d3-force` (already a
+  dependency, mature — versus their react-graph at v0.0.4).
+- Sources: npm registry metadata (both searches), the
+  terminusdb-client-js README (v12 sections incl. TypeScript and the
+  viewer-removal note), the terminusdb-documents-ui README
+  (FrameViewer usage).
