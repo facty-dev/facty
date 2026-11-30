@@ -12,9 +12,9 @@ pinning clues to a board.
 
 Two halves do the thinking, and they never swap jobs:
 
-- **The senses — an LLM (Mistral Large 4).** Reads messy evidence into typed
-  facts and proposes what to check next. Probabilistic: great at reading, not
-  at being right.
+- **The senses — an LLM (provider is config; open weights first).** Reads
+  messy evidence into typed facts and proposes what to check next.
+  Probabilistic: great at reading, not at being right.
 - **The brain — a rules + constraints engine (plain deterministic code).**
   Chains facts to conclusions, prunes impossible explanations, delivers the
   verdict. Rules always beat vibes.
@@ -27,6 +27,22 @@ flowchart LR
     D --> E[Verdict + full trace]
     E --> F[You check the work] --> B
 ```
+
+## Does it actually work? (measured, not claimed)
+
+[facty-bench](https://github.com/facty-dev/facty-bench) pitted this
+architecture against a raw LLM judge — same model both arms — on real
+pull requests with ground truth built from merge history and
+construction-true mutations (no annotators, no model opinions):
+
+| Reviewer | correct | wrong blocks | missed problems | tokens/case |
+|---|---|---|---|---|
+| Raw LLM judge (jQuery holdout, n=61) | 85% | 21% of its blocks | 0% | 7,507 |
+| **Facty — LLM reads, rules decide** | **100%** | **0** | **0%** | **5,479** |
+
+Same result on Express and Django (30/30 each, zero wrong blocks). The
+verdict path never calls an LLM, so the same committed inputs replay to
+the same verdict — that is the product, and the benchmark is the proof.
 
 ## Quickstart
 
@@ -51,7 +67,7 @@ flowchart TB
       subgraph SURF["Surfaces — thin clients, no op logic"]
         CLI["facty CLI<br/>(headless: CI driver)"]
         UI["Web UI<br/>web/ via facty serve :8080"]
-        HARN["LLM harness<br/>Vibe CLI / any MCP client"]
+        HARN["LLM harness<br/>Vibe CLI / any MCP client<br/>+ hooks: the gate runs<br/>whether the agent asks"]
       end
       OPS["ops.py — the ONE op layer<br/>case · ingest · sense · run · turn<br/>interview · prove · query · …"]
       TDB[("TerminusDB case branch<br/>schema gate · WOQL engine<br/>commits = audit · replay")]
@@ -127,6 +143,9 @@ A case is just a branch created from a bundle (`facty case init <id> --bundle �
 | The neurosymbolic core (why the engine owns the verdict) | [ADR-0003](docs/adr/0003-detective-dss-neurosymbolic-core.md) |
 | The cleanroom stack (TerminusDB + SmolVM + Vibe + pydantic-ai) | [ADR-0005](docs/adr/0005-cleanroom-stack-replaces-poc.md) |
 | The triadic runtime (harness + Dagster + TerminusDB via MCP, turn modes, parity) | [ADR-0010](docs/adr/0010-triadic-runtime-parity.md) |
+| The review gate: measured-perfect on three repos | [ADR-0015](docs/adr/0015-default-review-gate.md) |
+| Any-repo transfer: research → calibrate → gate → replay | [ADR-0017](docs/adr/0017-gate-factory-transfer-protocol.md) |
+| The gate as a harness hook — guarantees, not suggestions | [ADR-0018](docs/adr/0018-harness-invoked-verification.md) |
 | Signed bundles & the trust spine | [ADR-0006](docs/adr/0006-bundle-trust-spine.md) |
 | Philosophy: determinism, LLM liability, the human role | [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) |
 | The seven investigation types | [docs/INVESTIGATION-TYPES.md](docs/INVESTIGATION-TYPES.md) |
