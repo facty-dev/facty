@@ -132,7 +132,12 @@ schema = ontology, enforced on every write).
     vocabulary; they never appear as the primary name in human-facing
     output. The reason registry (`src/facty/reasons.py`) is the single
     source: stable slug, plain-language title, remedy. If a new reason is
-    added without a registry entry, that is a bug.
+    added without a registry entry, that is a bug. Prose on those surfaces
+    also passes the tropes check before it ships: the `tropes-check` skill
+    (`.vibe/skills/tropes-check/`, mirrored at `~/.vibe/skills/` for
+    other projects) holds the catalog of AI writing tells from
+    tropes.fyi — README, docs, PR comments, and the communicator layer's
+    explanations are all checked against it.
 11. **Open weights first; model-agnostic by design.** Provider choice is
     config, not code (`FACTY_MODEL` / the provider registry, ADR-0010 §3):
     BYO open-weight and local in-VM serving are first-class; US closed

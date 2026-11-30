@@ -1115,6 +1115,9 @@ def _sense_explanation(case_dir, verdict_out: dict) -> str:
         f"PR — the verdict is already decided. Do not use internal rule "
         f"names or codes. Explain it the way a senior engineer would explain "
         f"it to a colleague over coffee.\\n\\n"
+        f"Style: write like an engineer, not a copywriter. No 'it's not X, "
+        f"it's Y', no em-dash chains, no 'here's the kicker', no counted "
+        f"points, no 'in summary'. Say the specific thing and stop.\\n\\n"
         f"Answer with just the explanation text, no JSON, no headers.")
     try:
         return sensing.sense_text(prompt)
@@ -1175,6 +1178,9 @@ def _sense_check_explanations(case_dir, checks: list[dict], diff: str) -> dict[s
         f"above, and each value is ONE sentence explaining why that specific "
         f"check passed or failed for THIS PR. Reference the actual files and "
         f"changes when relevant.\n\n"
+        f"Style: one plain sentence per check, the way an engineer would say "
+        f"it out loud. No 'it's not X, it's Y', no em-dash chains, no "
+        f"promotional adjectives.\n\n"
         f"Answer with exactly this JSON shape: "
         f'{{"<check-name>": "<one sentence>", ...}}')
     try:
