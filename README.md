@@ -65,7 +65,10 @@ delegated to something replayable and inspectable, never to vibes.
 
 ## Quickstart
 
-Needs Docker (TerminusDB on :6363 — `docker compose up -d`) and uv.
+Needs Docker (for TerminusDB, the graph database — `docker compose up -d`)
+and [uv](https://docs.astral.sh/uv/). Everything below runs on your
+machine, and the demos replay without any API key — the verdict path has
+no LLM in it.
 
 ```bash
 make deps                  # install dependencies
@@ -76,9 +79,11 @@ bash scripts/demo-ui.sh    # headless end-to-end demo of the Web UI flow
 
 ## How it runs
 
-One database (TerminusDB — schema enforced on every write, branch/commit
-history *is* the audit trail), one op layer, three thin surfaces that can
-never diverge:
+One database (TerminusDB) that enforces its schema on every write — so
+the branch/commit history *is* the audit trail. One operation layer
+(`ops.py`) that holds all the logic. Three thin surfaces — CLI, web UI,
+AI agent — that hold none of it, and therefore can never drift out of
+sync with each other:
 
 ```mermaid
 flowchart TB
@@ -98,14 +103,14 @@ flowchart TB
     B["bundles/ signed v2<br/>manifest + Ed25519"] -->|verify gate| OPS
 ```
 
-Every step of a run is a committed **turn** with an explicit determinism mode
-(ADR-0010 §3):
+Every step of a run is a committed **turn** — a recorded, replayable
+action — with an explicit determinism mode (ADR-0010 §3):
 
 | Turn mode | Who acts | Replay |
 |---|---|---|
 | `deterministic` | rules engine over committed state — verdict-path turns are **always** this (ADR-0003) | byte-identical from the branch |
 | `ranked` | engine produces the ranked options; a human or the LLM picks within them; the pick is recorded in the `Turn` doc | same options + recorded pick |
-| `free` | LLM sensing only — facts carry `confidence` + `source` | from the disk cache (`FACTY_SENSE=cache`) |
+| `free` | the LLM acts freely, but every fact it produces carries `confidence` + `source` — nothing pretends to be certain | from the disk cache (`FACTY_SENSE=cache`) |
 
 The questionnaire loop (engine asks, you or the LLM answer) runs as a typed
 pydantic-graph; the verdict path never calls an LLM, a clock, or randomness, so
@@ -117,8 +122,9 @@ was held liable — here that failure mode is structurally impossible. See
 
 ### Run profiles
 
-The verdict function is pure in every profile; what varies is how much of the
-run the LLM drives ([ADR-0013](docs/adr/0013-run-spectrum.md)):
+How much the LLM drives is a dial, not a switch — and the verdict
+function stays pure at every setting
+([ADR-0013](docs/adr/0013-run-spectrum.md)):
 
 | Profile | Pack | Loop | Who decides | Replay |
 |---|---|---|---|---|
@@ -126,15 +132,18 @@ run the LLM drives ([ADR-0013](docs/adr/0013-run-spectrum.md)):
 | `assisted` | the LLM proposes, a human signs | pipeline + sensing | the engine | committed artifacts + `FACTY_SENSE=cache` |
 | `exploratory` | the LLM may author rules and queries per case | agent loop + `facty mcp` | the engine is the oracle; verdicts are marked non-authoritative | replay-from-record |
 
-Exploration feeds the pack: a finding becomes a rule, the rule is signed, the
-case is re-decided under `frozen` — and then it replays. Determinism by
-construction for the decision, reproducibility by recording for the search.
+The ratchet: exploration finds something → it becomes a rule → the rule
+is signed → the case is re-decided under `frozen` → and then it replays,
+same inputs, same verdict. Determinism by construction for the decision;
+reproducibility by recording for the search.
 
 ## Demo cases
 
-Each is one **signed bundle** — a knowledge pack, a case's starting pack, and
-a demo are the same artifact (`bundles/<name>/`, Ed25519 manifest, ADR-0006).
-A case is just a branch created from a bundle (`facty case init <id> --bundle …`).
+Each is one **signed bundle**: a folder of rules, constraints, hypotheses
+and evidence, cryptographically signed (Ed25519, ADR-0006). One artifact,
+three jobs — a knowledge pack for a domain, a case's starting pack, and a
+runnable demo. A case is just a branch created from a bundle
+(`facty case init <id> --bundle …`).
 
 - **attribution-silver-blaze** — the horse that vanished, and the dog that didn't bark
 - **adjudication-phantom-invoice** — a €38,400 invoice to a vendor that doesn't exist
@@ -173,10 +182,10 @@ A case is just a branch created from a bundle (`facty case init <id> --bundle �
 
 ## Notes
 
-- **Security model:** everything runs in one SmolVM micro-VM; the guest only
-  ever sees `MISTRAL_API_KEY=<placeholder>` — the host substitutes real
-  secrets into outbound requests to allow-listed hosts only (ADR-0005; the
+- **Security model:** everything runs inside one SmolVM micro-VM. The
+  guest only ever sees a placeholder API key; the host swaps in the real
+  secret only when a request goes to an allow-listed host (ADR-0005; the
   host-secret path is the open item).
-- **The SDLC machinery in this repo is the pack factory** — how bundles get
-  authored and reviewed — not the product's foundation. SDLC management itself
-  is a candidate pack.
+- **The SDLC machinery in this repo is the factory floor, not the
+  product** — it exists to author and review the bundles. One day SDLC
+  management itself may become a pack: the engine is domain-agnostic.
