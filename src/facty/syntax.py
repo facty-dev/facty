@@ -22,7 +22,7 @@ from dataclasses import dataclass
 BLOCK = re.compile(r"^diff --git a/\S+ b", re.M)
 PATH = re.compile(r"^diff --git a/\S+ b/(\S+)$", re.M)
 
-CODE_EXT = (".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py")
+CODE_EXT = (".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py", ".go", ".rs")
 OPEN = "([{"
 CLOSE = ")]}"
 
@@ -56,6 +56,7 @@ class _Balance:
         self.quote: str | None = None
         self.triple = False
         self.block_comment = False
+        self.block_depth = 0
 
     def feed(self, lines: list[str]) -> int:
         text = "\n".join(lines)
@@ -76,18 +77,30 @@ class _Balance:
                     self.quote = None
             elif self.block_comment:
                 if ch == "*" and nxt == "/":
-                    self.block_comment = False
+                    self.block_depth -= 1
+                    if self.block_depth <= 0 and self.lang != "rust":
+                        self.block_comment = False
+                    elif self.lang == "rust" and self.block_depth <= 0:
+                        self.block_comment = False
                     i += 2
                     continue
-            elif self.lang == "js":
+            elif self.lang in ("js", "rust", "go"):
                 if ch == "/" and nxt == "/":
                     i = text.find("\n", i)
                     if i < 0:
                         break
                 elif ch == "/" and nxt == "*":
                     self.block_comment = True
+                    self.block_depth = self.block_depth if self.block_comment else 1
                     i += 2
                     continue
+                elif self.lang == "rust" and ch == "'":
+                    nn = text[i + 2] if i + 2 < n else ""
+                    if nxt == "\\" or nn == "'":
+                        self.quote = ch  # char literal: 'x' or escape
+                    else:
+                        i += 1  # lifetime: 'a — not a string
+                        continue
                 elif ch in "'\"`":
                     self.quote = ch
             else:  # python
@@ -132,7 +145,8 @@ def file_deltas(diff: str) -> list[FileDelta]:
                 added.append(line[1:])
             elif line.startswith("-") and not line.startswith("---"):
                 deleted.append(line[1:])
-        lang = "py" if path.endswith(".py") else "js"
+        lang = ("py" if path.endswith(".py") else
+                "rust" if path.endswith(".rs") else "js")
         out.append(FileDelta(
             path=path,
             added=_Balance(lang).feed(added),

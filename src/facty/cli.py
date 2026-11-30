@@ -257,7 +257,9 @@ def _hollow_test(diff: str, onto) -> dict:
     # (pytest). The ontology names the framework; the shapes are universal.
     _SCAFFOLD = _re.compile(r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module"
                             r"|describe\(|it\(|test\(|def\s+test_|class\s+Test"
-                            r"|@pytest\.mark|@pytest\.fixture)\s*[(\w:]")
+                            r"|@pytest\.mark|@pytest\.fixture"
+                            r"|func\s+Test\w*\s*\(|t\.Run\("
+                            r"|#\[test\]|#\[tokio::test\]|mod\s+tests)\s*[(\w:]")
     _COMMENT = _re.compile(r"^\s*(//|/\*|\*|#)")
     _FUNC = _re.compile(r"function\s*\(|=>\s*\{")
     _DATA = _re.compile(r"^\s*[\w$.]+\s*:\s*(?!function\b)(!?[\w]|\[|\{)")

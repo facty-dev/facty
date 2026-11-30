@@ -1,0 +1,178 @@
+{
+ "repo": "kubernetes/kubernetes",
+ "source": {
+  "path_pattern": "{cmd,pkg,plugin,staging/src}/**",
+  "language": "go"
+ },
+ "tests": {
+  "path_pattern": "{**/*_test.go,test/**}",
+  "framework": "Go testing/go test for co-located *_test.go packages (e.g., test/integration/job/job_test.go, staging/src/k8s.io/apiserver/pkg/endpoints/filters/authentication_test.go); Ginkgo + Gomega spec suites for e2e trees under test/ (merged titles use spec vocabulary: 'e2e_node: retry the removal of the kubepods cgroup in the Node Allocatable specs', 'e2e_node: do not leave the kubelet stopped when a spec fails')",
+  "assertion_tokens": [
+   "t.Fatal(",
+   "t.Fatalf(",
+   "t.Error(",
+   "t.Errorf(",
+   "Expect(",
+   "ginkgo.It("
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "OWNERS",
+   "**/OWNERS",
+   "OWNERS_ALIASES",
+   "SECURITY_CONTACTS",
+   "**/SECURITY_CONTACTS",
+   "AGENTS.md",
+   ".import-restrictions",
+   "**/.import-restrictions",
+   ".generated_files",
+   ".go-version",
+   "go.mod",
+   "go.sum",
+   "go.work",
+   "go.work.sum",
+   "Makefile",
+   ".github/**",
+   "hack/**",
+   "staging/publishing/rules.yaml",
+   "api/**",
+   "LICENSES/**"
+  ]
+ },
+ "build": {
+  "build_command": "",
+  "test_command": ""
+ },
+ "rules": [
+  {
+   "statement": "You must sign the [Contributor License Agreement](https://git.k8s.io/community/contributors/guide/README.md#sign-the-cla) in order to contribute.",
+   "source": "CONTRIBUTING.md:9",
+   "enforced": true
+  },
+  {
+   "statement": "Welcome to Kubernetes! To learn more about contributing to the [Kubernetes code repo](README.md), check out the [Contributor's Guide](https://git.k8s.io/community/contributors/guide/).",
+   "source": "CONTRIBUTING.md:3",
+   "enforced": true
+  },
+  {
+   "statement": "The [Kubernetes community repo](https://github.com/kubernetes/community) contains information about how to get started, how the community organizes, and more.",
+   "source": "CONTRIBUTING.md:5",
+   "enforced": true
+  },
+  {
+   "statement": "Multi-module Go workspace: root go.mod, go.sum, go.work and go.work.sum coexist; the tree staging/src/k8s.io/* is published as standalone k8s.io modules governed by staging/publishing/rules.yaml, whose dependency hygiene is checked by hack/tools/publishing-verifier (merged PR: 'publishing: drop the stale apimachinery dependency from the kms rule').",
+   "source": "go.work/go.work.sum (root directory listing); PR #144476: staging/publishing/rules.yaml, hack/tools/publishing-verifier/publishing-verifier.go",
+   "enforced": true
+  },
+  {
+   "statement": "The Go toolchain version is pinned in root .go-version and is bumped on release branches: '[release-1.35] Bump .go-version to 1.26.11'; '[release-1.36] upgrade .go-version to 1.26.11'.",
+   "source": ".go-version (root directory listing); merged PR titles",
+   "enforced": true
+  },
+  {
+   "statement": "Each staging repo carries its own governance files, e.g., staging/src/k8s.io/cluster-bootstrap/SECURITY_CONTACTS ('Update SECURITY_CONTACTS for k8s.io/cluster-bootstrap'), alongside a repo-root SECURITY_CONTACTS.",
+   "source": "PR #144437: staging/src/k8s.io/cluster-bootstrap/SECURITY_CONTACTS; SECURITY_CONTACTS (root directory listing)",
+   "enforced": true
+  },
+  {
+   "statement": "Review ownership is configured via OWNERS / OWNERS_ALIASES files; both exist at the repo root (OWNERS may also appear in subtrees).",
+   "source": "OWNERS, OWNERS_ALIASES (root directory listing)",
+   "enforced": true
+  }
+ ],
+ "exemptions": [
+  {
+   "condition": "vendor/** and third_party/** are third-party/vendored code (module vendoring backed by go.mod/go.sum), not authored source; this repo's own source conventions and test gates do not target them.",
+   "source": "root directory listing: vendor/, third_party/, go.mod, go.sum"
+  },
+  {
+   "condition": "staging/src/k8s.io/<repo>/** doubles as a separately published module (k8s.io/<repo>), addressed by its published name and carrying per-repo gate files (own SECURITY_CONTACTS); publishing-rule dependencies are verified by hack/tools/publishing-verifier, so root-level-only conventions do not blanket-apply.",
+   "source": "go.work (root listing); PR #144476 (staging/publishing/rules.yaml, hack/tools/publishing-verifier/publishing-verifier.go); PR #144437 (staging/src/k8s.io/cluster-bootstrap/SECURITY_CONTACTS); title 'Update SECURITY_CONTACTS for k8s.io/cluster-bootstrap'"
+  },
+  {
+   "condition": "Paths tracked by root .generated_files are generated artifacts rather than hand-authored code.",
+   "source": ".generated_files (root directory listing)"
+  },
+  {
+   "condition": "Spec files under test/e2e*/** are Ginkgo suites compiled as ordinary Go packages; they are exempt from the *_test.go suffix convention used for go-test files (observed: test/e2e/common/node/dynamic_volumes.go, no _test.go suffix).",
+   "source": "PR #144449: test/e2e/common/node/dynamic_volumes.go ('e2e: deflake dynamic OCI Image volume test by extending timeout')"
+  },
+  {
+   "condition": "Release-branch backport merges drop the 'area:' title-prefix convention in favor of '[release-1.NN]' prefixes.",
+   "source": "merged PR titles: '[release-1.35] Bump .go-version to 1.26.11'; '[release-1.36] upgrade .go-version to 1.26.11'"
+  }
+ ],
+ "commit": {
+  "format": "",
+  "source": ""
+ },
+ "priors": [
+  {
+   "convention": "Merged-PR titles lead with an area token followed by ': ' (e.g., 'publishing:', 'test/integration/job:', 'e2e:', 'apiserver:', 'test/e2e:', 'scheduler_perf:', 'test:', 'e2e_node:').",
+   "observed_rate": 0.67,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "The title's leading area token names the area actually changed: 'publishing:' -> staging/publishing/rules.yaml + hack/tools/publishing-verifier/; 'test/integration/job:' -> test/integration/job/job_test.go; 'e2e:' -> test/e2e/common/node/dynamic_volumes.go; 'apiserver:' -> staging/src/k8s.io/apiserver/**; 'SECURITY_CONTACTS for k8s.io/cluster-bootstrap' -> staging/src/k8s.io/cluster-bootstrap/SECURITY_CONTACTS.",
+   "observed_rate": 1.0,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "Merges consisting entirely of test code are routine (all changed files under test/** or *_test.go, no production-source paths): PRs #144453, #144449, #144448.",
+   "observed_rate": 0.6,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "Go unit/integration tests are colocated as *_test.go (staging/src/k8s.io/apiserver/pkg/endpoints/filters/authentication_test.go, staging/src/k8s.io/apiserver/pkg/server/filters/goaway_test.go, test/integration/job/job_test.go); e2e specs under test/e2e/ use suffixless files (test/e2e/common/node/dynamic_volumes.go).",
+   "observed_rate": 0.75,
+   "sample_size": 4,
+   "source": ""
+  },
+  {
+   "convention": "e2e/e2e_node flake-hardening is a standing merge class ('deflake dynamic OCI Image volume test by extending timeout', 'fix the connection count flake in the HTTP/2 tests', 'deflake pod resize ... with exec retries', 'retry the removal of the kubepods cgroup in the Node Allocatable specs', 'do not leave the kubelet stopped when a spec fails').",
+   "observed_rate": 0.33,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "Release-branch backports are titled '[release-1.NN] ...' rather than area-prefixed ('[release-1.35] Bump .go-version to 1.26.11'; '[release-1.36] upgrade .go-version to 1.26.11').",
+   "observed_rate": 0.13,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "Root .go-version pins the toolchain and is bumped in lockstep across active release branches (both backports move to 1.26.11 together).",
+   "observed_rate": 0.13,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "Staging submodules are referenced by published repo name and carry per-repo governance files updated in standalone merges (k8s.io/cluster-bootstrap -> staging/src/k8s.io/cluster-bootstrap/SECURITY_CONTACTS).",
+   "observed_rate": 0.2,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "Dependency/supply-hygiene merges are routine ('publishing: drop the stale apimachinery dependency from the kms rule'; 'Mark go.opentelemetry.io/auto/sdk as unwanted'; 'test: use promoted agnhost 2.67.0 image').",
+   "observed_rate": 0.2,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "Platform restrictions are declared on test specs by tag/mark ('e2e: mark pod-level resources tests LinuxOnly').",
+   "observed_rate": 0.07,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "In-repo normative content is thin and defers outward: the only contribution rules found are in CONTRIBUTING.md, which points to git.k8s.io/community and github.com/kubernetes/community; package manifest not found.",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": ""
+  }
+ ]
+}

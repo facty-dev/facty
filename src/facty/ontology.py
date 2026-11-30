@@ -149,7 +149,25 @@ class ProjectOntology:
         return cls.from_json(p.read_text())
 
 
+def _expand_braces(pattern: str) -> list[str]:
+    """One level of {a,b,c} brace expansion — the research phase emits
+    brace globs for multi-root repos ({cmd,pkg,plugin}/...)."""
+    import re as _re
+    m = _re.search(r"\{([^{}]+)\}", pattern)
+    if not m:
+        return [pattern]
+    head, tail = pattern[:m.start()], pattern[m.end():]
+    return [head + alt + tail for alt in m.group(1).split(",")]
+
+
 def _glob_match(pattern: str, path: str) -> bool:
+    for pat in _expand_braces(pattern):
+        if _glob_match_one(pat, path):
+            return True
+    return False
+
+
+def _glob_match_one(pattern: str, path: str) -> bool:
     """Enough glob for path prefixes: 'src/**' matches 'src/a/b.js', and
     'lib/**/*.js' matches 'lib/router/layer.js'. Handles the research
     phase's verbose descriptions by extracting the first path-like token."""
