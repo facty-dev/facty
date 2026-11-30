@@ -165,6 +165,11 @@ This is the reverse-centaur-free merge: deterministic code decides, the
 human either audits a legible trace or has delegated to something
 replayable — never to vibes.
 
+**The first live auto-merge:** on 2026-11-30, facty's own PR #1 (a
+timeout change in the sensing fallback) was auto-merged by the
+orchestration layer — the gate said ready, the CI tests passed, the
+merge happened with no human involved. `mergedBy: github-actions`.
+
 ## Demo cases
 
 Each is one **signed bundle**: a folder of rules, constraints, hypotheses
