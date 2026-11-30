@@ -58,6 +58,7 @@ jobs:
     if: needs.gate.outputs.verdict == 'ready'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Merge the PR (unsupervised — the gate and the tests decided)
         run: gh pr merge "$PR_NUMBER" --squash --delete-branch
         env:
