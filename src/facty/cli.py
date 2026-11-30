@@ -168,26 +168,36 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
 
     reasons: list[str] = []
     trace: list[str] = []
+    checks: list[dict] = []
 
     # R9: changeset well-formedness (mechanical, pre-sensing — ADR-0016).
     # A diff whose added lines orphan closers cannot parse; no judgment
     # is possible, and none is attempted — sensing is never called.
     from .syntax import orphans
     orphaned = orphans(diff)
+    checks.append({"rule": "unparseable-changeset", "fired": bool(orphaned),
+                   "detail": f"{len(orphaned)} file(s) with orphaned closers"
+                   if orphaned else "all code files balance"})
     if orphaned:
         detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
                           for d in orphaned)
         from .reasons import summary_line as _sl
         return {"verdict": "blocked", "reasons": ["unparseable-changeset"],
                 "summary": _sl("blocked", ["unparseable-changeset"]),
+                "checks": checks,
                 "trace": [f"R9 fires: added lines orphan closers — "
                           f"the post-patch file cannot parse ({detail}); "
                           f"no sensing needed"]}
 
     # EXEMPT: config-only diffs
-    if onto.config.is_config_only(paths):
+    _config_only = onto.config.is_config_only(paths)
+    checks.append({"rule": "config-only-exemption", "fired": _config_only,
+                   "detail": f"{len(paths)} file(s) all match config patterns"
+                   if _config_only else f"{len(paths)} file(s), not config-only"})
+    if _config_only:
         return {"verdict": "ready", "reasons": [],
                 "summary": "Ready — config-only changes, no rules apply.",
+                "checks": checks,
                 "trace": [f"EXEMPT: all {len(paths)} file(s) match config "
                           f"patterns — no rules apply"]}
 
@@ -201,11 +211,17 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     # existing tests is BALANCED (kubernetes renames 5:5, 3:3) and is
     # not a hollow test. Content = code lines, not comments/scaffolding.
     _check = _hollow_test(diff, onto)
-    if (_check["test_files"] > 0
-            and _check["added_test_lines"] > 0
-            and _check["added_test_lines"] > _check["test_deletions"]
-            and _check["assertion_calls"] == 0 and _check["data_entries"] == 0
-            and _check["test_scaffolding"] > 0):
+    _hollow_fires = (_check["test_files"] > 0
+                     and _check["added_test_lines"] > 0
+                     and _check["added_test_lines"] > _check["test_deletions"]
+                     and _check["assertion_calls"] == 0
+                     and _check["data_entries"] == 0
+                     and _check["test_scaffolding"] > 0)
+    checks.append({"rule": "hollow-test", "fired": _hollow_fires,
+                   "detail": f"{_check['test_files']} test file(s), "
+                             f"{_check['added_test_lines']} content line(s), "
+                             f"{_check['assertion_calls']} assertion call(s)"})
+    if _hollow_fires:
         reasons.append("hollow-test")
         trace.append(f"R1 fires: {_check['added_test_any']} added test lines "
                      f"(incl. comments), 0 assertion calls")
@@ -213,9 +229,14 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     # R5: description-diff mismatch (the one sensed claim)
     if mechanical_only:
         trace.append("sensing unavailable: description and coverage claims not evaluated")
+        checks.append({"rule": "description-mismatch", "fired": False,
+                       "detail": "not evaluated (no API key)"})
     else:
         _desc_match = _sense_description(case_dir)
         _desc_matched = _desc_match
+        checks.append({"rule": "description-mismatch", "fired": not _desc_matched,
+                       "detail": "description contradicts the diff"
+                       if not _desc_matched else "description matches the diff"})
     if not mechanical_only and not _desc_matched:
         if onto.source.touches(paths):
             reasons.append("description-mismatch")
@@ -230,6 +251,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
         return {"verdict": "unproven", "reasons": [],
                 "summary": "Not proven — the mechanical layer is clean but "
                            "the sensed claims were not evaluated.",
+                "checks": checks,
                 "trace": trace + ["mechanical layer clean; the full gate needs "
                                   "MISTRAL_API_KEY for its sensed claims"]}
 
@@ -243,16 +265,23 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
         if behavioral:
             test_files = [p for p in paths if onto.tests.touches([p])]
             covered = _sense_coverage(case_dir, diff, src_files, test_files, behavioral)
+            checks.append({"rule": "uncovered-source-change", "fired": not covered,
+                           "detail": f"{len(behavioral)} behavioural source file(s), "
+                                     f"{'covered' if covered else 'not accounted for'}"})
             if not covered:
                 reasons.append("uncovered-source-change")
                 trace.append(f"R5 fires (coverage): source changes not accounted for "
                              f"by changed tests or the described change "
                              f"(src: {', '.join(behavioral[:3])})")
+        else:
+            checks.append({"rule": "uncovered-source-change", "fired": False,
+                           "detail": "no behavioural source changes"})
 
     verdict = "blocked" if reasons else "ready"
     from .reasons import summary_line as _sl
     return {"verdict": verdict, "reasons": sorted(set(reasons)),
-            "summary": _sl(verdict, sorted(set(reasons))), "trace": trace}
+            "summary": _sl(verdict, sorted(set(reasons))),
+            "checks": checks, "trace": trace}
 
 
 def _hollow_test(diff: str, onto) -> dict:

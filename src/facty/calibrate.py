@@ -181,6 +181,15 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                  + (" (advisory)" if advisory else "")]
         if out["reasons"]:
             lines.append(reasons)
+        # what the gate checked — every rule, fired or not, with the counter
+        # detail. A "ready" verdict is as auditable as a "blocked" one.
+        checks = out.get("checks", [])
+        if checks:
+            fired = "x" if out["verdict"] == "blocked" else " "
+            lines.append("\n**What the gate checked:**\n")
+            for ck in checks:
+                mark = "x" if ck.get("fired") else " "
+                lines.append(f"- [{mark}] `{ck['rule']}`: {ck.get('detail', '')}")
         lines.append("\n<details><summary>trace</summary>\n\n```\n"
                      + "\n".join(out["trace"]) + "\n```\n\n</details>")
         if mech:

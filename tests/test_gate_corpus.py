@@ -44,3 +44,21 @@ def test_gate_corpus_replays():
                 f"got {out['verdict']}/{out['reasons']} "
                 f"(trace: {' | '.join(out['trace'])})")
     assert not failures, "gate regression:\n" + "\n".join(failures)
+
+
+def test_gate_reports_checks():
+    """Every gate verdict carries a checks list: each rule reports whether
+    it was evaluated, whether it fired, and the counter detail. A 'ready'
+    verdict is as auditable as a 'blocked' one — you can see exactly what
+    the gate looked at, not just what it found."""
+    case_dir = _cases()[0]  # the clean feature (verdict: ready)
+    out = gate_decision(case_dir, ONTO)
+    assert "checks" in out
+    assert len(out["checks"]) >= 3  # at minimum: parse, exemption, hollow-test
+    for ck in out["checks"]:
+        assert "rule" in ck
+        assert "fired" in ck
+        assert isinstance(ck["fired"], bool)
+        assert "detail" in ck
+    # the clean fixture should have all checks unfired
+    assert all(not ck["fired"] for ck in out["checks"])
