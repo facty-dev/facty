@@ -1,4 +1,0 @@
-{
-  "key": "pydantic|text|Answer ONE question about this pull request.\n\nDoes the PR description accurately describe what the diff actually changes?\n\nPR title: docs: expand the quickstart\n\nPR body:\nDocumentation-only change: adds a troubleshooting note to the README.\n\nDiff:\ndiff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -18,3 +18,4 @@\n make deps\n+If `make deps` fails on the lockfile, delete it and retry.\n \ndiff --git a/src/facty/formatting.py b/src/facty/formatting.py\n--- a/src/facty/formatting.py\n+++ b/src/facty/formatting.py\n@@ -5,3 +5,3 @@\n     out = []\n-        out.append(ch if ch.isalnum() else \"-\")\n+        out.append(ch if ch.isalnum() else \"_\")\n     return \"\".join(out)\n\n\nAnswer with exactly this JSON: {\"descriptionMatchesDiff\": true | false}",
-  "text": "{\"descriptionMatchesDiff\": false}"
-}
