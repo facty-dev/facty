@@ -49,6 +49,62 @@ that blocks more than one in five good PRs gets ignored. The verdict
 path never calls an LLM, so the same committed inputs replay to the
 same verdict — that is the product, and the benchmark is the proof.
 
+### How the DSS is implemented (the expert-system architecture)
+
+Facty is a decision support system built as a classical expert system,
+where the knowledge base is *induced from the repository itself* rather
+than hand-written by a knowledge engineer:
+
+```mermaid
+flowchart TB
+    subgraph KB["THE KNOWLEDGE BASE (the pack, committed + PR-reviewed)"]
+        ONTO["Ontology<br/>source paths, test paths,<br/>assertion tokens, config patterns"]
+        RULES["Rules<br/>R9: the diff parses<br/>R1: tests have assertions<br/>R5: description matches<br/>R5: source changes covered"]
+        ONTO --- RULES
+    end
+
+    subgraph FACTORY["THE FACTORY (induces the knowledge base from the repo)"]
+        RES["research: reads the repo<br/>(tree, CONTRIBUTING, history)"]
+        CAL["calibrate: measures<br/>false-block rate on merged PRs"]
+        RES --> ONTO
+        CAL --> ONTO
+    end
+
+    subgraph ENGINE["THE INFERENCE ENGINE (deterministic — no LLM decides)"]
+        SENSE["LLM reads the PR<br/>(senses claims only)"]
+        INFER["Rules apply claims<br/>against the knowledge base"]
+        VERDICT["Verdict: ready / blocked / unproven<br/>(with named rules + full trace)"]
+        SENSE --> INFER
+        KB --> INFER
+        INFER --> VERDICT
+    end
+
+    subgraph SURFACES["THE SURFACES (thin clients — they can never disagree)"]
+        CLI["CLI<br/>./facty gate"]
+        HOOKS["Agent hooks<br/>(the review runs<br/>whether the agent asks)"]
+        CI["GitHub Actions<br/>(4 workflows: CI,<br/>advisory, auto-merge,<br/>calibration)"]
+        UI["Web UI<br/>(./facty serve)"]
+    end
+
+    VERDICT --> CLI
+    VERDICT --> HOOKS
+    VERDICT --> CI
+    VERDICT --> UI
+```
+
+The separation is the product:
+
+| Layer | What it does | What it never does |
+|---|---|---|
+| **The factory** (LLM, probabilistic) | reads the repo, induces the ontology, proposes rules | decides anything |
+| **The knowledge base** (committed artifact) | stores the ontology + rules, reviewed like code | drift (every change goes through PR review) |
+| **The engine** (deterministic code) | applies rules to evidence, produces the verdict | call an LLM, use a clock, or roll dice |
+| **The LLM in the review** (sensing only) | reads the PR and answers narrow, typed questions | aggregate answers, override rules, or decide |
+| **The surfaces** (thin clients) | render the verdict + trace for humans | contain any decision logic |
+
+The verdict is deterministic: same committed inputs (evidence + ontology + rules)
+produce the byte-identical verdict, replayable without any LLM call.
+
 ### The benchmarked use case: should this PR merge?
 
 The measured decision is concrete: **merge, or block with a named
