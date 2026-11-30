@@ -14,31 +14,36 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Reason:
-    code: str      # the trace/label key (benchmark vocabulary)
-    slug: str      # the stable human-readable id emitted in verdicts
-    title: str     # one line a reviewer reads
-    remedy: str    # what to do about it
+    code: str       # the trace/label key (benchmark vocabulary)
+    slug: str       # the stable human-readable id emitted in verdicts
+    title: str      # one line a reviewer reads
+    remedy: str     # what to do about it
+    condition: str = ""  # the positive phrasing: what "passing" this check means
 
 
 REGISTRY: dict[str, Reason] = {
     "R9": Reason("R9", "unparseable-changeset",
                  "The changeset does not parse",
                  "Added lines orphan closers — the post-patch file cannot "
-                 "be parsed. Fix the construct before review."),
+                 "be parsed. Fix the construct before review.",
+                 "Changeset parses"),
     "R1": Reason("R1", "hollow-test",
                  "The PR's tests assert nothing",
                  "Test files are touched but no assertion is added — the "
                  "change ships unverified. Add real assertions or drop the "
-                 "test changes."),
+                 "test changes.",
+                 "Tests have real assertions"),
     "R5-desc": Reason("R5", "description-mismatch",
                       "The description does not match the diff",
                       "The PR says one thing; the diff does another. Align "
-                      "the description with what actually changes."),
+                      "the description with what actually changes.",
+                      "Description matches the diff"),
     "R5-coverage": Reason("R5", "uncovered-source-change",
                           "A source change is not accounted for",
                           "A changed source file is exercised by no changed "
                           "test and is not part of the change the description "
-                          "describes. Cover it, or take it out."),
+                          "describes. Cover it, or take it out.",
+                          "Source changes are covered"),
 }
 
 
@@ -71,3 +76,9 @@ def summary_line(verdict: str, reasons: list[str]) -> str:
     if verdict == "unproven":
         return "Not proven — the mechanical layer is clean but the sensed claims were not evaluated."
     return "Ready — no rule fired."
+
+
+def condition(slug_or_code: str) -> str:
+    """The positive phrasing of a check: what passing it means."""
+    r = _find(slug_or_code)
+    return r.condition if r and r.condition else slug_or_code
