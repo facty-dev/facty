@@ -385,6 +385,33 @@ def gate_calibrate(repo: str = typer.Argument(..., help="Repository the ontology
     _echo(json.dumps(report, indent=1))
 
 
+@app.command("hook")
+def hook():
+    """ADR-0018: the facty hook handler (vibe hooks wire protocol).
+
+    Reads one hook payload from stdin, answers with structured-response
+    JSON on stdout. Wire it from .vibe/hooks.toml:
+
+        [[hooks]]
+        name = "facty-edit-guard"
+        type = "pre_tool"
+        match = "re:edit|write_file"
+        command = "./facty hook"
+
+        [[hooks]]
+        name = "facty-turn-gate"
+        type = "post_agent"
+        command = "./facty hook"
+
+        [[hooks]]
+        name = "facty-context"
+        type = "session_start"
+        command = "./facty hook"
+    """
+    from . import hooks as hooks_mod
+    raise typer.Exit(hooks_mod.main())
+
+
 @app.command("explore")
 def explore(case: str = typer.Argument(..., help="Case to explore"),
               repo: str = typer.Option("jquery/jquery", help="Repository to extend the ontology for")):

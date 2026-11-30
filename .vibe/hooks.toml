@@ -1,0 +1,28 @@
+# Facty as a harness-invoked verifier (ADR-0018) — dogfood wiring.
+# The gate runs whether the agent chooses to ask or not: the pre_tool
+# guard blocks edits that orphan closers before they touch the file, and
+# the post_agent gate runs the mechanical layer over the turn's diff — a
+# deny comes back as a retry message the agent must address.
+# Fail-open by default (facty never blocks on its own crash); set
+# strict = true once the wiring has proven out.
+
+[[hooks]]
+name = "facty-edit-guard"
+type = "pre_tool"
+match = "re:file_system\\.(edit|write_file)"
+command = "./facty hook"
+timeout = 30.0
+description = "Facty R9: deny edits whose new content orphans closers"
+
+[[hooks]]
+name = "facty-turn-gate"
+type = "post_agent"
+command = "./facty hook"
+timeout = 60.0
+description = "Facty mechanical gate over the turn's cumulative diff"
+
+[[hooks]]
+name = "facty-context"
+type = "session_start"
+command = "./facty hook"
+description = "Inject the project's measured conventions as agent context"
