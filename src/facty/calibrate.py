@@ -193,12 +193,13 @@ def gate_pr(repo: str, number: int, comment: bool = False,
 
         if out["reasons"]:
             lines.append(reasons)
-        # the checklist: each condition states what PASSING means (the
-        # positive phrasing from the reason registry), checked [x] when the
-        # condition was satisfied, unchecked [ ] when the rule fired.
+        # the checklist: each condition states what PASSING means, checked
+        # [x] when satisfied, unchecked [ ] when the rule fired. Each check
+        # gets a case-specific explanation of WHY it passed or failed.
         # A "ready" verdict shows every box checked — you can see at a
         # glance that everything was verified and passed.
         checks = out.get("checks", [])
+        check_expls = out.get("check_explanations", {})
         if checks:
             from .reasons import condition as _condition
             lines.append("\n**What the gate verified:**\n")
@@ -206,8 +207,11 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                 passed = not ck.get("fired", False)
                 mark = "x" if passed else " "
                 cond = _condition(ck["rule"])
-                status = "✓" if passed else "✗"
-                lines.append(f"- [{mark}] {cond}: {ck.get('detail', '')}")
+                expl = check_expls.get(ck["rule"], "")
+                if expl:
+                    lines.append(f"- [{mark}] {cond}: {expl}")
+                else:
+                    lines.append(f"- [{mark}] {cond}: {ck.get('detail', '')}")
         lines.append("\n<details><summary>trace</summary>\n\n```\n"
                      + "\n".join(out["trace"]) + "\n```\n\n</details>")
         if mech:

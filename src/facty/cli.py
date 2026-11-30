@@ -1120,3 +1120,70 @@ def _sense_explanation(case_dir, verdict_out: dict) -> str:
         return sensing.sense_text(prompt)
     except Exception:
         return ""  # the template expansion is the fallback
+
+
+def _sense_check_explanations(case_dir, checks: list[dict], diff: str) -> dict[str, str]:
+    """Per-check explanations: WHY each condition passed or failed, specific
+    to this PR's actual changes.
+
+    One batched sensing call: the LLM reads every check's counters, the
+    relevant diff hunks (test changes, source changes), and writes a
+    one-sentence explanation for each — case-specific, not generic.
+    Cached like all sensing; falls back to the counter detail on failure.
+
+    Returns {rule_slug: explanation} — empty dict on failure.
+    """
+    from . import sensing
+    import re as _re
+    ev = case_dir / "evidence"
+
+    # extract the diff hunks relevant to each check
+    BLOCK = _re.compile(r"^diff --git a/\S+ b", _re.M)
+    PATH = _re.compile(r"^diff --git a/\S+ b/(\S+)$", _re.M)
+    starts = [m.start() for m in BLOCK.finditer(diff)]
+    starts.append(len(diff))
+    test_hunks, src_hunks = [], []
+    for a, b in zip(starts, starts[1:]):
+        blk = diff[a:b]
+        pm = PATH.search(blk)
+        if not pm:
+            continue
+        p = pm.group(1)
+        if p.startswith("test/") or "_test" in p or "test_" in p:
+            test_hunks.append(blk[:1500])
+        elif p.startswith("src/") or p.startswith("lib/") or p.startswith("pkg/"):
+            src_hunks.append(blk[:1500])
+
+    checks_text = "\n".join(
+        f"- {ck['rule']}: {'FAILED (rule fired)' if ck['fired'] else 'PASSED'} — {ck.get('detail', '')}"
+        for ck in checks)
+    test_ctx = "\n".join(test_hunks)[:2000] or "(no test file changes)"
+    src_ctx = "\n".join(src_hunks)[:2000] or "(no source file changes)"
+
+    prompt = (
+        f"For each check the code review gate ran on this pull request, write "
+        f"a one-sentence explanation of WHY it passed or failed, specific to "
+        f"this PR's actual changes. Do not re-evaluate — the results are decided. "
+        f"Do not use internal rule names. Describe what the gate actually found "
+        f"in the diff.\n\n"
+        f"The checks and their results:\n{checks_text}\n\n"
+        f"The PR's test file changes:\n{test_ctx}\n\n"
+        f"The PR's source file changes:\n{src_ctx}\n\n"
+        f"PR title: {(ev / 'title.txt').read_text().strip()}\n\n"
+        f"PR description:\n{(ev / 'body.md').read_text()[:2000] or '(empty)'}\n\n"
+        f"Write a JSON object where each key is the check name exactly as listed "
+        f"above, and each value is ONE sentence explaining why that specific "
+        f"check passed or failed for THIS PR. Reference the actual files and "
+        f"changes when relevant.\n\n"
+        f"Answer with exactly this JSON shape: "
+        f'{{"<check-name>": "<one sentence>", ...}}')
+    try:
+        text = sensing.sense_text(prompt)
+        import json as _json
+        m = _re.search(r'\{.*\}', text, _re.S)
+        if not m:
+            return {}
+        result = _json.loads(m.group(0))
+        return {k: str(v).strip() for k, v in result.items() if isinstance(v, str)}
+    except Exception:
+        return {}
