@@ -37,6 +37,7 @@ __pycache__/
 
 # cleanroom local state
 .cache/
+!tests/gate-corpus/.cache/
 
 # setuptools build artifacts (uv sync)
 *.egg-info/

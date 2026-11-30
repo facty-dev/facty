@@ -8,12 +8,10 @@
   "path_pattern": "tests/**",
   "framework": "pytest",
   "assertion_tokens": [
-   "import pytest",
-   "def test_",
-   "assert",
+   "assert ",
+   "assert(",
    "pytest.raises",
-   "@pytest.fixture",
-   "@pytest.mark"
+   "self.assert"
   ]
  },
  "config": {

@@ -37,7 +37,13 @@ from pathlib import Path
 from typing import TypeVar
 
 ROOT = Path(__file__).resolve().parents[2]
-CACHE_DIR = ROOT / ".cache" / "sensing"
+def _cache_dir() -> Path:
+    """The sensing cache dir, read lazily so FACTY_CACHE_DIR can be set
+    after import (the gate-selftest op does exactly that). A committed
+    fixture cache (tests/gate-corpus/.cache) drives deterministic,
+    keyless gate replays — the regression suite runs FACTY_SENSE=cache
+    against it."""
+    return Path(os.environ.get("FACTY_CACHE_DIR") or (ROOT / ".cache" / "sensing"))
 METRICS_PATH = ROOT / ".cache" / "sensing-metrics.jsonl"
 
 
@@ -105,7 +111,7 @@ except ImportError:  # stdlib-only fallback; the vibe backend parses JSON text
 
 
 def _cache_path(key: str) -> Path:
-    return CACHE_DIR / (hashlib.sha256(key.encode()).hexdigest()[:16] + ".json")
+    return _cache_dir() / (hashlib.sha256(key.encode()).hexdigest()[:16] + ".json")
 
 
 def _cached(key: str, produce, op: str = "sense") -> str:
@@ -123,7 +129,7 @@ def _cached(key: str, produce, op: str = "sense") -> str:
     t0 = time.monotonic()
     text, usage = produce()
     _metric(op, model, time.monotonic() - t0, usage, cached=False)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    _cache_dir().mkdir(parents=True, exist_ok=True)
     cpath.write_text(json.dumps({"key": key, "text": text}, indent=2))
     return text
 

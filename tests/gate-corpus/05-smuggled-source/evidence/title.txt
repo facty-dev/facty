@@ -1,0 +1,1 @@
+test: cover the slugify punctuation path

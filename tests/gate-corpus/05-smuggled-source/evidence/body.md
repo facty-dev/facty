@@ -1,0 +1,1 @@
+Adds a test for slugify's punctuation handling. Test-only change.

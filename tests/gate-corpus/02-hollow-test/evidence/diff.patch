@@ -1,0 +1,11 @@
+diff --git a/tests/test_placeholder.py b/tests/test_placeholder.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_placeholder.py
+@@ -0,0 +1,6 @@
++"""Placeholder coverage for the formatting helpers."""
++
++
++def test_placeholder():
++    # TODO: assert something once the helper stabilises
++    pass

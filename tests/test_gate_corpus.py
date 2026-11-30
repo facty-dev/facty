@@ -1,0 +1,46 @@
+"""The gate regression corpus: verdict behavior frozen and replayed.
+
+Six synthetic cases, one per rule path (clean, hollow test, unparseable
+diff, claim-vs-diff, smuggled source, config-only). Sensing replays from
+the committed cache (FACTY_SENSE=cache + FACTY_CACHE_DIR), so the suite
+is deterministic and keyless: a rule change that flips a verdict fails
+here, a prompt change misses the cache and fails loudly here.
+"""
+
+import json
+import os
+from pathlib import Path
+
+# before importing facty: the sensing cache must point at the committed fixture cache
+CORPUS = Path(__file__).parent / "gate-corpus"
+os.environ["FACTY_SENSE"] = "cache"
+os.environ["FACTY_CACHE_DIR"] = str(CORPUS / ".cache")
+
+from facty.cli import gate_decision          # noqa: E402
+from facty.ontology import ProjectOntology   # noqa: E402
+
+ONTO = ProjectOntology.load("facty-dev-facty")
+
+
+def _cases():
+    return sorted(d for d in CORPUS.iterdir()
+                  if (d / "evidence" / "diff.patch").exists()
+                  and (d / "expected.json").exists())
+
+
+def test_corpus_present():
+    assert len(_cases()) == 6
+
+
+def test_gate_corpus_replays():
+    failures = []
+    for case_dir in _cases():
+        expected = json.loads((case_dir / "expected.json").read_text())
+        out = gate_decision(case_dir, ONTO)
+        if (out["verdict"] != expected["verdict"]
+                or out["reasons"] != expected["reasons"]):
+            failures.append(
+                f"{case_dir.name}: expected {expected['verdict']}/{expected['reasons']}, "
+                f"got {out['verdict']}/{out['reasons']} "
+                f"(trace: {' | '.join(out['trace'])})")
+    assert not failures, "gate regression:\n" + "\n".join(failures)

@@ -1,0 +1,1 @@
+Adds src/facty/formatting.py with a slugify() helper plus tests covering spaces and already-clean input.

@@ -1,0 +1,1 @@
+Small cleanup in the slugify implementation.

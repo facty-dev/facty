@@ -71,7 +71,7 @@ def handle_pre_tool_edit(payload: dict) -> dict:
     added, deleted = _pair_delta(old, new, _lang_for(path))
     if added < 0 and added != deleted:
         return {"decision": "deny",
-                "reason": f"the edit orphans closers in {path}: delimiter "
+                "reason": f"unparseable-changeset: the edit orphans closers in {path}: delimiter "
                           f"delta {added} vs {deleted} — the post-edit file "
                           f"cannot parse. Fix the construct before writing it."}
     return {"decision": "allow"}

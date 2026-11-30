@@ -1,0 +1,8 @@
+diff --git a/src/facty/formatting.py b/src/facty/formatting.py
+--- a/src/facty/formatting.py
++++ b/src/facty/formatting.py
+@@ -2,3 +2,4 @@
+ def slugify(text: str) -> str:
+-    return "-".join(ch for ch in text.lower() if ch.isalnum())
++    )
++    return "-".join(ch for ch in text.lower() if ch.isalnum())

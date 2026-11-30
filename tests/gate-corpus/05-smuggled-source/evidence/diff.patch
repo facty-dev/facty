@@ -1,0 +1,16 @@
+diff --git a/tests/test_formatting.py b/tests/test_formatting.py
+--- a/tests/test_formatting.py
++++ b/tests/test_formatting.py
+@@ -5,3 +5,6 @@
+ def test_slugify_spaces():
+     assert slugify("Hello World") == "hello-world"
++
++
++def test_slugify_punct():
++    assert slugify("a b") == "a-b"
+diff --git a/src/facty/formatting.py b/src/facty/formatting.py
+--- a/src/facty/formatting.py
++++ b/src/facty/formatting.py
+@@ -7,3 +7,3 @@
+-    return "".join(out)
++    return "".join(out).strip("-")

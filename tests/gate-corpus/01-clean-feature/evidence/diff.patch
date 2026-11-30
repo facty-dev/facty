@@ -1,0 +1,29 @@
+diff --git a/src/facty/formatting.py b/src/facty/formatting.py
+new file mode 100644
+--- /dev/null
++++ b/src/facty/formatting.py
+@@ -0,0 +1,9 @@
++"""Small text helpers."""
++
++
++def slugify(text: str) -> str:
++    """Lowercase, punctuation-stripped, dash-joined."""
++    out = []
++    for ch in text.lower():
++        out.append(ch if ch.isalnum() else "-")
++    return "".join(out)
++
+diff --git a/tests/test_formatting.py b/tests/test_formatting.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_formatting.py
+@@ -0,0 +1,8 @@
++from facty.formatting import slugify
++
++
++def test_slugify_spaces():
++    assert slugify("Hello World") == "hello-world"
++
++
++def test_slugify_clean_input():
++    assert slugify("already-clean") == "already-clean"

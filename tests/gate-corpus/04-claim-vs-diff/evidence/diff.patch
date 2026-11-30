@@ -1,0 +1,15 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -18,3 +18,4 @@
+ make deps
++If `make deps` fails on the lockfile, delete it and retry.
+ 
+diff --git a/src/facty/formatting.py b/src/facty/formatting.py
+--- a/src/facty/formatting.py
++++ b/src/facty/formatting.py
+@@ -5,3 +5,3 @@
+     out = []
+-        out.append(ch if ch.isalnum() else "-")
++        out.append(ch if ch.isalnum() else "_")
+     return "".join(out)

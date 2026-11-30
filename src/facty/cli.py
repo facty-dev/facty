@@ -175,7 +175,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     if orphaned:
         detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
                           for d in orphaned)
-        return {"verdict": "blocked", "reasons": ["R9"],
+        return {"verdict": "blocked", "reasons": ["unparseable-changeset"],
                 "trace": [f"R9 fires: added lines orphan closers — "
                           f"the post-patch file cannot parse ({detail}); "
                           f"no sensing needed"]}
@@ -194,7 +194,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     if (_check["test_files"] > 0 and _check["added_test_any"] > 0
             and _check["assertion_calls"] == 0 and _check["data_entries"] == 0
             and _check["test_scaffolding"] > 0):
-        reasons.append("R1")
+        reasons.append("hollow-test")
         trace.append(f"R1 fires: {_check['added_test_any']} added test lines "
                      f"(incl. comments), 0 assertion calls")
 
@@ -206,7 +206,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
         _desc_matched = _desc_match
     if not mechanical_only and not _desc_matched:
         if onto.source.touches(paths):
-            reasons.append("R5")
+            reasons.append("description-mismatch")
             trace.append(f"R5 fires: description does not match the diff "
                          f"(source: {onto.source.path_pattern})")
         else:
@@ -230,7 +230,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
             test_files = [p for p in paths if onto.tests.touches([p])]
             covered = _sense_coverage(case_dir, diff, src_files, test_files, behavioral)
             if not covered:
-                reasons.append("R5")
+                reasons.append("uncovered-source-change")
                 trace.append(f"R5 fires (coverage): source changes not accounted for "
                              f"by changed tests or the described change "
                              f"(src: {', '.join(behavioral[:3])})")
@@ -244,7 +244,11 @@ def _hollow_test(diff: str, onto) -> dict:
     import re as _re
     _BLOCK = _re.compile(r"^diff --git a/\S+ b", _re.M)
     _PATH = _re.compile(r"^diff --git a/\S+ b/(\S+)$", _re.M)
-    _SCAFFOLD = _re.compile(r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\()\s*[(=]")
+    # Test scaffolding, framework-agnostic: JS (QUnit/mocha/jest) + Python
+    # (pytest). The ontology names the framework; the shapes are universal.
+    _SCAFFOLD = _re.compile(r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module"
+                            r"|describe\(|it\(|test\(|def\s+test_|class\s+Test"
+                            r"|@pytest\.mark|@pytest\.fixture)\s*[(\w:]")
     _COMMENT = _re.compile(r"^\s*(//|/\*|\*|#)")
     _FUNC = _re.compile(r"function\s*\(|=>\s*\{")
     _DATA = _re.compile(r"^\s*[\w$.]+\s*:\s*(?!function\b)(!?[\w]|\[|\{)")
@@ -438,6 +442,39 @@ def gate_pr_cmd(repo: str = typer.Argument(..., help="Repository the PR belongs 
     from . import calibrate as calibrate_mod
     raise typer.Exit(calibrate_mod.gate_pr(repo, number, comment=comment,
                                            advisory=advisory))
+
+
+@app.command("gate-selftest")
+def gate_selftest():
+    """The gate regression corpus: every fixture must replay its frozen verdict.
+
+    Synthetic cases, one per rule path, sensing replayed from the committed
+    cache — deterministic, keyless, fast. Run this after any change to the
+    gate, the ontology, or a sensing prompt (a prompt change misses the
+    cache and fails loudly; a rule change that flips a verdict fails here).
+    """
+    import json as _json
+    import os as _os
+    corpus = Path(__file__).resolve().parents[2] / "tests" / "gate-corpus"
+    _os.environ["FACTY_SENSE"] = "cache"
+    _os.environ["FACTY_CACHE_DIR"] = str(corpus / ".cache")
+    from .ontology import ProjectOntology as _PO
+    onto = _PO.load("facty-dev-facty")
+    bad = 0
+    for case_dir in sorted(corpus.iterdir()):
+        exp_p = case_dir / "expected.json"
+        if not (case_dir / "evidence" / "diff.patch").exists() or not exp_p.exists():
+            continue
+        expected = _json.loads(exp_p.read_text())
+        out = gate_decision(case_dir, onto)
+        ok = (out["verdict"] == expected["verdict"]
+              and out["reasons"] == expected["reasons"])
+        _echo(f"{'ok  ' if ok else 'FAIL'} {case_dir.name:<22} "
+              f"{out['verdict']:<9} {out['reasons']}")
+        bad += 0 if ok else 1
+    if bad:
+        raise typer.Exit(1)
+    _echo("gate selftest: all fixtures replay their frozen verdicts")
 
 
 @app.command("explore")

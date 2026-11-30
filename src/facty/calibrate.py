@@ -169,8 +169,13 @@ def gate_pr(repo: str, number: int, comment: bool = False,
     print(json.dumps(out, indent=1))
 
     if comment:
-        reasons = "\n".join(f"- **{r}**: {t}" for r, t in
-                            zip(out["reasons"], out["trace"]) ) or ""
+        from .reasons import detail as reason_detail
+        reasons = "\n".join(
+            f"- **{r}** — {reason_detail(r)}"
+            + (f"\n  - trace: {t}" if (t := next((x for x in out["trace"]
+                 if r.replace("-", "_") in x.replace(" ", "_").replace("-", "_") or r.split("-")[0] in x), ""))
+               else "")
+            for r in out["reasons"]) or ""
         lines = [f"### facty review gate: {out['verdict']}"
                  + (" (advisory)" if advisory else "")]
         if out["reasons"]:
