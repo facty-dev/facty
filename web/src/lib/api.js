@@ -26,3 +26,9 @@ export const turn = (c, opts = {}) => api("/api/turn", { case: c, ...opts });
 export const feedbackAdd = (c, text, screen) =>
   api("/api/feedback", { case: c, text, screen, author: "ui-user", at: new Date().toISOString() });
 export const feedbackList = (c) => api(`/api/feedback?case=${encodeURIComponent(c ?? "")}`);
+
+// Read-only WOQL passthrough (the same op the CLI/MCP expose, ADR-0010 parity).
+// `woql` is a WOQL JSON AST — built with @terminusdb/terminusdb-client's WOQL
+// builder (verified live: the client emits the same @type JSON-LD forms as
+// facty's own woql.py helpers, and the gateway rejects any write operator).
+export const query = (c, woql) => api("/api/query", { case: c, query: woql });
