@@ -252,7 +252,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
                 "summary": "Not proven — the mechanical layer is clean but "
                            "the sensed claims were not evaluated.",
                 "checks": checks,
-                "trace": trace + ["mechanical layer clean; the full gate needs "
+                "trace": trace + ["mechanical checks passed; the full review needs "
                                   "MISTRAL_API_KEY for its sensed claims"]}
 
     # R5-coverage: per-file claims, rule does the AND (the M3 closer —

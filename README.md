@@ -149,8 +149,8 @@ Four GitHub Actions workflows, each a thin shell around the one engine:
 | Workflow | What it does | When |
 |---|---|---|
 | `ci.yml` | pytest + the gate regression corpus (keyless, deterministic) | every push and PR |
-| `review-gate.yml` | the gate on each PR — advisory comments with the named rule and trace | every PR |
-| `uat-merge.yml` | the gate in **blocking** mode + auto-merge when it passes — the unsupervised merge to UAT | PRs labeled `auto-merge` |
+| `review-gate.yml` | the review on each PR — advisory comments with the named rule and trace | every PR |
+| `uat-merge.yml` | the review in **blocking** mode + auto-merge when it passes — the unsupervised merge to UAT | PRs labeled `auto-merge` |
 | `calibrate.yml` | false-block rate over the repo's merged PR history | weekly (Mondays 06:00 UTC) |
 
 The flow: a PR opens → CI tests run, the gate comments with its verdict
@@ -158,7 +158,7 @@ The flow: a PR opens → CI tests run, the gate comments with its verdict
 carries the `auto-merge` label, the gate runs in blocking mode: it says
 **ready** and the tests pass → the PR merges with no human involved;
 it says **blocked** → the named reason is already on the PR and the
-check fails. Without `MISTRAL_API_KEY` the gate returns `unproven` and
+check fails. Without `MISTRAL_API_KEY` the review returns `unproven` and
 the merge does not happen — fail closed.
 
 This is the reverse-centaur-free merge: deterministic code decides, the

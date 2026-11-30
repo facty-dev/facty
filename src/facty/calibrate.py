@@ -190,7 +190,7 @@ def gate_pr(repo: str, number: int, comment: bool = False,
                  if r.replace("-", "_") in x.replace(" ", "_").replace("-", "_") or r.split("-")[0] in x), ""))
                else "")
             for r in out["reasons"]) or ""
-        lines = [f"### facty review gate: {out['verdict']}"
+        lines = [f"### facty code review: {out['verdict']}"
                  + (" (advisory)" if advisory else "")]
 
         # the natural-language explanation: WHY, in prose
@@ -209,7 +209,7 @@ def gate_pr(repo: str, number: int, comment: bool = False,
         check_expls = out.get("check_explanations", {})
         if checks:
             from .reasons import condition as _condition
-            lines.append("\n**What the gate verified:**\n")
+            lines.append("\n**Review checks:**\n")
             for ck in checks:
                 passed = not ck.get("fired", False)
                 mark = "x" if passed else " "

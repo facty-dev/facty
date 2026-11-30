@@ -10,7 +10,7 @@
 #   review-gate (this file)  → every PR: advisory comment with the named rule
 #   uat-merge                → blocking gate + auto-merge for labeled PRs
 #   calibrate                → weekly false-block measurement on merged PRs
-name: Review gate — advisory
+name: Automated review — advisory
 
 on:
   pull_request:
@@ -30,19 +30,19 @@ jobs:
       - name: Install Python dependencies (uv)
         uses: astral-sh/setup-uv@v5
 
-      - name: Run the facty review gate on this PR
+      - name: Run the facty code review on this PR
         run: |
           # gate-pr prints: the human summary line, then the full verdict JSON
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > gate-verdict.txt 2>&1
+          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --comment > review-verdict.txt 2>&1
           # extract the verdict JSON (everything after the summary line)
-          tail -n +2 gate-verdict.txt > gate-verdict.json
+          tail -n +2 review-verdict.txt > review-verdict.json
 
           # workflow summary: the verdict and every check, human-readable
           echo "## Facty review gate verdict" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          head -1 gate-verdict.txt >> $GITHUB_STEP_SUMMARY
+          head -1 review-verdict.txt >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "The full verdict (every rule, every counter) is in the \`gate-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
+          echo "The full verdict (every rule, every counter) is in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
           echo "The named reason and remedy are posted on the PR." >> $GITHUB_STEP_SUMMARY
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -53,8 +53,8 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gate-verdict
+          name: review-verdict
           path: |
-            gate-verdict.json
-            gate-verdict.txt
+            review-verdict.json
+            review-verdict.txt
           retention-days: 90
