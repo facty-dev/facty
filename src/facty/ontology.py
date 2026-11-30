@@ -145,6 +145,19 @@ class ProjectOntology:
     def load(cls, repo_slug: str, base: Path | None = None) -> "ProjectOntology | None":
         p = (base or ROOT) / ".facty" / "ontologies" / f"{repo_slug}.json"
         if not p.exists():
+            # A fork (facty-dev-express) serves the same project as its
+            # upstream (expressjs-express): fall back to the committed
+            # ontology whose repo carries the same project name. An exact
+            # file for this slug always wins, so a fork that needs its own
+            # ontology simply commits one under its own slug.
+            name = repo_slug.rsplit("-", 1)[-1]
+            for cand in sorted(p.parent.glob(f"*-{name}.json")):
+                try:
+                    o = cls.from_json(cand.read_text())
+                except Exception:
+                    continue
+                if o.repo.rsplit("/", 1)[-1] == name:
+                    return o
             return None
         return cls.from_json(p.read_text())
 

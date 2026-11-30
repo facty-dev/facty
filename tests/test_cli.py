@@ -112,3 +112,21 @@ def test_render_review_missing_file_exits_2(tmp_path):
     r = runner.invoke(app, ["render-review", str(tmp_path / "nope.json")])
     assert r.exit_code == 2
     assert "could not read" in r.output
+
+
+def test_ontology_fork_falls_back_to_upstream():
+    """A fork (facty-dev/express) serves the same project as its upstream:
+    without its own ontology file, the upstream ontology applies."""
+    from facty.ontology import ProjectOntology
+
+    o = ProjectOntology.load("facty-dev-express")
+    assert o is not None
+    assert o.repo == "expressjs/express"
+
+    # an exact file for the slug always wins over the fallback
+    own = ProjectOntology.load("facty-dev-facty")
+    assert own is not None
+    assert own.repo == "facty-dev/facty"
+
+    # a project with no ontology anywhere still abstains
+    assert ProjectOntology.load("nobody-ever-heard-of-this") is None

@@ -264,6 +264,7 @@ runnable demo. A case is just a branch created from a bundle
 | The triadic runtime (harness + Dagster + TerminusDB via MCP, turn modes, parity) | [ADR-0010](docs/adr/0010-triadic-runtime-parity.md) |
 | The review gate: measured-perfect on three repos | [ADR-0015](docs/adr/0015-default-review-gate.md) |
 | Any-repo transfer: research → calibrate → gate → replay | [ADR-0017](docs/adr/0017-gate-factory-transfer-protocol.md) |
+| The fork preview: replay a repo's real PRs on a fork before live gating | [docs/research/fork-replay-2026.md](docs/research/fork-replay-2026.md) |
 | The gate as a harness hook — guarantees, not suggestions | [ADR-0018](docs/adr/0018-harness-invoked-verification.md) |
 | Signed bundles & the trust spine | [ADR-0006](docs/adr/0006-bundle-trust-spine.md) |
 | Philosophy: determinism, LLM liability, the human role | [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) |
