@@ -43,14 +43,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # extract the headline for the job annotation
-          BLOCKED=$(uv run python -c "
-import json, sys
-try:
-    r = json.loads(open('review-accuracy-report.json').read())
-    print(r.get('blocked', '?'))
-except Exception:
-    print('?')
-          ")
+          BLOCKED=$(jq -r '.blocked // "?"' review-accuracy-report.json)
           echo "## Calibration: $BLOCKED blocked merged PR(s) — see the full report below" >> $GITHUB_STEP_SUMMARY
         env:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}

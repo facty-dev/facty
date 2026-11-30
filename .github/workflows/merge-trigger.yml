@@ -60,10 +60,13 @@ jobs:
       - name: Analyze merge — detect phases and skip-ahead
         id: analyze
         uses: actions/github-script@v7
+        env:
+          CHANGED_FILES: ${{ steps.files.outputs.files }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
         with:
           script: |
-            const files = JSON.parse('${{ steps.files.outputs.files }}');
-            const branch = '${{ github.event.pull_request.head.ref }}';
+            const files = JSON.parse(process.env.CHANGED_FILES || '[]');
+            const branch = process.env.PR_BRANCH || '';
 
             // Detect which SDLC phases have assets in this merge
             const phases = {
