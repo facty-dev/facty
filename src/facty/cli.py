@@ -1080,3 +1080,43 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def _sense_explanation(case_dir, verdict_out: dict) -> str:
+    """The natural-language explanation of a deterministic verdict.
+
+    The verdict is already decided — this call TRANSLATES it into prose a
+    human can follow. The LLM is a communicator, not a judge: it reads
+    the verdict, the checks, and the trace, and explains WHY in plain
+    English. It cannot override, soften, or second-guess the engine.
+
+    Cached like all sensing: same committed inputs → same explanation.
+    Returns an empty string on failure (the template expansion is the
+    fallback — the comment always has the deterministic audit trail).
+    """
+    from . import sensing
+    ev = case_dir / "evidence"
+    checks_text = "\\n".join(
+        f"- {ck['rule']}: {'FIRED' if ck['fired'] else 'clean'} — {ck.get('detail', '')}"
+        for ck in verdict_out.get("checks", []))
+    reasons_text = ", ".join(verdict_out.get("reasons", [])) or "none"
+    trace_text = "\\n".join(verdict_out.get("trace", [])) or "(no trace entries)"
+    prompt = (
+        f"Write a 2-3 sentence explanation of this code review gate's verdict, "
+        f"in plain English for someone who does NOT know the internal rule names.\\n\\n"
+        f"The verdict is: {verdict_out['verdict']}\\n"
+        f"The rules that fired: {reasons_text}\\n"
+        f"What the gate checked:\\n{checks_text}\\n"
+        f"The gate's internal trace:\\n{trace_text}\\n\\n"
+        f"PR title: {(ev / 'title.txt').read_text().strip()}\\n\\n"
+        f"PR body:\\n{(ev / 'body.md').read_text()[:3000] or '(empty)'}\\n\\n"
+        f"Write 2-3 sentences that explain WHAT the gate found and WHY the "
+        f"verdict follows from it. Use plain English. Do not re-evaluate the "
+        f"PR — the verdict is already decided. Do not use internal rule "
+        f"names or codes. Explain it the way a senior engineer would explain "
+        f"it to a colleague over coffee.\\n\\n"
+        f"Answer with just the explanation text, no JSON, no headers.")
+    try:
+        return sensing.sense_text(prompt)
+    except Exception:
+        return ""  # the template expansion is the fallback

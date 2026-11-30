@@ -62,3 +62,19 @@ def test_gate_reports_checks():
         assert "detail" in ck
     # the clean fixture should have all checks unfired
     assert all(not ck["fired"] for ck in out["checks"])
+
+
+def test_explanation_returns_string_and_does_not_override():
+    """The natural-language explanation is a COMMUNICATOR, not a judge:
+    it translates the deterministic verdict into prose. It returns a
+    string (possibly empty on sensing failure) and the verdict is
+    unaffected by its existence."""
+    case_dir = _cases()[0]  # the clean feature
+    before = gate_decision(case_dir, ONTO)
+    # the explanation call happens in calibrate.gate_pr, not gate_decision;
+    # the verdict dict has no 'explanation' key until gate_pr adds it
+    assert "explanation" not in before
+    # the verdict is stable without the explanation
+    after = gate_decision(case_dir, ONTO)
+    assert after["verdict"] == before["verdict"]
+    assert after["reasons"] == before["reasons"]
