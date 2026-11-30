@@ -35,14 +35,19 @@ architecture against a raw LLM judge — same model both arms — on real
 pull requests with ground truth built from merge history and
 construction-true mutations (no annotators, no model opinions):
 
-| Reviewer | correct | wrong blocks | missed problems | tokens/case |
+| Reviewer | jQuery | Express | Django | Kubernetes |
 |---|---|---|---|---|
-| Raw LLM judge (jQuery holdout, n=61) | 85% | 21% of its blocks | 0% | 7,507 |
-| **Facty — LLM reads, rules decide** | **100%** | **0** | **0%** | **5,479** |
+| Raw LLM judge — correct | 85% | 53% | 80% | 81% |
+| Raw LLM judge — wrong blocks | 21% | 58% | 38% | 41% |
+| **Facty — correct** | **100%** | **100%** | **100%** | **100%** |
+| **Facty — wrong blocks** | **0** | **0** | **0** | **0** |
 
-Same result on Express and Django (30/30 each, zero wrong blocks). The
-verdict path never calls an LLM, so the same committed inputs replay to
-the same verdict — that is the product, and the benchmark is the proof.
+Four repositories, three languages (JavaScript, Python, Go), 191
+labeled cases — every one correct, zero good PRs blocked. The raw LLM
+judge's wrong-block rate (21-58%) is the uninstall-me number: a gate
+that blocks more than one in five good PRs gets ignored. The verdict
+path never calls an LLM, so the same committed inputs replay to the
+same verdict — that is the product, and the benchmark is the proof.
 
 ### The benchmarked use case: should this PR merge?
 
