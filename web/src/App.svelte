@@ -15,6 +15,8 @@
   import { ui } from "./lib/store.svelte.js";
   import Bullseye from "./lib/Bullseye.svelte";
   import HypothesisGraph from "./lib/HypothesisGraph.svelte";
+  import CaseGraph from "./lib/CaseGraph.svelte";
+  import VerdictCard from "./lib/VerdictCard.svelte";
   import Wizard from "./lib/Wizard.svelte";
   import Chat from "./lib/Chat.svelte";
   import ProofPanel from "./lib/ProofPanel.svelte";
@@ -210,54 +212,20 @@
         </Tabs.List>
 
         <Tabs.Content value="investigate" class="pt-3">
-          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <Card class="lg:col-span-2">
-              <CardHeader>
-                <CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">Where this stands</CardTitle>
-              </CardHeader>
-              <CardContent class="space-y-3">
-                {#if ui.conclusion}
-                  <div class="rounded-lg border-l-4 border-[color:var(--proven)] bg-muted/40 p-3">
-                    <div class="text-xs uppercase tracking-wide text-muted-foreground">Conclusion</div>
-                    <p class="mt-1 text-sm">{ui.conclusion.statement}</p>
-                    <div class="mt-1 text-xs text-muted-foreground">
-                      backed by {ui.conclusion.support} independent check{ui.conclusion.support === 1 ? "" : "s"}
-                      {#if ui.ruledOut.length} · {ui.ruledOut.length} alternative{ui.ruledOut.length === 1 ? "" : "s"} ruled out{/if}
-                    </div>
-                  </div>
-                {:else if ui.questions.length}
-                  <p class="text-sm text-muted-foreground">Answer the questions below and the conclusion appears here.</p>
-                {:else}
-                  <p class="text-sm text-muted-foreground">Everything needed is in — press <b>Run the investigation</b> above.</p>
-                {/if}
-
-                {#if ui.ruledOut.length}
-                  <details class="text-sm">
-                    <summary class="cursor-pointer text-muted-foreground">What the evidence rules out</summary>
-                    <ul class="mt-2 space-y-2">
-                      {#each ui.ruledOut as r}
-                        <li class="rounded-md border p-2">
-                          <div class="text-xs text-muted-foreground line-through">{r.statement}</div>
-                          <div class="mt-1 text-xs">{r.why}</div>
-                        </li>
-                      {/each}
-                    </ul>
-                  </details>
-                {/if}
-              </CardContent>
-            </Card>
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div class="lg:col-span-2">
+              <VerdictCard />
+            </div>
 
             <Card>
-              <CardHeader><CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">Your picture</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Your picture</CardTitle></CardHeader>
               <CardContent><Bullseye /></CardContent>
             </Card>
 
             <Card>
               <CardHeader>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">
-                    {ui.surface === "wizard" ? "Questions" : "Chat"}
-                  </CardTitle>
+                  <CardTitle>{ui.surface === "wizard" ? "Questions" : "Chat"}</CardTitle>
                   <div class="flex-1"></div>
                   <Button variant={ui.surface === "wizard" ? "secondary" : "ghost"} size="sm" onclick={() => (ui.surface = "wizard")}>
                     <ListChecks class="size-4" /> one at a time
@@ -276,7 +244,7 @@
 
         <Tabs.Content value="document" class="pt-3">
           <Card>
-            <CardHeader><CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">Your document</CardTitle></CardHeader>
+            <CardHeader><CardTitle>Your document</CardTitle></CardHeader>
             <CardContent><PacketPreview /></CardContent>
           </Card>
         </Tabs.Content>
@@ -286,21 +254,25 @@
             The audit trail. Everything here is the same for a rerun: rules, proofs and step log.
             Nothing in this tab is needed to use the case.
           </p>
-          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card class="lg:col-span-2">
+              <CardHeader><CardTitle>The case graph</CardTitle></CardHeader>
+              <CardContent><CaseGraph /></CardContent>
+            </Card>
             <Card>
-              <CardHeader><CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">Possible explanations</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Possible explanations</CardTitle></CardHeader>
               <CardContent><HypothesisGraph /></CardContent>
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">
-                  Why a conclusion holds {#if ui.selected}<span class="normal-case text-muted-foreground">— {ui.selected}</span>{/if}
+                <CardTitle>
+                  Why a conclusion holds {#if ui.selected}<span class="text-muted-foreground"> — {ui.selected}</span>{/if}
                 </CardTitle>
               </CardHeader>
               <CardContent><ProofPanel /></CardContent>
             </Card>
             <Card class="lg:col-span-2">
-              <CardHeader><CardTitle class="text-sm uppercase tracking-wide text-muted-foreground">Step log (saved with the case)</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Step log (saved with the case)</CardTitle></CardHeader>
               <CardContent><Timeline /></CardContent>
             </Card>
           </div>

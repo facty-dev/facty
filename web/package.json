@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@skeletonlabs/skeleton": "^4.15.2",
+    "@terminusdb/terminusdb-client": "^12.0.0",
     "bits-ui": "^2.21.0",
     "d3-force": "^3.0.1",
     "marked": "^18.2.1"
