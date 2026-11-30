@@ -169,6 +169,12 @@ def gate_pr(repo: str, number: int, comment: bool = False,
     print(out.get("summary", ""))
     print(json.dumps(out, indent=1))
 
+    # the natural-language explanation (LLM as communicator, not judge —
+    # cached, replays deterministically, falls back to the template)
+    if not mech and comment:
+        from .cli import _sense_explanation
+        out["explanation"] = _sense_explanation(case, out)
+
     if comment:
         from .reasons import detail as reason_detail
         reasons = "\n".join(
@@ -179,6 +185,12 @@ def gate_pr(repo: str, number: int, comment: bool = False,
             for r in out["reasons"]) or ""
         lines = [f"### facty review gate: {out['verdict']}"
                  + (" (advisory)" if advisory else "")]
+
+        # the natural-language explanation: WHY, in prose
+        explanation = out.get("explanation", "").strip()
+        if explanation:
+            lines.append(f"\n> {explanation}")
+
         if out["reasons"]:
             lines.append(reasons)
         # what the gate checked — every rule, fired or not, with the counter
