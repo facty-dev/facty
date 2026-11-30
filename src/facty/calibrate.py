@@ -254,7 +254,9 @@ def gate_pr(repo: str, number: int, comment: bool = False,
 
         body = "\n".join(lines)
         _sh(["gh", "pr", "comment", str(number), "-R", repo, "--body", body])
-        print(f"comment posted on {repo}#{number}")
+        # chatter goes to stderr: stdout is the machine contract
+        # (summary line + verdict JSON), so `tail -n +2` yields pure JSON
+        print(f"comment posted on {repo}#{number}", file=sys.stderr)
 
     if not advisory:
         # blocking mode: anything that is not an affirmative "ready" fails.
