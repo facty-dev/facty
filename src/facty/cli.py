@@ -176,8 +176,9 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     from .syntax import orphans
     orphaned = orphans(diff)
     checks.append({"rule": "unparseable-changeset", "fired": bool(orphaned),
-                   "detail": f"{len(orphaned)} file(s) with orphaned closers"
-                   if orphaned else "all code files balance"})
+                   "detail": f"{len(orphaned)} file(s) have unbalanced brackets or braces"
+                   if orphaned else "every code file is syntactically well-formed "
+                   "(all brackets, braces, and parentheses are balanced)"})
     if orphaned:
         detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
                           for d in orphaned)
@@ -192,8 +193,10 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     # EXEMPT: config-only diffs
     _config_only = onto.config.is_config_only(paths)
     checks.append({"rule": "config-only-exemption", "fired": _config_only,
-                   "detail": f"{len(paths)} file(s) all match config patterns"
-                   if _config_only else f"{len(paths)} file(s), not config-only"})
+                   "detail": f"all {len(paths)} file(s) are config/build files — "
+                   "the gate exempts these from review rules"
+                   if _config_only else f"this PR changes {len(paths)} real code "
+                   "file(s), not just config or build scripts"})
     if _config_only:
         return {"verdict": "ready", "reasons": [],
                 "summary": "Ready — config-only changes, no rules apply.",
@@ -217,10 +220,18 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
                      and _check["assertion_calls"] == 0
                      and _check["data_entries"] == 0
                      and _check["test_scaffolding"] > 0)
+    if _check["test_files"] == 0:
+        _hollow_detail = "no test files were changed in this PR"
+    elif _hollow_fires:
+        _hollow_detail = (f"test files were changed but contain no assertions "
+                          f"— {_check['added_test_lines']} line(s) of test code "
+                          f"with 0 assert statements")
+    else:
+        _hollow_detail = (f"the test changes contain {_check['assertion_calls']} "
+                          f"assert statement(s) across {_check['test_files']} "
+                          f"test file(s) — the tests verify real behavior")
     checks.append({"rule": "hollow-test", "fired": _hollow_fires,
-                   "detail": f"{_check['test_files']} test file(s), "
-                             f"{_check['added_test_lines']} content line(s), "
-                             f"{_check['assertion_calls']} assertion call(s)"})
+                   "detail": _hollow_detail})
     if _hollow_fires:
         reasons.append("hollow-test")
         trace.append(f"R1 fires: {_check['added_test_any']} added test lines "
@@ -235,8 +246,10 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
         _desc_match = _sense_description(case_dir)
         _desc_matched = _desc_match
         checks.append({"rule": "description-mismatch", "fired": not _desc_matched,
-                       "detail": "description contradicts the diff"
-                       if not _desc_matched else "description matches the diff"})
+                       "detail": "the PR description says one thing but the "
+                       "diff shows another"
+                       if not _desc_matched else "the PR description accurately "
+                       "describes what the diff actually changes"})
     if not mechanical_only and not _desc_matched:
         if onto.source.touches(paths):
             reasons.append("description-mismatch")
@@ -265,9 +278,16 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
         if behavioral:
             test_files = [p for p in paths if onto.tests.touches([p])]
             covered = _sense_coverage(case_dir, diff, src_files, test_files, behavioral)
+            if covered:
+                _cov_detail = (f"the {len(behavioral)} source file(s) that change "
+                               "behavior are exercised by the changed tests "
+                               "or described in the PR's purpose")
+            else:
+                _cov_detail = (f"{len(behavioral)} source file(s) change behavior "
+                               "but no changed test exercises them and the "
+                               "description doesn't account for them")
             checks.append({"rule": "uncovered-source-change", "fired": not covered,
-                           "detail": f"{len(behavioral)} behavioural source file(s), "
-                                     f"{'covered' if covered else 'not accounted for'}"})
+                           "detail": _cov_detail})
             if not covered:
                 reasons.append("uncovered-source-change")
                 trace.append(f"R5 fires (coverage): source changes not accounted for "
@@ -275,7 +295,8 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
                              f"(src: {', '.join(behavioral[:3])})")
         else:
             checks.append({"rule": "uncovered-source-change", "fired": False,
-                           "detail": "no behavioural source changes"})
+                           "detail": "no source files change runtime behavior "
+                           "in this PR"})
 
     verdict = "blocked" if reasons else "ready"
     from .reasons import summary_line as _sl
