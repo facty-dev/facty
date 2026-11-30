@@ -53,19 +53,40 @@ jobs:
           # the full verdict JSON for the artifact
           tail -n +2 gate-output.txt > review-verdict.json
 
-          # workflow summary: the verdict, human-readable
-          echo "## Gate verdict: $VERDICT" >> $GITHUB_STEP_SUMMARY
+          # workflow summary: the full review, human-readable
+          echo "## Review verdict: $VERDICT" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           head -1 gate-output.txt >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          # what the review checked — rendered from the verdict JSON
+          echo "### What the review checked" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          uv run python -c "
+import json, sys
+sys.path.insert(0, 'src')
+from facty.reasons import condition
+try:
+    verdict = json.load(open('review-verdict.json'))
+    for ck in verdict.get('checks', []):
+        mark = 'x' if not ck.get('fired') else ' '
+        cond = condition(ck['rule'])
+        detail = ck.get('detail', '')
+        print(f'- [{mark}] **{cond}** — {detail}')
+except Exception as e:
+    print(f'(could not render checks: {e})')
+" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           if [ "$VERDICT" = "ready" ]; then
-            echo "**The gate cleared this PR. If CI also passed, the merge job will fire.**" >> $GITHUB_STEP_SUMMARY
+            echo "**The review cleared this PR.** If CI also passed, the merge job will fire — no human needed." >> $GITHUB_STEP_SUMMARY
           elif [ "$VERDICT" = "blocked" ]; then
-            echo "**The gate blocked this PR.** The named rule and remedy are posted on the PR." >> $GITHUB_STEP_SUMMARY
+            echo "**The review blocked this PR.** The failing check and its remedy are listed above and posted on the PR." >> $GITHUB_STEP_SUMMARY
           else
-            echo "**The gate could not evaluate this PR** (no ontology, empty diff, or missing API key). Fail closed — no merge." >> $GITHUB_STEP_SUMMARY
+            echo "**The review could not evaluate this PR** (no ontology, empty diff, or missing API key). Fail closed — no merge." >> $GITHUB_STEP_SUMMARY
           fi
-          echo "The full verdict is in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "The full JSON verdict is in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
           exit 0  # the merge/blocked jobs decide; this job reports
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
