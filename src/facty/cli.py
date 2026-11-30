@@ -177,7 +177,8 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
     orphaned = orphans(diff)
     checks.append({"rule": "unparseable-changeset", "fired": bool(orphaned),
                    "detail": f"{len(orphaned)} file(s) with orphaned closers"
-                   if orphaned else "all code files balance"})
+                   if orphaned else f"every added bracket and quote closes; "
+                   f"all {len(paths)} file(s) parse"})
     if orphaned:
         detail = "; ".join(f"{d.path}: added {d.added} vs deleted {d.deleted}"
                           for d in orphaned)
@@ -266,8 +267,9 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
             test_files = [p for p in paths if onto.tests.touches([p])]
             covered = _sense_coverage(case_dir, diff, src_files, test_files, behavioral)
             checks.append({"rule": "uncovered-source-change", "fired": not covered,
-                           "detail": f"{len(behavioral)} behavioural source file(s), "
-                                     f"{'covered' if covered else 'not accounted for'}"})
+                           "detail": f"{len(behavioral)} source file(s) with "
+                                     f"behavior changes, "
+                                     f"{'accounted for' if covered else 'not accounted for'}"})
             if not covered:
                 reasons.append("uncovered-source-change")
                 trace.append(f"R5 fires (coverage): source changes not accounted for "
@@ -275,7 +277,7 @@ def gate_decision(case_dir, onto, mechanical_only: bool = False) -> dict:
                              f"(src: {', '.join(behavioral[:3])})")
         else:
             checks.append({"rule": "uncovered-source-change", "fired": False,
-                           "detail": "no behavioural source changes"})
+                           "detail": "no source files with behavior changes"})
 
     verdict = "blocked" if reasons else "ready"
     from .reasons import summary_line as _sl
@@ -510,13 +512,10 @@ def render_review_text(verdict: dict) -> str:
     as an artifact and append this rendering to the step summary — the
     same information on both surfaces, no download needed.
     """
-    from .reasons import condition
+    from .reasons import checklist_line
     lines = [verdict.get("summary", ""), "", "### What the review checked", ""]
     for ck in verdict.get("checks", []):
-        mark = "x" if not ck.get("fired") else " "
-        cond = condition(ck["rule"])
-        detail = ck.get("detail", "")
-        lines.append(f"- [{mark}] **{cond}** — {detail}")
+        lines.append(checklist_line(ck))
     return "\n".join(lines) + "\n"
 
 
