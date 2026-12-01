@@ -105,10 +105,30 @@ calling the same public API.
 
 ## What was NOT explored
 
-- A local boot of their stack (their compose + Wide World Importers
-  seed). The fit verdict does not depend on it; their model endpoints
-  accept OpenAI-compatible APIs, so it would boot with our Mistral
-  key, but a running demo would not change any finding above.
+- ~~A local boot of their stack~~ **Explored after the initial notes (a
+  follow-up pass, so the tires could be kicked): the full compose stack
+  runs on Mistral as the model backend, with two small compatibility
+  patches, both kept locally in the spike clone
+  (`~/code/auto-ontology`, never upstreamed or shipped):**
+  1. Their embedding client sends NVIDIA-NIM payload extras
+     (`input_type`, `truncate`, `modality`) via `extra_body`; Mistral's
+     strict OpenAI-shape `/v1/embeddings` rejects them with 422
+     `extra_forbidden` → 0 rows reach pgvector. Patch: send the extras
+     only to NVIDIA hosts (mistral-embed is symmetric, so nothing is
+     lost). Live result: 640/640 rows embedded.
+  2. The pgvector tables are provisioned at the NVIDIA embedder's
+     2048 dimensions; mistral-embed emits 1024 → every insert fails
+     with `expected 2048 dimensions, not 1024`. Patch: the vector
+     width follows `VDB_VECTOR_SIZE` (1024 for mistral-embed). Live
+     result: both vdb tables recreated at halfvec(1024).
+  With those, the WWI demo seeds and the semantic compilation runs to
+  green on GLM 5.3 through Mistral: 51 tables, 589 columns ingested,
+  640 embeddings, 51 terms drafted, `last_success_at` set. One
+  advisory worth recording: LangChain warns that GLM 5.3 "is not known
+  to support structured output" — in practice compilation completed
+  anyway, with occasional 120s LLM timeouts retried transparently.
+  This does not change the fit verdict: the substrate booted fine on
+  Mistral, and the extension points are still SQL-shaped.
 - An Ossie-YAML import of a repo ontology into their element model —
   possible in principle (concepts with mappings), but it lands the
   repo knowledge in a system whose only consumer is a text-to-SQL
