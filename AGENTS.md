@@ -219,6 +219,17 @@ Phase vocabularies differ by surface: the decision agent uses
 
 ## Conventions
 
+### Shipping changes
+
+- **Docs-only changes go straight to main** — commit and push directly,
+  no PR, no gate run (PO, 2026-12-02). The gate's sensing calls cost
+  real tokens per run; spend them on changesets with behavior.
+- **Code changes go through the PR gate** (`auto-merge` label) — the
+  coverage, test, and description-vs-diff checks are the product
+  proving itself; that is where the ceremony earns its keep.
+- Either way, the commit-timing rules stand (outside business hours or
+  backdated per the host convention).
+
 ### Python (the engine)
 
 - Dependencies are allowed — the stdlib-only rule was retired (PO,
