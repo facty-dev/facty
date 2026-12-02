@@ -37,7 +37,8 @@ class TerminusError(RuntimeError):
         self.op, self.status, self.body = op, status, body
 
 
-class Client:
+class TerminusClient:
+    """The TerminusDB REST implementation (ADR-0005's cleanroom substrate)."""
     def __init__(
         self,
         url: str | None = None,
@@ -249,3 +250,21 @@ class Client:
     def squash(self) -> dict:
         return self._req("squash", "POST",
                          f"/api/squash/{self.org}/{self.db}/{self._ref_path()}")
+
+
+# ── the substrate factory (ADR-0019) ────────────────────────────────────────
+# The Client name is the interface; the implementation is config:
+#   FACTY_SUBSTRATE=gitladybug  git as system of record + the Ladybug view
+#   FACTY_SUBSTRATE=terminusdb  the TerminusDB REST substrate (pre-ADR-0019)
+# Every importer (`from .client import Client`) gets the selected impl with
+# the same op surface — parity by construction (ADR-0010 §4). TerminusError
+# remains the shared error currency (the store raises it too), so existing
+# `except TerminusError` paths hold on both substrates.
+
+def Client(url=None, org=None, db=None, user=None, password=None):
+    substrate = os.environ.get("FACTY_SUBSTRATE", "terminusdb")
+    if substrate == "gitladybug":
+        from .store import GitLadybugClient
+        return GitLadybugClient(url=url, org=org, db=db,
+                                user=user, password=password)
+    return TerminusClient(url=url, org=org, db=db, user=user, password=password)
