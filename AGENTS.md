@@ -13,6 +13,18 @@ system (the "detective DSS"). *Evidence in, verdict out.* Evidence in →
 ranked hypotheses with confidence → discriminating tests → verdict with a
 full reasoning trace. Two halves, never swapping jobs:
 
+The long framing: a **dynamic, generic verifier** ([docs/ONTOLOGY-LAYERS.md](docs/ONTOLOGY-LAYERS.md)) —
+the compiler analogy made live. The knowledge base is layered: committed
+base layers (the bundle: reasoning capabilities, the artifact model,
+domain best practices) plus layers actively sensed from each new input
+source by its type (a repo has repo characteristics, a Python project
+adds Python ones, and so on). The factory senses the missing layer,
+calibrates it, commits it — the ratchet. Merge is the spearhead
+decision (the reverse-centaur relief); the OST experiment loop —
+assumptions tested by working software, judged at the top of the test
+pyramid (API/contract, regression, e2e Playwright) — is the next
+decision domain on the same spine.
+
 - **The brain — the symbolic engine** (`src/facty/`): forward + backward
   chaining rules engine with a constraint layer. Plain deterministic
   code. Rules beat vibes; every verdict replays without the LLM.
@@ -144,6 +156,14 @@ schema = ontology, enforced on every write).
     models are not a goal (not allow-listed, no code paths for them).
     Commodity dynamics mean we don't sell the model — we sell the
     deterministic verdict and its audit trail.
+12. **The symbolic persistence layer is measured, not assumed.**
+    TerminusDB (branch-based cases, schema-as-ontology, WOQL logic
+    queries) is the current default, not a religion. The bake-off
+    ([docs/research/persistence-bakeoff-2026.md](docs/research/persistence-bakeoff-2026.md))
+    holds everything else equal — corpus, gate logic, model, adversary —
+    and measures the alternatives as persistence layers: the
+    auto-ontology element model, TrustGraph, LadybugDB. Substrate
+    claims are empirical, the same rule the model layer follows.
 
 ## Common commands
 
@@ -328,6 +348,7 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 |---|---|
 | [README.md](README.md) | ELI5 pitch + tagline |
 | [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) | Determinism as baseline, LLM liability, human role (Air Canada case, reverse centaurs) |
+| [docs/ONTOLOGY-LAYERS.md](docs/ONTOLOGY-LAYERS.md) | The layered-ontology thesis: the dynamic, generic verifier; decision domains; the spearhead rationale |
 | [docs/discovery/verticals.md](docs/discovery/verticals.md) | Product direction + market reasoning |
 | [docs/adr/0003-detective-dss-neurosymbolic-core.md](docs/adr/0003-detective-dss-neurosymbolic-core.md) | The neurosymbolic core (the architecture) |
 | [docs/discovery/detective-dss-poc.md](docs/discovery/detective-dss-poc.md) | The PoC plan (case vocabulary) |
