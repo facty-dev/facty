@@ -30,6 +30,21 @@ thinking = "max"
 max_context_length = 1048576
 auto_compact_threshold = 880000
 
+# GLM 5.4 — day zero on Mistral Cloud (2026-12-02, mistral.ai/news/glm-5-4):
+# Z.ai's flagship coding/agentic model, Loop Transformer, image input, 1M
+# window. Catalogue id zai-glm-5-4 ("Z.ai GLM-5.4 OPD FP8"), window 1,048,576
+# live-verified via GET /v1/models (2026-12-02). Same window/threshold as the
+# other rows so switching via /model never changes compaction headroom.
+# thinking "max" assumed same ladder as 5.3 (none/low/high/max) — live-tested
+# on selection. Note: the -latest aliases (zai-glm-latest etc.) still point
+# at 5-3 as of 2026-12-02, so pin the canonical id.
+[[models]]
+name = "zai-glm-5-4"
+provider = "mistral"
+thinking = "max"
+max_context_length = 1048576
+auto_compact_threshold = 880000
+
 # DeepSeek V4.1 Flash — open-weight model served by Mistral's API (catalogue id
 # deepseek-v4-1-flash-1017, "Mistral Hosted"). Window 1,048,576 per the live
 # model catalogue. thinking "max" is the highest level it lists (none/low/high/

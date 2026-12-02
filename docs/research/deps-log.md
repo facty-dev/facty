@@ -609,3 +609,37 @@ extra, Python 3.14 — read from `.venv`, not docs):
   terminusdb-client-js README (v12 sections incl. TypeScript and the
   viewer-removal note), the terminusdb-documents-ui README
   (FrameViewer usage).
+
+## GLM 5.4 on Mistral Cloud — zai-glm-5-4, surveyed 2026-12-02, config-ready, scope-gated
+
+- The announcement (mistral.ai/news/glm-5-4, 2026-12-02): Z.ai's
+  flagship coding/agentic model, day zero on Mistral Cloud — Loop
+  Transformer, image input support, 1M-token context. The model page
+  exists in Mistral's docs (docs.mistral.ai, GLM-5.4).
+- Live catalogue (GET /v1/models, 2026-12-02): id `zai-glm-5-4`
+  ("Z.ai GLM-5.4 OPD FP8"), max_context_length 1,048,576, type base.
+  The `-latest` aliases (`zai-glm-latest`, `glm-5-latest`, …) still
+  point at zai-glm-5-3 as of the check — pin the canonical id, as the
+  config rows do.
+- **The scope gate (live-verified)**: chat/completions on
+  zai-glm-5-4 returns HTTP 403 `api_key_scope_not_allowed` (code 1912)
+  for the subscription token (scope `APIKeyScope.vibe`): the model is
+  in the catalogue but not yet enabled for that key scope. Retried
+  after 60s: same. zai-glm-5-3 through the same key: HTTP 200 — the
+  pinned default (and everything facty runs: FACTY_MODEL /
+  BENCH_MODEL / the sensing fallback) is unaffected. The stale
+  pay-per-use keys on file (auth.json `mistral`, ~/.vibe/.env
+  MISTRAL_API_KEY) return 401 on direct calls — not usable levers
+  until re-minted.
+- Config (the deliverable): a `[[models]]` row for `zai-glm-5-4`
+  (provider mistral, thinking "max", window 1,048,576,
+  auto_compact_threshold 880000 — the established threshold) added to
+  BOTH `~/.vibe/config.toml` (host) and the project
+  `.vibe/config.toml` (committed, this PR). Selection resolves
+  end-to-end (the headless `vibe --model zai-glm-5-4` run reached the
+  API and was refused only by the scope gate). When Mistral enables
+  the scope for the subscription, `/model` just works.
+- Not adopted as any default: active_model stays zai-glm-5-3
+  everywhere until the scope lands and a real session on 5.4 has
+  proven the thinking ladder ("max" assumed same as 5.3's
+  none/low/high/max; untested — the scope gate blocked the live run).
