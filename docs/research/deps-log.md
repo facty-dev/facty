@@ -643,3 +643,35 @@ extra, Python 3.14 — read from `.venv`, not docs):
   everywhere until the scope lands and a real session on 5.4 has
   proven the thinking ladder ("max" assumed same as 5.3's
   none/low/high/max; untested — the scope gate blocked the live run).
+
+## LadybugDB pg_ladybug (Postgres extension) — read 2026-12-02, hosted-tier candidate, not a substrate change
+
+Read end to end (docs.ladybugdb.com/integrations/postgres). What it
+is: a PostgreSQL extension (PG17+) that embeds the Ladybug engine
+(liblbug v0.19+ via the C API) inside Postgres. Two modes:
+
+1. **Cypher over registered Postgres tables** (`ladybug.register_node`
+   / `register_edge` or node_*/rel_* naming): the Ladybug planner
+   detects all tables share the same database and rewrites the whole
+   MATCH pattern into a single SQL JOIN, extracted from the EXPLAIN
+   plan and run natively via SPI; results stream via SETOF record.
+2. **Cypher-only Ladybug tables** living in `$PGDATA/storage.lbdb` —
+   the embedded engine with its storage inside Postgres's data
+   directory. Mixed mode unsupported in this release.
+
+Also noted: a separate `postgres` EXTENSION — standalone Ladybug
+ATTACHing to a Postgres database as a remote source (federation, the
+other direction; watch-item for the repo-state layer).
+
+Mapping against ADR-0019/0020, recorded so the decision stays clean:
+- Mode 2 = the same architecture (git is the system of record; the
+  Ladybug session view stays disposable — only its file location
+  moves into $PGDATA). This is the interesting one: the hosted
+  superset's per-tenant gateways can run the Ladybug view INSIDE each
+  tenant's Postgres — the graph engine rides the most-managed
+  substrate there is, at zero architectural change. Named candidate
+  for the hosted tier's view deployment.
+- Mode 1 (Postgres tables AS the graph store) contradicts ADR-0019
+  (Postgres as system of record) — rejected for the artifact layer.
+- Local/dev shape unchanged: embedded file per case stays the
+  simplest; pg_ladybug is an ops-tier option, not a default.
