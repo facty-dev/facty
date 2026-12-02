@@ -28,6 +28,31 @@ flowchart LR
     E --> F[You check the work] --> B
 ```
 
+## A dynamic, generic verifier
+
+A static compiler verifies code mechanically — same input, same
+output. Facty is the same idea made dynamic: an LLM grounded
+symbolically compiles verdicts about any kind of project, for decision
+making. The knowledge base is layered — committed base layers (the
+reasoning capabilities, the artifact model, domain best practices)
+plus layers actively sensed from each new input source by its type —
+so the verifier works on a repo it has never seen, a schema, a
+policy, a contract corpus. The full thesis:
+[docs/ONTOLOGY-LAYERS.md](docs/ONTOLOGY-LAYERS.md).
+
+The decisions do not stop at merges. The same verdict spine can judge
+an experiment: in the opportunity-solution-tree loop, an assumption is
+tested by building working software, and the verdict layer reads its
+test suite — API and contract tests, regression tests, e2e Playwright
+acceptance — and answers: *does the working software actually test the
+assumption?* Planning through experiments, judged mechanically.
+
+Why merge is the spearhead: agent-driven development floods the review
+queue, and the human reviewing machine-paced output is the
+reverse-centaur trap. Auto-merge removes the friction; the human keeps
+the higher-level decision — *why* this is needed and whether it
+serves the goals.
+
 ## Does it actually work? (measured, not claimed)
 
 [facty-bench](https://github.com/facty-dev/facty-bench) pitted this
@@ -265,6 +290,8 @@ runnable demo. A case is just a branch created from a bundle
 | The review gate: measured-perfect on three repos | [ADR-0015](docs/adr/0015-default-review-gate.md) |
 | Any-repo transfer: research → calibrate → gate → replay | [ADR-0017](docs/adr/0017-gate-factory-transfer-protocol.md) |
 | The fork preview: replay a repo's real PRs on a fork before live gating | [docs/research/fork-replay-2026.md](docs/research/fork-replay-2026.md) |
+| The layered-ontology thesis: the dynamic, generic verifier | [docs/ONTOLOGY-LAYERS.md](docs/ONTOLOGY-LAYERS.md) |
+| The persistence bake-off: measuring the substrate choice | [docs/research/persistence-bakeoff-2026.md](docs/research/persistence-bakeoff-2026.md) |
 | The gate as a harness hook — guarantees, not suggestions | [ADR-0018](docs/adr/0018-harness-invoked-verification.md) |
 | Signed bundles & the trust spine | [ADR-0006](docs/adr/0006-bundle-trust-spine.md) |
 | Philosophy: determinism, LLM liability, the human role | [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) |
