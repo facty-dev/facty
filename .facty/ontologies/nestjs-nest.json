@@ -1,0 +1,219 @@
+{
+ "repo": "nestjs/nest",
+ "source": {
+  "path_pattern": "packages/**",
+  "language": "TypeScript (root manifest: \"type\": \"module\" \u2192 ESM)"
+ },
+ "tests": {
+  "path_pattern": "{packages/*/test,integration}/**/*.spec.ts",
+  "framework": "vitest",
+  "assertion_tokens": [
+   "describe(",
+   "it(",
+   "test(",
+   "expect(",
+   "vi.fn(",
+   "vi.spyOn(",
+   "beforeEach(",
+   "beforeAll(",
+   "toEqual(",
+   "toBe("
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "package.json",
+   "lerna.json",
+   "tsconfig.json",
+   "tsconfig.spec.json",
+   "vitest.config.mts",
+   "vitest.config.coverage.mts",
+   "vitest.config.integration.mts",
+   ".oxlintrc.json",
+   ".prettierrc",
+   ".prettierignore",
+   ".commitlintrc.json",
+   ".commitlintrc.json",
+   "renovate.json",
+   "gulpfile.mjs",
+   "scripts/**",
+   "tools/**",
+   ".github/**",
+   ".circleci/**",
+   ".husky/**"
+  ]
+ },
+ "build": {
+  "build_command": "",
+  "test_command": ""
+ },
+ "rules": [
+  {
+   "statement": "Monorepo layout: \"workspaces\": [\"packages/*\"] \u2014 all shippable packages live under packages/<name> (observed: core, platform-express, platform-fastify, microservices, websockets).",
+   "source": "package.json:16 (workspaces)",
+   "enforced": true
+  },
+  {
+   "statement": "Packages compile to a build with TypeScript project references: \"build\": \"tsc -b -v packages\"; clean via \"tsc -b --clean packages\".",
+   "source": "package.json:21 (scripts.build); package.json:27 (scripts.clean)",
+   "enforced": true
+  },
+  {
+   "statement": "Unit tests run on Vitest: \"test\": \"vitest run\"; watch mode \"test:dev\": \"vitest\".",
+   "source": "package.json:35 (scripts.test); package.json:37 (scripts.test:dev)",
+   "enforced": true
+  },
+  {
+   "statement": "Integration tests are a separate suite with a dedicated config: \"test:integration\": \"vitest run --config vitest.config.integration.mts\"; specs live as integration/<feature>/e2e/*.spec.ts (e.g. integration/graceful-shutdown/e2e/express.spec.ts).",
+   "source": "package.json:39 (scripts.test:integration); integration/graceful-shutdown/e2e/express.spec.ts",
+   "enforced": true
+  },
+  {
+   "statement": "Integration environment is orchestrated by scripts/docker-compose.js -f integration/docker-compose.yml with a RabbitMQ readiness gate scripts/wait-for-rabbitmq.js.",
+   "source": "package.json:40-42 (scripts.test:docker:up, scripts.test:docker:wait:rmq, scripts.test:docker:down)",
+   "enforced": true
+  },
+  {
+   "statement": "Spec type-checking is mandatory tooling: \"test:types\": \"tsc -p packages/core/test/tsconfig.types.json\"; a root tsconfig.spec.json exists for spec compilation.",
+   "source": "package.json:36 (scripts.test:types); tsconfig.spec.json",
+   "enforced": true
+  },
+  {
+   "statement": "Lint tool is OxLint over source and integration: \"lint\": \"oxlint packages integration\"; auto-fix via \"lint:fix\": \"oxlint --fix packages integration\"; rule file .oxlintrc.json at root.",
+   "source": "package.json:43-44 (scripts.lint, scripts.lint:fix); .oxlintrc.json",
+   "enforced": true
+  },
+  {
+   "statement": "Formatting enforced by Prettier over \"**/*.ts\" and \"packages/**/*.json\" honoring ./.prettierignore: \"format\": \"prettier ... --ignore-path ./.prettierignore --write && git status\".",
+   "source": "package.json:33 (scripts.format); .prettierrc; .prettierignore",
+   "enforced": true
+  },
+  {
+   "statement": "Coverage measured with a dedicated Vitest config: \"coverage\": \"vitest run --coverage --config vitest.config.coverage.mts || true\".",
+   "source": "package.json:32 (scripts.coverage)",
+   "enforced": true
+  },
+  {
+   "statement": "Performance gate exists: \"codechecks:benchmarks\": \"codechecks ./tools/benchmarks/check-benchmarks.ts\".",
+   "source": "package.json:31 (scripts.codechecks:benchmarks); tools/benchmarks/check-benchmarks.ts",
+   "enforced": true
+  },
+  {
+   "statement": "Sample apps under sample/ are first-class build targets orchestrated by gulp: \"build:samples\": \"gulp install:samples && npm run build && npm run move:samples && gulp build:samples\"; tasks defined in gulpfile.mjs (loaded via tsx).",
+   "source": "package.json:30 (scripts.build:samples); gulpfile.mjs; package.json:28-29 (scripts.move:samples, scripts.move:node_modules)",
+   "enforced": true
+  },
+  {
+   "statement": "Releases go through Lerna: \"publish\": \"... lerna publish --force-publish --exact -m \\\"chore(release): publish %s release\\\"\"; changelog via lerna-changelog; prerelease copies misc files via \"gulp copy-misc\".",
+   "source": "package.json:46-47 (scripts.prerelease, scripts.publish); lerna.json",
+   "enforced": true
+  },
+  {
+   "statement": "CONTRIBUTING requires reproduction before any fix: \"before fixing a bug, we need to reproduce and confirm it\", with a \"minimal reproduction scenario using a repository or Gist\".",
+   "source": "CONTRIBUTING.md:#submit-issue",
+   "enforced": true
+  },
+  {
+   "statement": "Feature gate: \"For a **Major Feature**, first open an issue and outline your proposal\", issue title prefixed with \"[discussion]\"; \"**Small Features** can be crafted and directly [submitted] as a Pull Request\".",
+   "source": "CONTRIBUTING.md:#feature",
+   "enforced": true
+  },
+  {
+   "statement": "\"**Do not open issues for general support questions**\" \u2014 support issues are \"systematically close[d]\" and redirected to Stack Overflow (tag nestjs) or the Discord channel.",
+   "source": "CONTRIBUTING.md:#question",
+   "enforced": true
+  },
+  {
+   "statement": "CONTRIBUTING declares binding sections: \"Coding Rules\" (#rules), \"Commit Message Guidelines\" (#commit), and \"Development Setup\" (#development).",
+   "source": "CONTRIBUTING.md:#rules; CONTRIBUTING.md:#commit; CONTRIBUTING.md:#development",
+   "enforced": true
+  },
+  {
+   "statement": "Commit messages are linted via commitlint config at .commitlintrc.json and enforced through git hooks under .husky/.",
+   "source": ".commitlintrc.json; .husky/ (directory listing)",
+   "enforced": true
+  }
+ ],
+ "exemptions": [
+  {
+   "condition": "Coverage failures do not fail the job: both coverage scripts are suffixed \"|| true\".",
+   "source": "package.json:32 (scripts.coverage); package.json:38 (scripts.test:cov)"
+  },
+  {
+   "condition": "Paths matched by .prettierignore are exempt from the Prettier format script (\"--ignore-path ./.prettierignore\").",
+   "source": "package.json:33 (scripts.format); .prettierignore"
+  },
+  {
+   "condition": "In CI, integration/ is exempt from lint: \"lint:ci\": \"oxlint packages\" lints only packages/.",
+   "source": "package.json:45 (scripts.lint:ci)"
+  },
+  {
+   "condition": "General support questions are exempt from the bug/feature workflow; such issues are closed without triage.",
+   "source": "CONTRIBUTING.md:#question"
+  },
+  {
+   "condition": "Files listed in .npmignore are excluded from the published npm package (publish-time exclusion; changes there are packaging-only).",
+   "source": ".npmignore (directory listing)"
+  }
+ ],
+ "commit": {
+  "format": "",
+  "source": ""
+ },
+ "priors": [
+  {
+   "convention": "PR titles follow Conventional Commits 'type(scope): summary'; observed types: fix, build; observed scopes: core, express, fastify, microservices, node, websockets",
+   "observed_rate": 1.0,
+   "sample_size": 14,
+   "source": ""
+  },
+  {
+   "convention": "Subject after the colon is lowercase, imperative, no trailing punctuation (e.g. 'resolve falsy values from scoped factories')",
+   "observed_rate": 1.0,
+   "sample_size": 14,
+   "source": ""
+  },
+  {
+   "convention": "Dominant merge type is fix(...)",
+   "observed_rate": 0.857,
+   "sample_size": 14,
+   "source": ""
+  },
+  {
+   "convention": "Cross-package changes use comma-separated multi-scope in the title (e.g. 'fix(node,express)', 'fix(express,fastify,node)')",
+   "observed_rate": 0.143,
+   "sample_size": 14,
+   "source": ""
+  },
+  {
+   "convention": "PR title scope matches the packages/ subtree touched (packages/platform-express -> scope express; packages/platform-fastify -> scope fastify)",
+   "observed_rate": 1.0,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "A source change under packages/<pkg>/**.ts ships together with spec changes under packages/<pkg>/test/** (or an integration e2e spec)",
+   "observed_rate": 1.0,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "Unit spec path mirrors source path: packages/<pkg>/test/<dir>/<name>.spec.ts pairs with packages/<pkg>/<dir>/<name>.ts (counter-example: injector/abstract-instance-resolver.ts paired with test/nest-application-context.spec.ts)",
+   "observed_rate": 0.8,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "Changes to a platform adapter (packages/platform-*/adapters/*-adapter.ts) also add/modify an integration e2e spec under integration/<feature>/e2e/",
+   "observed_rate": 1.0,
+   "sample_size": 2,
+   "source": ""
+  },
+  {
+   "convention": "Test files use the .spec.ts suffix (all observed test files across both unit and e2e suites)",
+   "observed_rate": 1.0,
+   "sample_size": 8,
+   "source": ""
+  }
+ ]
+}

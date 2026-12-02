@@ -1,0 +1,169 @@
+{
+ "repo": "fastapi/fastapi",
+ "source": {
+  "path_pattern": "fastapi/**",
+  "language": "python"
+ },
+ "tests": {
+  "path_pattern": "tests/**",
+  "framework": "pytest",
+  "assertion_tokens": [
+   "assert",
+   "pytest.raises",
+   "client.get(",
+   "client.post(",
+   "TestClient",
+   "status_code ==",
+   "response.json() =="
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "pyproject.toml",
+   ".python-version",
+   ".pre-commit-config.yaml",
+   ".gitignore",
+   "uv.lock",
+   "CITATION.cff",
+   "scripts/**",
+   ".github/**"
+  ]
+ },
+ "build": {
+  "build_command": "",
+  "test_command": ""
+ },
+ "rules": [
+  {
+   "statement": "Build backend is pdm-backend: requires = ['pdm-backend'], build-backend = 'pdm.backend'.",
+   "source": "pyproject.toml:2-3",
+   "enforced": true
+  },
+  {
+   "statement": "Distribution version is dynamic: dynamic = ['version']; there is no static version key in [project].",
+   "source": "pyproject.toml:6-7",
+   "enforced": true
+  },
+  {
+   "statement": "requires-python = '>=3.11'.",
+   "source": "pyproject.toml:12",
+   "enforced": true
+  },
+  {
+   "statement": "Declared trove classifiers include 'Programming Language :: Python :: 3.11' through 'Programming Language :: Python :: 3.15' (3.11, 3.12, 3.13, 3.14, 3.15), 'Typing :: Typed', 'Framework :: FastAPI', 'Framework :: Pydantic :: 2', 'Framework :: AsyncIO', and 'Development Status :: 4 - Beta'.",
+   "source": "pyproject.toml:16-43",
+   "enforced": true
+  },
+  {
+   "statement": "Runtime dependencies are exactly: starlette>=1.6.0, anyio>=4.1.0, pydantic>=2.9.0, typing-extensions>=4.8.0, typing-inspection>=0.4.2, annotated-doc>=0.0.2, opentelemetry-api>=1.44.0.",
+   "source": "pyproject.toml:44-52",
+   "enforced": true
+  },
+  {
+   "statement": "License is MIT with license-files = ['LICENSE'] and readme = 'README.md'; description is 'FastAPI framework, high performance, easy to learn, fast to code, ready for production'.",
+   "source": "pyproject.toml:8-11",
+   "enforced": true
+  },
+  {
+   "statement": "Optional dependency groups: 'opentelemetry' = {opentelemetry-sdk>=1.44.0, opentelemetry-exporter-otlp-proto-http>=1.44.0}; 'standard' = same two plus fastapi-cli[standard] >=0.0.32, fastar >= 0.9.0, httpx >=0.23.0,<1.0.0, httpx2 >=2.0.0, jinja2 >=3.1.5, python-multipart >=0.0.18.",
+   "source": "pyproject.toml:61-77",
+   "enforced": true
+  },
+  {
+   "statement": "In the 'standard' extra, the comment '# For the test client' annotates the httpx pins (httpx >=0.23.0,<1.0.0; httpx2 >=2.0.0); '# For templates' annotates jinja2; '# For forms and file uploads' annotates python-multipart.",
+   "source": "pyproject.toml:71-76",
+   "enforced": true
+  },
+  {
+   "statement": "[project.urls] publishes Homepage ('https://github.com/fastapi/fastapi'), Documentation ('https://fastapi.tiangolo.com/'), Repository, Issues, and Changelog ('https://fastapi.tiangolo.com/release-notes/').",
+   "source": "pyproject.toml:54-59",
+   "enforced": true
+  },
+  {
+   "statement": "Pre-commit hooks are configured at repository root via .pre-commit-config.yaml (file is listed; its contents were not provided as evidence).",
+   "source": ".pre-commit-config.yaml (root directory listing)",
+   "enforced": true
+  },
+  {
+   "statement": "Top-level layout: fastapi/ (package source), tests/ (tests), docs_src/ (documentation example sources), docs/ (rendered docs and per-language translations), scripts/ (utility scripts), .github/ (CI/workflows), uv.lock (dependency lockfile), .python-version (dev interpreter pin).",
+   "source": "directory listing (repository root)",
+   "enforced": true
+  }
+ ],
+ "exemptions": [
+  {
+   "condition": "No CONTRIBUTING guide or PR template found at repo root; no repo-local contributor-rule text exists beyond pyproject.toml and observed PR conventions.",
+   "source": "repository root directory listing; 'CONTRIBUTING / PR template (not found)'"
+  },
+  {
+   "condition": "Changes under docs/{lang}/** for languages other than 'en' arrive as translation-sync PRs ('\ud83c\udf10 Update translations for {lang} (add-missing)'), confined to a single language subtree per PR.",
+   "source": "PR #16844 (only docs/tr/docs/advanced/request-body-limits.md), PR #16843 (only docs/zh-hant/docs/advanced/request-body-limits.md)"
+  },
+  {
+   "condition": "Sponsor/data automation PRs modify only README.md, docs/en/data/*.yml, and docs/en/overrides/partials/banner-sponsors.html \u2014 no source, test, or config files.",
+   "source": "changed-file lists of PRs #16856, #16855, #16845"
+  },
+  {
+   "condition": "The 'standard' extras list in the provided manifest snapshot is truncated mid-comment ('# T'); entries beyond python-multipart >=0.0.18 are unreadable and cannot be quoted.",
+   "source": "pyproject.toml:77-78"
+  },
+  {
+   "condition": "Contents of tests/**, fastapi/**, docs_src/**, scripts/**, and .github/** were not provided; per-file conventions in those trees (including test framework and assertion usage) are unsensed and must not be treated as repo-quoted facts.",
+   "source": "provided evidence set (directory listing plus pyproject.toml excerpt only)"
+  }
+ ],
+ "commit": {
+  "format": "",
+  "source": ""
+ },
+ "priors": [
+  {
+   "convention": "Merged PR titles begin with a leading emoji token: \ud83c\udf10 12/15, \ud83d\udc65 2/15, \ud83d\udd27 1/15.",
+   "observed_rate": 1.0,
+   "sample_size": 15,
+   "source": ""
+  },
+  {
+   "convention": "Recently merged PRs' changed files are confined to docs/** (all 5 observed).",
+   "observed_rate": 1.0,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "A recently merged PR also touched README.md (sponsor update: \ud83d\udd27 'Update sponsors: remove SerpApi').",
+   "observed_rate": 0.2,
+   "sample_size": 5,
+   "source": ""
+  },
+  {
+   "convention": "Core runtime dependency pins use '>=' floors with no upper bounds.",
+   "observed_rate": 1.0,
+   "sample_size": 7,
+   "source": ""
+  },
+  {
+   "convention": "Translation PR titles follow the formula '\ud83c\udf10 Update translations for {lang} ({mode})' with mode 'add-missing'.",
+   "observed_rate": 1.0,
+   "sample_size": 12,
+   "source": ""
+  },
+  {
+   "convention": "docs/{lang}/docs/** paths mirror the English tree (identical basename 'docs/advanced/request-body-limits.md' observed under docs/tr/docs and docs/zh-hant/docs).",
+   "observed_rate": 1.0,
+   "sample_size": 2,
+   "source": ""
+  },
+  {
+   "convention": "Bot data PRs target only docs/en/data/{sponsors,github_sponsors,topic_repos}.yml and docs/en/overrides/partials/banner-sponsors.html (plus README.md in one case).",
+   "observed_rate": 1.0,
+   "sample_size": 3,
+   "source": ""
+  },
+  {
+   "convention": "Test suites exercise an httpx-based test client (the '# For the test client' comment pins httpx/httpx2 in the 'standard' extra).",
+   "observed_rate": 1.0,
+   "sample_size": 1,
+   "source": ""
+  }
+ ]
+}
