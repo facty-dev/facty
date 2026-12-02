@@ -1,0 +1,33 @@
+{
+ "repo": "experiment-pilot",
+ "source": {
+  "path_pattern": "app.py",
+  "language": "python (an experiment artifact: working software + its test suite)"
+ },
+ "tests": {
+  "path_pattern": "test_app.py",
+  "framework": "pytest (unit) \u2014 the experiment-validity family: the assumption is the description; the tests must pin it",
+  "assertion_tokens": [
+   "assert",
+   "pytest.raises",
+   "=="
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "*.md",
+   "*.json"
+  ]
+ },
+ "build": {
+  "build_command": "",
+  "test_command": "pytest"
+ },
+ "rules": [],
+ "exemptions": [],
+ "commit": {
+  "format": "any",
+  "source": "pilot"
+ },
+ "priors": []
+}
