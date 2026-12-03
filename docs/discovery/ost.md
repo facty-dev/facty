@@ -481,6 +481,16 @@ The base ontology carries that.
 - The elicitation loop for the human gate: the engine opens Question
   docs to refine the seeded tree at the PO gate — the meta-Facty loop
   from the Pack Studio round, applied to repo discovery.
+- The tip-of-the-pyramid entities: **Journey** (a user-visible path
+  through the working software), **E2E acceptance** (the journey's
+  Playwright test), and the **regression suite** (one test per journey,
+  growing with every slice). [ONTOLOGY-LAYERS.md](../ONTOLOGY-LAYERS.md)
+  already names the verdict shape — an experiment is judged at the top of
+  the test pyramid ("did the working software actually test the
+  assumption?"). With these entities in the bundle, that judgement runs
+  on every codebase facty develops: a slice's definition of done
+  includes its journey's test, and an experiment's pass signal can be a
+  passing journey.
 
 **The sensed layer (per repo) populates it:** `facty adopt` senses the
 standard layers (repo, language, framework: the ConventionRules the gate
@@ -555,3 +565,5 @@ hand-authored OST this round produced.
 | 2026-12-02 | OST-driven SDLC incorporated into the orchestration model: SDLC phases become run kinds on the same case machinery; opportunities, solutions, and experiments are first-class work items; phase transitions are deterministic verdicts; human gates are needs-you states; gate config varies by run kind. | PO (chart) | Discovery is the root of the SDLC, so the orchestration model speaks the root's artifacts natively. The git-native pipeline already models phases as branches and merges as materializations; one orchestration model serves the whole lifecycle instead of separate SDLC machinery. ASM-9 dogfoods it on this round's first PRD. |
 | 2026-12-02 | The base ontology gains an OST design-thinking layer: the artifact shapes, discovery sensing recipes, deterministic quality rules, and the elicitation loop. `facty adopt` senses a per-repo discovery layer (a seed OST) alongside the standard convention layers. | PO (chart) | ONTOLOGY-LAYERS.md already names the OST loop as decision domain two; the tree's source was the missing half. Methodology is base-layer and signed; population is sensed, mechanically verified (no citation, no induction), and human-certified at the PO gate. ASM-10 measures it against this repo's hand-authored OST. |
 | 2026-12-02 | The web app is one React SPA (React 19 + TypeScript + Vite; Tailwind + shadcn/ui; TanStack Query/Table; React Flow; pnpm), superseding this round's earlier "the Svelte + shadcn kit stays" entry. SPA over the ops registry unchanged; ADR-0011's hard constraints carry over. | PO (chart) | PO direction: no commitment to the current stack; the constraints that matter are SPA plus the current APIs. React + TypeScript maximizes agent-buildability (the factory builds its own UI) and carries the mature bench for the grid and tree screens; the floor app absorbs the prototype's case surfaces (proof tree becomes the verdict view, questionnaire becomes the PO gate). ADR-0022 records it. |
+| 2026-12-02 | Motto candidate: **"Good Old Fashioned AI Software Factory"** — the GOFAI reference as positioning: traditional symbolic techniques (rules, abduction, proofs, deterministic verdicts) applied to the agentic SDLC. | PO (chart) | Names the differentiator in one line: the factory is GOFAI at agentic scale, where the other factories put an LLM. README/tagline adoption is the PO's call. |
+| 2026-12-02 | The tip-of-the-pyramid discipline joins the base ontology as foundational reasoning entities: Journey, E2E acceptance, regression suite — alongside Opportunity/Solution/Experiment — so the discipline applies at runtime on every target codebase facty is used to develop. Every factory slice ships its journey's Playwright test; the e2e regression suite grows per journey. | PO (chart) | ONTOLOGY-LAYERS.md decision domain 2 already made the experiment's verdict top-of-pyramid; carrying the entities in the bundle makes it operational on adopted codebases, not only on facty's own repo. |
