@@ -17,8 +17,9 @@ differential test asserts both agree byte-for-byte.
 Layout (FACTY_STORE_DIR, default <repo>/.facty/store):
   <db>/            one git repo per "database" (cases are branches)
 
-Env: FACTY_SUBSTRATE selects the implementation in client.py
-(gitladybug | terminusdb). FACTY_STORE_DIR relocates the store.
+Env: FACTY_STORE_DIR relocates the store (default <repo>/.facty/store).
+FACTY_DB / FACTY_REF select the store name and branch (legacy
+TERMINUSDB_DB / TERMINUSDB_REF still work).
 """
 
 from __future__ import annotations
@@ -29,7 +30,16 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .client import TerminusError
+class StoreError(RuntimeError):
+    """The store's error currency — same shape the TerminusDB client used
+    (op, status, body) so every existing `except TerminusError` holds."""
+    def __init__(self, op: str, status: int, body: str):
+        super().__init__(f"store {op} failed: HTTP {status}: {body[:500]}")
+        self.op, self.status, self.body = op, status, body
+
+
+# compat alias: every importer says `TerminusError` — one name change, not fifty
+TerminusError = StoreError
 from .schema import SCHEMA
 from . import woql_eval
 
@@ -49,7 +59,7 @@ def _git(db_dir: Path, *args: str, stdin: str | None = None, check: bool = True)
         ["git", "-c", "user.name=facty", "-c", "user.email=facty@local", *args],
         cwd=db_dir, capture_output=True, text=True, input=stdin)
     if check and r.returncode != 0:
-        raise TerminusError("git " + args[0], 1, r.stderr.strip()[:300])
+        raise StoreError("git " + args[0], 1, r.stderr.strip()[:300])
     return r.stdout
 
 
@@ -57,8 +67,8 @@ class GitLadybugClient:
     """The Client interface over git + the disposable query view."""
 
     def __init__(self, url=None, org=None, db=None, user=None, password=None):
-        self.db = db or os.environ.get("TERMINUSDB_DB", "facty")
-        self.ref = os.environ.get("TERMINUSDB_REF", "main")
+        self.db = db or os.environ.get("FACTY_DB") or os.environ.get("TERMINUSDB_DB", "facty")
+        self.ref = os.environ.get("FACTY_REF") or os.environ.get("TERMINUSDB_REF", "main")
         self.org, self.url, self.user, self.password = org, url, user, password
         self._schema = woql_eval.Schema(SCHEMA)
         self._docs_cache: dict[str, tuple[str, list[dict]]] = {}  # ref → (sha, docs)
@@ -82,7 +92,7 @@ class GitLadybugClient:
     def create_db(self, label: str = "facty", comment: str = "") -> dict:
         d = self._dir()
         if d.exists():
-            raise TerminusError("create_db", 400, f"store {d} already exists")
+            raise StoreError("create_db", 400, f"store {d} already exists")
         d.mkdir(parents=True)
         _git(d, "init", "-b", "main", ".")
         return {"label": label, "comment": comment, "store": str(d)}
@@ -183,9 +193,9 @@ class GitLadybugClient:
                 remove: list[str] | None = None) -> str:
         """Build the new tree from the branch's current tree; commit; move ref."""
         if self._readonly():
-            raise TerminusError("commit", 400, "read-only ref")
+            raise StoreError("commit", 400, "read-only ref")
         if not self.db_exists():
-            raise TerminusError("commit", 404, f"store {self.db} not initialized")
+            raise StoreError("commit", 404, f"store {self.db} not initialized")
         branch = self.ref
         tree = self._tree_of(branch) if self._branch_sha(branch) else EMPTY_TREE
         for rel, content in files.items():
@@ -223,7 +233,7 @@ class GitLadybugClient:
                 docs: list[dict] = []
                 self._docs_cache[ref] = (sha, docs)
                 return docs
-            raise TerminusError("get_docs", 404,
+            raise StoreError("get_docs", 404,
                                 f"ref {ref!r} does not exist in store {self.db}")
         docs = []
         out = _git(self._dir(), "ls-tree", "-r", "--name-only", self._ref_arg())
@@ -247,7 +257,7 @@ class GitLadybugClient:
             if d.get("@id") == doc_id or d.get("id") == doc_id \
                     or d.get("@id", "").split("/", 1)[-1] == doc_id:
                 return d
-        raise TerminusError("get_doc", 404, f"no document {doc_id} on {self.ref}")
+        raise StoreError("get_doc", 404, f"no document {doc_id} on {self.ref}")
 
     def delete_doc(self, doc_id: str, author: str = "facty",
                    message: str = "delete") -> dict:
@@ -260,9 +270,9 @@ class GitLadybugClient:
     def insert_docs(self, docs, author: str = "facty", message: str = "insert",
                     graph_type: str = "instance") -> dict:
         if self._readonly():
-            raise TerminusError("insert_docs", 400, "read-only ref")
+            raise StoreError("insert_docs", 400, "read-only ref")
         if not self._branch_sha(self.ref) and self.ref != "main":
-            raise TerminusError("insert_docs", 404,
+            raise StoreError("insert_docs", 404,
                                 f"branch {self.ref} does not exist")
         body = docs if isinstance(docs, list) else [docs]
         files: dict[str, str] = {}
@@ -270,9 +280,9 @@ class GitLadybugClient:
             d = {k: v for k, v in d.items() if k != "@id"}
             t = d.get("@type")
             if t not in self._schema.classes:
-                raise TerminusError("insert_docs", 400, f"unknown @type {t!r}")
+                raise StoreError("insert_docs", 400, f"unknown @type {t!r}")
             if not d.get("id"):
-                raise TerminusError("insert_docs", 400, "doc missing id")
+                raise StoreError("insert_docs", 400, "doc missing id")
             files[f"docs/{t}/{d['id']}.json"] = json.dumps(d, indent=1) + "\n"
         self._commit(files, message or "insert")
         self._invalidate()
@@ -357,13 +367,13 @@ class GitLadybugClient:
     # ── version control ────────────────────────────────────────────────────
     def branch(self, name: str, origin: str = "main") -> dict:
         if self._branch_sha(name):
-            raise TerminusError("branch", 400, f"Branch {name} already exists")
+            raise StoreError("branch", 400, f"Branch {name} already exists")
         _git(self._dir(), "branch", name, origin)
         return {"branch": name, "origin": origin}
 
     def delete_branch(self, name: str) -> dict:
         if name == "main":
-            raise TerminusError("delete_branch", 400, "cannot delete main")
+            raise StoreError("delete_branch", 400, "cannot delete main")
         _git(self._dir(), "branch", "-D", name)
         self._docs_cache.pop(name, None)
         return {"deleted": name}
@@ -386,7 +396,7 @@ class GitLadybugClient:
     def squash(self) -> dict:
         """Squash the current branch's tree into one commit on main."""
         if self._readonly():
-            raise TerminusError("squash", 400, "read-only ref")
+            raise StoreError("squash", 400, "read-only ref")
         sha = self._branch_sha(self.ref)
         if not sha:
             return {"squashed": False}

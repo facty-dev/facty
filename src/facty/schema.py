@@ -3,7 +3,8 @@
 Pack files are authored directly in this shape (JSON-LD documents) — loading
 them is a plain insert, and the DB enforces the shape at write time.
 
-v12 syntax (live-verified against terminusdb-server v12.0.9 — see
+The artifact model shape (originally TerminusDB v12 JSON-LD, now the
+canonical JSON schema for the git store — see
 docs/research/deps-log.md):
   scalar field          "xsd:string" / "xsd:decimal" / "xsd:boolean" / "xsd:integer" / "xsd:date"
   optional scalar       {"@type": "Optional", "@class": "xsd:string"}
