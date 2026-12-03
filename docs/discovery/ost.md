@@ -26,7 +26,7 @@ Measured by (every metric maps to a committed, replayable artifact — the house
 
 | Metric | Target | The artifact that proves it |
 |---|---|---|
-| Gate misses on the planted-defect corpus | 0, on every adopter repo | per-repo calibration report; names the rung that caught each defect |
+| Gate misses on the seeded-defect corpus | 0, on every adopter repo | per-repo calibration report; names the check that caught each defect |
 | False rejections on the merged-PR sample | at most 1 per repo | the `gate-calibrate` report, committed |
 | Human attention per merged PR | needs-you queue only; no log-tailing | events stream + the attention audit (ASM-5) |
 | Adoption | `facty adopt` on N unseen repos, zero manual ontology edits, first verdict within a week | adopt run records + the ontology PR in the adopter's repo |
@@ -49,7 +49,7 @@ GOAL — the maintainer trusts merges they did not read
 │     └── 1d  verdicts without explanation or unwind
 │
 ├── OPP-2  "supervising the agents is a full-time job"
-│     ├── 2a  no at-a-glance floor
+│     ├── 2a  no at-a-glance dashboard
 │     ├── 2b  stuck and working look the same
 │     ├── 2c  interventions take ceremony
 │     └── 2d  spend and history are invisible
@@ -99,7 +99,7 @@ Sub-opportunities:
 
 - **1a — claims without evidence.** "Tests pass" with no exit codes, no
   before/after check roster, no artifact cited. Zero results recorded is not
-  a pass (coleam's rung rule: "zero is not pass").
+  a pass (coleam's check rule: "zero is not pass").
 - **1b — the reviewer is another LLM.** A model judging a model, with the
   same failure modes, in the same control path.
 - **1c — no proof the gate can fail.** A gate that has never blocked
@@ -112,10 +112,10 @@ Sub-opportunities:
 
 **What goes wrong:** watching runs today means tailing logs, `make`
 targets, and the audit file. The current web UI prototype lists cases; it
-does not show the floor — what is running, what is stuck, what is waiting
+does not show the factory's live state — what is running, what is stuck, what is waiting
 for a human, what it costs.
 
-**Evidence:** ADR-0020 names the factory-floor view as build order #1 and
+**Evidence:** ADR-0020 names the dashboard as build order #1 and
 missing. The survey shows the patterns that work: Fusion's board with
 column transitions and an SSE activity feed; CodeAF's control room with a
 "needs you" queue; foreman's `inspect` timeline; fabro's `dump` per-stage
@@ -129,7 +129,7 @@ detail; coleam's sweeps that abandon stuck laps.
 
 Sub-opportunities:
 
-- **2a — no at-a-glance floor.** Case states are not visible as a grid;
+- **2a — no at-a-glance dashboard.** Case states are not visible as a grid;
   lifecycle transitions are not visible as columns.
 - **2b — stuck and working look the same.** A run mutating endlessly and a
   run making progress produce the same silence.
@@ -181,7 +181,7 @@ min); fabro's parallel branches share one workspace with no conflict
 detection — the flaw worktree-per-case exists to prevent.
 
 - **Impact:** cost and reliability, on every run; the difference between a
-  floor that needs babysitting and one that doesn't.
+  factory that needs babysitting and one that doesn't.
 - **Frequency:** any time a run is unattended.
 - **Source:** the six-factory survey; the dogfood repo's own retry history.
 
@@ -239,9 +239,9 @@ Effort M · Confidence high — the gate exists and is measured; this wires it
 into runs.
 
 **SOL-1-B: Mutation-calibrated gates as a standing discipline.** Per-repo
-planted-defect corpus (smuggled hunks, coverage-accounted edits, convention
-breaks) run through the gate rungs; the committed calibration report names
-which rung caught what. Recalibrate when the repo's checks change. A gate
+seeded-defect corpus (smuggled hunks, coverage-accounted edits, convention
+breaks) run through the gate's checks; the committed calibration report names
+which check caught what. Recalibrate when the repo's checks change. A gate
 is trusted only after it has been shown to fail. *(coleam's mutation rig;
 facty's bake-off method generalized; the Phase-3 acceptance already stages
 the smuggled-hunk mutant live.)* Effort M · Confidence high.
@@ -251,9 +251,9 @@ its derivation trace; replay is a checkout of the case branch; every
 human-facing name comes from the reason registry. *(ADR-0019; rule 10.)*
 Effort S · Confidence high.
 
-### For OPP-2 (the floor)
+### For OPP-2 (the dashboard)
 
-**SOL-2-A: The factory-floor view** — ADR-0020 build order #1, reading the
+**SOL-2-A: The dashboard** — ADR-0020 build order #1, reading the
 ADR-0021 schema through the ops registry: case grid, verdict feed, live
 activity over SSE. The UI borrowings are itemized in the ledger below.
 Effort L · Confidence high — it reads existing routes; the UI never sees a
@@ -268,12 +268,12 @@ holds-as-states; CodeAF's stop-don't-guess AskAnswer; eve's in-venue
 approval cards.)* Effort S–M · Confidence high.
 
 **SOL-2-C: The run timeline.** Every assessment, intervention, and turn
-is an events row; the floor renders a run's timeline on demand, each step
+is an events row; the dashboard renders a run's timeline on demand, each step
 linked to its Turn doc. *(foreman's `inspect`; fabro's per-stage `dump`.)*
 Effort M · Confidence high.
 
 **SOL-2-D: Spend from the journal.** Every sense call records input,
-output, and spend before the answer returns; the floor shows per-run and
+output, and spend before the answer returns; the dashboard shows per-run and
 per-model rollups. *(CodeAF's journal-as-ledger; Fusion's token
 accounting.)* Effort S · Confidence high.
 
@@ -341,14 +341,14 @@ redesigned here.
 
 ---
 
-## The floor view: UI borrowings from the survey
+## The dashboard: UI borrowings from the survey
 
 The web UI prototype (ADR-0011's Svelte static build) showed cases as a
-list. The floor view replaces that surface; the Svelte + shadcn component
+list. The dashboard replaces that surface; the Svelte + shadcn component
 kit stays (ADR-0020). Borrowings, each read through the ops registry —
 the browser never sees a store:
 
-| Floor surface | What the surveyed factories do | What facty adopts |
+| Dashboard screen | What the surveyed factories do | What facty adopts |
 |---|---|---|
 | Case grid | Fusion: kanban columns with `VALID_TRANSITIONS`; CodeAF: lanes per task | the ADR-0021 case lifecycle as columns; verdict chips carry reason-registry names |
 | Live activity | Fusion: SSE feed with a sequence cursor | the events table over the SSE watch; deny-by-default metadata — closed enums and ids, prose only in derived views |
@@ -357,7 +357,7 @@ the browser never sees a store:
 | Run timeline | foreman: `inspect` replays a run's assessments; fabro: per-stage `dump` | a timeline per run from the events stream, each step linked to its Turn doc |
 | Verdict feed | (facty's own; none of the six has it) | verdict + derivation trace per merge, human-readable names first |
 | Cost view | CodeAF: journal-summed spend; Fusion: per-model rollups | spend journaled before the answer returns; per-run and per-model rollups |
-| Calibration view | coleam: "which rung caught it" report | the per-repo calibration report as a floor artifact |
+| Calibration view | coleam: "which check caught it" report | the per-repo calibration report as a dashboard artifact |
 
 ---
 
@@ -366,10 +366,10 @@ the browser never sees a store:
 | ID | Assumption | Experiment | Measurement | Pass signal | Status |
 |---|---|---|---|---|---|
 | ASM-1 | The auto-sensed ontology is usable with zero manual edits on unseen repos | FACTORY-PLAN Phase-1 acceptance: adopt N unseen repos from the fork-replay corpus | false-rejection rate; ratchet iteration count per repo | ≤ 1 false rejection per repo, bounded iterations, zero hand edits | pending (corpus + `research` machinery exist) |
-| ASM-2 | The gate fails when it should, and names the rung | Mutation calibration per adopter repo: plant the defect corpus, record the catching rung | escapes per corpus | zero escapes; report committed | pending (bake-off + fork corpus are the seed) |
+| ASM-2 | The gate fails when it should, and names the check | Mutation calibration per adopter repo: seed the defect corpus, record the catching check | escapes per corpus | zero escapes; report committed | pending (bake-off + fork corpus are the seed) |
 | ASM-3 | Symbolic supervision matches or beats LLM-judge supervision at spotting bad runs | Replay recorded dogfood runs plus a seeded stuck-run corpus through both policies: rules over run facts vs probability predicates | detection latency; false alarms; explanation quality | parity or better on latency and alarms; explanations carry reason-registry names | pending |
-| ASM-4 | Reviewer findings, as facts, are load-bearing for the gate | FACTORY-PLAN Phase-3 acceptance: two-agent run, reviewer senses, gate decides, smuggled-hunk mutant planted live | gate blocks the mutant; findings traceable in the derivation | the mutant is blocked with a committed trail | pending |
-| ASM-5 | Supervisors actually look at the floor | Dogfood attention audit: needs-you dwell time; interventions per 10 merged PRs; log-tailing incidents | queue dwell; intervention counts and locations | interventions happen at the queue, not in terminals | pending |
+| ASM-4 | Reviewer findings, as facts, are load-bearing for the gate | FACTORY-PLAN Phase-3 acceptance: two-agent run, reviewer senses, gate decides, smuggled-hunk mutant seeded live | gate blocks the mutant; findings traceable in the derivation | the mutant is blocked with a committed trail | pending |
+| ASM-5 | Supervisors actually look at the dashboard | Dogfood attention audit: needs-you dwell time; interventions per 10 merged PRs; log-tailing incidents | queue dwell; intervention counts and locations | interventions happen at the queue, not in terminals | pending |
 | ASM-6 | Closed-set triage covers real intake | Route facty's own issue and PR history through the closed-set router | escalation rate; misroutes | most items route without escalation; misroutes are explainable | pending |
 | ASM-7 | Worktree-per-case runs wide on one machine | Concurrency run on this repo: N parallel cases with induced scope overlaps | throughput; forced dependency edges; stomps | zero stomps; overlaps become edges | pending |
 | ASM-8 | One process holds factory load | Churn test: orchestration schema under N active runs; SSE feed latency; Ladybug rebuild at open | event latency; rebuild time | rebuild in seconds (8s bulk-load measured); feed under 1s | pending |
@@ -394,7 +394,7 @@ reopening decided ADRs. Smallest slices first within each phase:
    runs/agents/cases/events tables, typed intake (SOL-5-A), thresholds and
    scopes (SOL-4-A/B), the supervisor loop as rules over run facts, gate
    wiring (SOL-1-A). ASM-3, ASM-4, ASM-6, ASM-7, and ASM-9 run here.
-4. **Phase 4 — the surfaces**: the floor view (SOL-2-A), the needs-you
+4. **Phase 4 — the surfaces**: the dashboard (SOL-2-A), the waiting
    queue (SOL-2-B), timelines and spend (SOL-2-C/D), schema-driven
    artifact views, `facty adopt` packaging. ASM-5 and ASM-8 run here.
 
@@ -403,7 +403,7 @@ repo — in that order, because the flip is only honest after ASM-2 is green
 on the calibration corpus.
 
 This OST is upstream of the PRDs: the PRD phase for this round derives
-from the solution set above (the orchestration engine and the floor view
+from the solution set above (the orchestration engine and the dashboard
 are the first two PRD candidates), through the git-native pipeline as
 usual.
 
@@ -567,4 +567,4 @@ hand-authored OST this round produced.
 | 2026-12-02 | The web app is one React SPA (React 19 + TypeScript + Vite; Tailwind + shadcn/ui; TanStack Query/Table; React Flow; pnpm), superseding this round's earlier "the Svelte + shadcn kit stays" entry. SPA over the ops registry unchanged; ADR-0011's hard constraints carry over. | PO (chart) | PO direction: no commitment to the current stack; the constraints that matter are SPA plus the current APIs. React + TypeScript maximizes agent-buildability (the factory builds its own UI) and carries the mature bench for the grid and tree screens; the floor app absorbs the prototype's case surfaces (proof tree becomes the verdict view, questionnaire becomes the PO gate). ADR-0022 records it. |
 | 2026-12-02 | Motto candidate: **"Good Old Fashioned AI Software Factory"** — sharpened per PO: the GOFAI reference names the *architecture*, not the discovery methodology. It is the neurosymbolic looping harness integrated with the symbolic logic engine — the agentic loop is gated and driven by the deterministic engine (rules, abduction, proofs, verdicts), with the LLM as the senses. The OST is the SDLC *input* methodology that feeds that loop. | PO (chart) | The motto names the runtime differentiator: where the other factories put an LLM loop, facty puts a symbolic engine in the loop (ADR-0003/ADR-0010 — the dispatcher's modes, the supervisor as rules over run facts, the gate as verdict authority). README/tagline adoption remains the PO's call. |
 | 2026-12-02 | The tip-of-the-pyramid discipline joins the base ontology as foundational reasoning entities: Journey, E2E acceptance, regression suite — alongside Opportunity/Solution/Experiment — so the discipline applies at runtime on every target codebase facty is used to develop. Every factory slice ships its journey's Playwright test; the e2e regression suite grows per journey. | PO (chart) | ONTOLOGY-LAYERS.md decision domain 2 already made the experiment's verdict top-of-pyramid; carrying the entities in the bundle makes it operational on adopted codebases, not only on facty's own repo. |
-| 2026-12-03 | Plain-language names are a hard rule for every human-facing surface: internal vocabulary ("floor", "rung", "planted defect", slice/task numbers, ADR citations) never appears as the primary name a user sees — contributor words stay in contributor docs. The dashboard's copy is renamed accordingly (Floor becomes Overview, Calibration becomes Reliability, rungs become checks, planted defects become broken code planted on purpose). | PO (chart) | First user feedback on the scaffold: "nobody knows what floor means." Extends rule 10 the same way rule 10 already treats machine codes: internal identifiers are trace keys, never primary names. AGENTS.md rule 10 records it. |
+| 2026-12-03 | Plain-language names are a hard rule on every surface, not just the UI: the audience for docs, task files, commit messages and PR text is product managers and senior engineers — not LLMs. Private coinages ("floor", "rung", "planted defect") never carry meaning anywhere; the standard industry terms are the vocabulary (the dashboard; checks; seeded defects, i.e. mutation testing). Structured IDs (OPP, ASM, ADR, task numbers) stay as trace keys. The dashboard's copy is renamed accordingly (Floor becomes Overview, Calibration becomes Reliability). | PO (chart) | First user feedback on the dashboard: "nobody knows what floor means"; follow-up: even contributors should not have to learn private metaphors. Extends rule 10 the way it already treats machine codes. AGENTS.md rule 10 records it. |
