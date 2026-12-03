@@ -36,7 +36,7 @@ Domains are **bundles** (ontology + rules + constraints, signed — ADR-0006) �
 fraud, incidents, security findings, contracts. The engine is the same; the
 bundle is the costume. (Sherlock was a detective, not a doctor.) One artifact,
 three roles: a knowledge pack, a case's starting pack, and a demo example are
-the same signed bundle — a case is a branch loaded from it (ADR-0007), a demo
+the same signed bundle — a case is a git branch loaded from it (ADR-0007, ADR-0019), a demo
 is a bundle plus fixture evidence. A future marketplace/plugin registry is
 just a namespace over signed bundle manifests.
 
@@ -70,7 +70,7 @@ three projections (git JSON files now, JSONB rows later, codegen TS/Datalog):
 | Pipeline/Step | signed per-case step config `{id, steps:[{id, op, mode, surface, order, params}]}` on the case branch | the turn dispatcher's plan (ADR-0010 §3) |
 | Turn | `{id, case, pipeline, step, op, mode, surface, actor, inputCommit, options?, choice?, outputCommit}` | per-turn audit record — replay = branch + `FACTY_SENSE=cache` |
 
-Schema: `src/facty/schema.py` (the artifact model as a TerminusDB ontology —
+Schema: `src/facty/schema.py` (the artifact model —
 schema = ontology, enforced on every write).
 
 ## Critical rules — read before running anything
@@ -122,7 +122,7 @@ schema = ontology, enforced on every write).
    handle sensitive data, so nothing leaves the VM except LLM calls.
 8. **Read each stack dependency's docs in detail before building on it.**
    Search-result snippets are not documentation. For every dependency a
-   component integrates — the cleanroom stack today: TerminusDB v12, SmolVM,
+   component integrates — the substrate today: git+LadybugDB (ADR-0019), SmolVM,
    pydantic-ai, the Vibe CLI — read the official docs end to end for the
    features we use (`llms.txt` / `llms-full.txt` / per-page `page.md`, the
    OpenAPI reference, and the official client source all count), note the
@@ -157,7 +157,7 @@ schema = ontology, enforced on every write).
     Commodity dynamics mean we don't sell the model — we sell the
     deterministic verdict and its audit trail.
 12. **The symbolic persistence layer is measured, not assumed.**
-    TerminusDB (branch-based cases, schema-as-ontology, WOQL logic
+    git (the system of record; LadybugDB is the embedded view
     queries) is the current default, not a religion. The bake-off
     ([docs/research/persistence-bakeoff-2026.md](docs/research/persistence-bakeoff-2026.md))
     holds everything else equal — corpus, gate logic, model, adversary —
@@ -169,11 +169,11 @@ schema = ontology, enforced on every write).
 
 ```bash
 # The engine (the product) — primary interface: ./facty (see `./facty --help`).
-# ./facty runs the cleanroom stack (TerminusDB-backed, SmolVM + Vibe CLI +
+# ./facty runs the store (git+LadybugDB-backed, ADR-0019; SmolVM + Vibe CLI +
 # pydantic-ai, ADR-0005) — the only stack; the PoC engine is retired.
 ./facty cases                # list the signed bundles (bundles/)
 ./facty selftest             # acceptance: every signed bundle, asserted + replay
-./facty init-db              # create db + install schema (needs TerminusDB on :6363)
+./facty init-db              # create the store + install schema (a git repo on disk)
 ./facty keys init            # Ed25519 keypair in ~/.facty/keys (never committed)
 ./facty bundle sign|verify|load <dir>   # signed bundle gate — the only form; unsigned refused (ADR-0006)
 ./facty case init <id> --bundle <dir>   # case = TerminusDB branch (ADR-0007); case list|show|branch|delete

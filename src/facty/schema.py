@@ -1,9 +1,10 @@
-"""The artifact model as a TerminusDB v12 schema (schema = ontology).
+"""The artifact model — the typed JSON schema (the ontology).
 
 Pack files are authored directly in this shape (JSON-LD documents) — loading
 them is a plain insert, and the DB enforces the shape at write time.
 
-v12 syntax (live-verified against terminusdb-server v12.0.9 — see
+The artifact model shape (the canonical JSON schema for the git
+canonical JSON schema for the git store — see
 docs/research/deps-log.md):
   scalar field          "xsd:string" / "xsd:decimal" / "xsd:boolean" / "xsd:integer" / "xsd:date"
   optional scalar       {"@type": "Optional", "@class": "xsd:string"}
@@ -33,8 +34,8 @@ VALUE_FIELDS = {
 # commit, versioned per commit. Query = GraphQL over the doc (NO commas),
 # template = Handlebars rendering to the embeddable text.
 SCHEMA: list[dict] = [
-    {"@type": "@context", "@base": "terminusdb:///data/", "@schema": "terminusdb:///schema#",
-     "@metadata": {"terminusdb": {"options": ["store_indices"]}}},
+    {"@type": "@context", "@base": "facty:///data/", "@schema": "facty:///schema#",
+     "@metadata": {"facty": {"options": ["store_indices"]}}},
     {"@type": "Class", "@id": "Condition", "@subdocument": [],
      "@key": {"@type": "Random"},
      "subject": "xsd:string", "predicate": "xsd:string", **VALUE_FIELDS,
@@ -60,7 +61,7 @@ SCHEMA: list[dict] = [
          "query": "query($id: ID){ Fact(id: $id) { _id subject predicate valueString valueBool valueNum source } }",
          "template": "Fact {{subject}} {{predicate}} = {{valueString}}{{valueBool}}{{valueNum}} (source: {{source}}). ID: {{_id}}."}}},
     # FactTemplate: the derived-fact blueprint inside a derive action. Must be
-    # a @subdocument — if it were a Fact reference, TerminusDB would create a
+    # a @subdocument — if it were a Fact reference, the store would create a
     # real Fact node for it and the engine would see the conclusion as a premise.
     {"@type": "Class", "@id": "FactTemplate", "@subdocument": [],
      "@key": {"@type": "Random"},

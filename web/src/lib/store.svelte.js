@@ -1,6 +1,6 @@
 import * as api from "./api.js";
 
-// All UI state lives here; the server (facty serve / TerminusDB commits) is the
+// All UI state lives here; the server (facty serve / git commits) is the
 // only source of truth — SSE pushes replace `docs`/`commits`.
 //
 // Plain-language layering (UX rule for this UI): non-technical users see
@@ -137,7 +137,7 @@ class UI {
   async refreshCases() {
     this.cases = ((await api.cases()).cases || []).filter((c) => c.id);
     // Titles + progress for the sidebar, in plain words. Small N (demo cases);
-    // each state read is one TerminusDB query, so cap the fan-out.
+    // each state read is one query, so cap the fan-out.
     const ids = this.cases.slice(0, 12).map((c) => c.id);
     const infos = await Promise.allSettled(ids.map((id) => api.state(id)));
     const next = {};

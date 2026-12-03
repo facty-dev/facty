@@ -4,7 +4,7 @@
 
 - Originals are sacred: untouched bytes go to the content-addressed object
   store (<data-dir>/objects/<sha256>, default ./.facty/objects, gitignored).
-  TerminusDB holds only hashes, metadata, and derived nodes (ExtractedText).
+  The store holds only hashes, metadata, and derived nodes (ExtractedText).
 - Idempotent: re-ingesting the same bytes is a no-op (same sha → same Original
   id → upsert is a no-op).
 - A changed file at the same path+source is a **version conflict**, recorded

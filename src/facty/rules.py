@@ -1,12 +1,12 @@
 """Rule DSL → WOQL compiler (closed template set).
 
-Pack Rule documents are TerminusDB JSON-LD (see schema.py): `when` is a set of
+Pack Rule documents are typed JSON (see schema.py): `when` is a set of
 Condition subdocuments with typed value fields (valueString/valueBool/valueNum)
 or `var` (bind-any existence). Each condition matches ANY Fact independently —
 condition i binds node variable Fi and selects the fact id as Fiid.
 
 The compiler emits only woql.py helpers, so every query is valid WOQL JSON-LD
-by construction (live-verified against terminusdb-server v12.0.9).
+by construction (the store evaluates them).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def value_literal(cond: dict):
     raise ValueError(f"condition has no value/var: {cond}")
 
 
-# comparison operators (v12 JSON-LD — live-verified against terminusdb-server
+# comparison operators (the query AST shape —
 # v12.1.0-rc2; shapes from src/core/query/json_woql.pl: 'Less'/'Greater'/'Gte'/'Lte'
 # with left/right operands)
 CMP_OPS = {"lt": "Less", "le": "Lte", "gt": "Greater", "ge": "Gte"}

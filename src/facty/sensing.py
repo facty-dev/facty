@@ -8,7 +8,7 @@ Two backends:
     side), never to the verdict path.
   vibe:  headless one-shot `vibe -p` subprocess — fallback when pydantic-ai is
     not installed (e.g. a bare VM), and the same CLI used for human-facing
-    sessions (pack-author agent, TerminusDB MCP tools).
+    sessions (pack-author agent, the MCP tools).
 
 The Vibe CLI is deliberately NOT used in the machine-driven loop: subprocess
 per call, no typed outputs, session machinery. Human interaction goes through
@@ -88,7 +88,7 @@ You never decide, rank, or conclude — the symbolic engine owns the verdict."""
 
 T = TypeVar("T")
 
-# ── typed output models (mirror the TerminusDB schema classes) ───────────────
+# ── typed output models (mirror the schema classes) ───────────────
 try:
     from pydantic import BaseModel
 

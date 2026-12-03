@@ -3,7 +3,7 @@
 Three layers, deliberately thin — the classes constrain that values exist and
 are quotable from the repo's own files; the research phase (LLM, induction)
 populates them; the pack (rules, deduction) reads them. No W3C, no RDF, no
-OWL — plain TerminusDB-compatible JSON documents.
+OWL — plain typed JSON documents.
 
 Layer 1: STRUCTURE   mechanically extractable from the repo tree
 Layer 2: CONVENTIONS the repo's own written rules, each quoted from its source

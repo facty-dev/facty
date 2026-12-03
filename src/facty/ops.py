@@ -258,7 +258,7 @@ def _assert_read_only(node) -> None:
 def query(client, case: str | None = None, query: dict | None = None,
           ref: str | None = None) -> dict:
     """Read-only WOQL passthrough — the LLM's tightest read integration with
-    TerminusDB (GraphRAG/dialect patterns compile to this). Any write operator
+    the store (GraphRAG/dialect patterns compile to this). Any write operator
     in the AST is rejected; mutations only via the gated ops."""
     if not isinstance(query, dict):
         raise ValueError("query: expected a WOQL JSON AST object")

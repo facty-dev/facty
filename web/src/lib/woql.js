@@ -1,29 +1,52 @@
-// Typed WOQL queries for the case graph — built with the official
-// @terminusdb/terminusdb-client builder and executed through the gateway's
-// read-only /api/query. The browser never talks to TerminusDB directly and
-// never sees credentials (ADR-0010 parity).
+// The case graph queries — built with the native query AST (the same
+// shapes facty's own woql.py helpers emit) and executed through the
+// gateway's read-only /api/query. The browser never talks to the
+// store directly and never sees credentials (ADR-0010 parity).
 //
-// The emitted @type JSON-LD shapes are verified live against
-// terminusdb-server v12.0.9 (they match facty's own woql.py helpers exactly):
-// the Derivation docs link facts to rules via `fact`, `rule`, `via`.
-import { WOQL } from "@terminusdb/terminusdb-client";
-import { query } from "./api.js";
+// The AST shapes (evaluated by the server's woql_eval.py, accelerated
+// by the Ladybug view): Derivation docs link facts to rules via
+// `fact`, `rule`, `via`. Every operator is an object with @type.
 
-// a binding value comes back typed: {"@type": "xsd:string", "@value": "d3"}
 const val = (v) => (v && typeof v === "object" && "@value" in v ? v["@value"] : v);
+
+// ── AST builders (mirrors woql.py, client-side) ─────────────────────
+
+const triple = (subject, predicate, obj) => ({
+  "@type": "Triple",
+  subject: { "@type": "NodeValue", variable: subject },
+  predicate: { "@type": "NodeValue", node: predicate },
+  object:
+    typeof obj === "object" && "@type" in obj
+      ? obj
+      : { "@type": "Value", data: { "@type": "xsd:string", "@value": obj } },
+});
+
+const and = (...patterns) => ({
+  "@type": "And",
+  and: patterns,
+});
+
+const select = (variables, query) => ({
+  "@type": "Select",
+  variables: variables.map((v) => ({ "@type": "Value", variable: v })),
+  query,
+});
+
+// ── the queries ─────────────────────────────────────────────────────
 
 /** Every Derivation edge on the case: [{fact, rule, via: [fact ids]}]. */
 export async function allDerivations(caseId) {
-  const q = WOQL.select(
-    "D", "F", "R", "V",
-    WOQL.and(
-      WOQL.triple("v:D", "fact", "v:F"),
-      WOQL.triple("v:D", "rule", "v:R"),
-      WOQL.triple("v:D", "via", "v:V"),
+  const { query } = await import("./api.js");
+  const q = select(
+    ["D", "F", "R", "V"],
+    and(
+      triple("D", "fact", { "@type": "Value", variable: "F" }),
+      triple("D", "rule", { "@type": "Value", variable: "R" }),
+      triple("D", "via", { "@type": "Value", variable: "V" }),
     ),
   );
-  const r = await query(caseId, q.json ? q.json() : q);
-  const out = new Map(); // derivation id → {fact, rule, via[]}
+  const r = await query(caseId, q);
+  const out = new Map();
   for (const b of r.bindings || []) {
     const d = b.D;
     const row = out.get(d) || { fact: val(b.F), rule: val(b.R), via: [] };
@@ -36,17 +59,16 @@ export async function allDerivations(caseId) {
 
 /** The connected edges for one fact — its derivation chain, queried scoped. */
 export async function derivationsFor(caseId, factId) {
-  // NB: a bare string in the object position becomes a NODE reference;
-  // WOQL.string() emits the xsd:string literal (verified live).
-  const q = WOQL.select(
-    "D", "R", "V",
-    WOQL.and(
-      WOQL.triple("v:D", "fact", WOQL.string(factId)),
-      WOQL.triple("v:D", "rule", "v:R"),
-      WOQL.triple("v:D", "via", "v:V"),
+  const { query } = await import("./api.js");
+  const q = select(
+    ["D", "R", "V"],
+    and(
+      triple("D", "fact", factId),
+      triple("D", "rule", { "@type": "Value", variable: "R" }),
+      triple("D", "via", { "@type": "Value", variable: "V" }),
     ),
   );
-  const r = await query(caseId, q.json ? q.json() : q);
+  const r = await query(caseId, q);
   if (!(r.bindings || []).length) return null;
   const rule = val(r.bindings[0].R);
   const via = [...new Set((r.bindings || []).map((b) => val(b.V)).filter(Boolean))];

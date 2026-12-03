@@ -6,7 +6,7 @@ manifest. The SAME functional artifact, three projections:
 
   directory   bundles/<id>/{manifest.json, bundle.json, bundle.sig, ...}
               (plain text, version-controlled)
-  database    the bundle's JSON-LD documents inserted on a TerminusDB branch
+  store       the bundle's typed JSON documents committed on a git branch
               (the engine instantiates it there; schema enforced at write time)
   file        an encrypted single-file export (Fernet, passphrase) for
               `facty export --signed --encrypt` / `facty replay` (M7)
@@ -164,12 +164,12 @@ class Bundle:
 
     @classmethod
     def from_db(cls, client, name: str) -> "Bundle":
-        """Instantiate the bundle layer from a TerminusDB ref: all pack-level
+        """Instantiate the bundle layer from a ref: all pack-level
         docs on the ref (Facts/Verdicts/Derivations/OpenQuestions excluded)."""
         docs = [d for d in client.get_all_docs()
                 if d.get("@type") in ("Rule", "Hypothesis", "Constraint", "Question",
                                       "Goal", "Snippet")]
-        return cls({"id": name, "version": "db", "kind": "domain", "source": "terminusdb"}, docs)
+        return cls({"id": name, "version": "db", "kind": "domain", "source": "pack"}, docs)
 
     def load_into(self, client, name: str | None = None) -> dict:
         """The trust gate: verify the signature, then insert into the current
