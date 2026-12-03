@@ -373,6 +373,7 @@ the browser never sees a store:
 | ASM-6 | Closed-set triage covers real intake | Route facty's own issue and PR history through the closed-set router | escalation rate; misroutes | most items route without escalation; misroutes are explainable | pending |
 | ASM-7 | Worktree-per-case runs wide on one machine | Concurrency run on this repo: N parallel cases with induced scope overlaps | throughput; forced dependency edges; stomps | zero stomps; overlaps become edges | pending |
 | ASM-8 | One process holds factory load | Churn test: orchestration schema under N active runs; SSE feed latency; Ladybug rebuild at open | event latency; rebuild time | rebuild in seconds (8s bulk-load measured); feed under 1s | pending |
+| ASM-9 | The SDLC run kinds ride the case machinery with no bespoke per-phase pipeline code | Run this round's first PRD through the factory as a `prd` case: `sdlc/prd/<slug>` branch, decision agent drafts, PO gate as needs-you, merge materializes, skip-ahead fires the next phase | recorded ops calls, Turn docs, gate records; count of phase-specific special cases in the orchestration loop | the PRD lands through ops calls and gates with a full mode trail; no phase-specific branching beyond the signed pipeline config | pending (needs Phase 3) |
 
 ---
 
@@ -391,7 +392,7 @@ reopening decided ADRs. Smallest slices first within each phase:
 3. **Phase 3 — the orchestration engine** (ADR-0021's schema and the loop):
    runs/agents/cases/events tables, typed intake (SOL-5-A), thresholds and
    scopes (SOL-4-A/B), the supervisor loop as rules over run facts, gate
-   wiring (SOL-1-A). ASM-3, ASM-4, ASM-6, ASM-7 run here.
+   wiring (SOL-1-A). ASM-3, ASM-4, ASM-6, ASM-7, and ASM-9 run here.
 4. **Phase 4 — the surfaces**: the floor view (SOL-2-A), the needs-you
    queue (SOL-2-B), timelines and spend (SOL-2-C/D), schema-driven
    artifact views, `facty adopt` packaging. ASM-5 and ASM-8 run here.
@@ -404,6 +405,50 @@ This OST is upstream of the PRDs: the PRD phase for this round derives
 from the solution set above (the orchestration engine and the floor view
 are the first two PRD candidates), through the git-native pipeline as
 usual.
+
+---
+
+## The SDLC as the factory's own pipeline
+
+The orchestration model is work-kind-agnostic by construction: a case is
+a worktree with a signed pipeline, runs over it, and verdicts. Nothing in
+that shape is specific to code. The OST-driven SDLC rides the same
+machinery — the git-native pipeline already models the phases as branches
+(`sdlc/ost|prd|bdd|impl/<slug>`) and merges as materializations; the
+orchestration model gives them runs, gates, and verdicts.
+
+| SDLC piece today | Orchestration-model piece |
+|---|---|
+| An OST round (`docs/discovery/`) | a `discovery` case: branch `sdlc/ost/<slug>`, the decision agent drafts in free/ranked mode with Turn docs, the PO gate is a needs-you state |
+| Opportunity (OPP-n) | a typed work item with evidence and a target metric — a backlog entry the scheduler draws from |
+| Solution (SOL-n-x) | a proposal in the Amendment shape (SOL-5-A): strictly decoded, validated against the live plan |
+| Assumption (ASM-n) | an experiment run whose pass signal is a deterministic predicate over the measurement artifact |
+| Phase branch + merge | a case carrying the phase's signed pipeline config; the merge is the verdict that closes it; skip-ahead analysis is the transition rule |
+| PO / QA human gates | needs-you states (SOL-2-B), cleared by human |
+| The docs-only-to-main convention | per-kind gate config: the review gate and prose checks, never the changeset gate |
+
+Design lines that follow:
+
+- **Run kinds** enter the ADR-0021 schema (as `runs.kind` or `cases.kind` —
+  exact placement deferred with the rest of the schema): `discovery`,
+  `prd`, `bdd`, `impl`, `experiment`, alongside the plain task kind. The
+  FACTORY-PLAN Phase-3 lifecycle line generalizes from "task → case" to
+  "work item (opportunity, slice, issue, experiment) → case".
+- **Phase transitions are verdicts.** Asset-present checks, approval
+  checks, and skip-ahead analysis are deterministic rules over the asset
+  graph — `deterministic`-mode turns in the dispatcher's vocabulary.
+  Drafting inside a phase is `free`/`ranked` mode; the Turn-doc mode trail
+  covers discovery work like any other work.
+- **The ADR-0021 boundary holds.** The OST and its assets are decision
+  artifacts in git, replayable; the runs over them are orchestration state
+  in Postgres. Nothing is double-tracked.
+- **The DSS vertical arrives as dogfood.** The phase router is rules over
+  facts. SDLC management, named as a future vertical application of the
+  DSS, lands as the factory's own pipeline rather than as a separate
+  product.
+
+The dogfood experiment is ASM-9: run this round's first PRD through the
+factory as a `prd` case, end to end, and count what had to be special-cased.
 
 ---
 
@@ -454,3 +499,4 @@ usual.
 | 2026-12-02 | Adopt contracts from the survey, not runtimes. | PO (chart) | ADR-0010: agents are any MCP-capable harness. The transferable parts are typed seams — Amendment-style proposals, schema-validated station calls, hook outcomes, journal records — not another agent executor. |
 | 2026-12-02 | The floor view supersedes the web UI prototype's case list; the Svelte + shadcn kit stays. | PO (chart) | ADR-0020 build order; the surveyed floors (Fusion's board, CodeAF's needs-you, foreman's timeline, eve's in-venue approvals) are better references than the prototype's screens. |
 | 2026-12-02 | Outcome dates proposed: dogfood 2027-01-31, external pilot 2027-03-31. | PO (chart) | Proposed in this draft; adjust at the PRD gate. |
+| 2026-12-02 | OST-driven SDLC incorporated into the orchestration model: SDLC phases become run kinds on the same case machinery; opportunities, solutions, and experiments are first-class work items; phase transitions are deterministic verdicts; human gates are needs-you states; gate config varies by run kind. | PO (chart) | Discovery is the root of the SDLC, so the orchestration model speaks the root's artifacts natively. The git-native pipeline already models phases as branches and merges as materializations; one orchestration model serves the whole lifecycle instead of separate SDLC machinery. ASM-9 dogfoods it on this round's first PRD. |
