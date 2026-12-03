@@ -1,7 +1,10 @@
 # ADR-0011 — Web UI stack: Svelte 5 + Vite compiled to a static app, served by `facty serve`
 
 **Date:** 2026-11-17
-**Status:** proposed
+**Status:** superseded by [ADR-0022](0022-web-app-one-react-spa.md) on the
+framework choice (2026-12-02); this ADR's hard constraints (baked static
+assets, gateway-served, no UI logic, parity, permissive licenses) carry
+over unchanged. Originally: proposed
 **Related:** [ADR-0010](0010-triadic-runtime-parity.md) (Web UI is the primary demo
 surface; UI is a pure client — "no logic lives in the UI"),
 [ADR-0005](0005-cleanroom-stack-replaces-poc.md) (one SmolVM image, egress allow-list),
