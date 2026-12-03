@@ -12,4 +12,9 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
+  server: {
+    // `pnpm dev` proxies the ops registry to the running gateway so the SPA
+    // talks to the same API in dev and in the built dist (ADR-0020 parity).
+    proxy: { "/api": "http://127.0.0.1:8080" },
+  },
 })
