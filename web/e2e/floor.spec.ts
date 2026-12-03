@@ -37,3 +37,27 @@ test.describe("J1 — the supervisor opens the dashboard", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("demo-case")
   })
 })
+
+// J2 — the first-time user gets a friendly start.
+// An empty factory shows how to begin (the pack picker with a copyable
+// start command), never a dead end. The suite runs against a fresh store,
+// so this journey is the real first-run experience (rule 9: no invented
+// state; rule 10: plain names).
+test.describe("J2 — the first-time user gets a friendly start", () => {
+  test("an empty factory shows how to start, not a dead end", async ({ page }) => {
+    await page.goto("/")
+    await expect(page.getByText("Start your first case")).toBeVisible()
+    await expect(page.getByText("Cases can't load yet")).toHaveCount(0)
+    const packs = page.getByTestId("pack-row")
+    await expect(packs.first()).toBeVisible()
+    expect(await packs.count()).toBeGreaterThan(0)
+  })
+
+  test("picking a pack gives a copyable start command", async ({ page }) => {
+    await page.goto("/")
+    const first = page.getByTestId("pack-row").first()
+    await first.getByRole("button", { name: /copy/i }).click()
+    await expect(first).toContainText("Copied")
+    await expect(first).toContainText(/facty case init/)
+  })
+})

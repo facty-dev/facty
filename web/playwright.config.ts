@@ -7,9 +7,16 @@ import { defineConfig } from "@playwright/test"
 export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,
-  use: { baseURL: "http://127.0.0.1:4173" },
+  use: {
+    baseURL: "http://127.0.0.1:4173",
+    permissions: ["clipboard-read", "clipboard-write"],
+  },
   webServer: {
-    command: "cd .. && ./facty serve --port 4173",
+    // A dedicated, always-fresh store keeps the first-run journeys
+    // deterministic: an empty factory on every run, regardless of the
+    // developer machine's real cases.
+    command:
+      "cd .. && FACTY_STORE_DIR=/tmp/facty-e2e-store ./facty init-db && FACTY_STORE_DIR=/tmp/facty-e2e-store ./facty serve --port 4173",
     url: "http://127.0.0.1:4173/api/ops",
     reuseExistingServer: true,
     timeout: 30_000,

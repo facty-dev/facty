@@ -1,9 +1,11 @@
+import { useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
-import { AlertTriangle, CheckCircle2, Package } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Copy, Package } from "lucide-react"
 import { useBundles, useCases } from "@/lib/hooks"
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -17,6 +19,46 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
         {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
       </CardContent>
     </Card>
+  )
+}
+
+function PackRow({ id, title, version }: { id: string; title?: string; version: string }) {
+  const [copied, setCopied] = useState(false)
+  const command = `facty case init ${id} --bundle bundles/${id}`
+  return (
+    <div
+      data-testid="pack-row"
+      className="flex flex-col gap-2 border-b py-3 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div>
+        <p className="text-sm font-medium">{title ?? id}</p>
+        <p className="font-mono text-xs text-muted-foreground">{command}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Badge variant="outline" className="font-mono text-[10px]">v{version}</Badge>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 font-mono text-xs"
+          onClick={() =>
+            navigator.clipboard
+              .writeText(command)
+              .then(() => setCopied(true))
+              .catch(() => setCopied(false))
+          }
+        >
+          {copied ? (
+            <>
+              <CheckCircle2 className="size-3" /> Copied
+            </>
+          ) : (
+            <>
+              <Copy className="size-3" /> Copy command
+            </>
+          )}
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -38,7 +80,11 @@ export default function OverviewPage() {
         <StatCard
           label="Cases"
           value={cases.isLoading ? "…" : cases.isError ? "—" : String(cases.data?.length ?? 0)}
-          hint="one case is one piece of work, saved with its own history"
+          hint={
+            cases.isError
+              ? "storage isn't set up yet — see below"
+              : "one case is one piece of work, saved with its own history"
+          }
         />
         <StatCard
           label="Packs"
@@ -54,31 +100,55 @@ export default function OverviewPage() {
 
       <Card data-testid="floor-cases">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Package className="size-4 text-muted-foreground" />
-            Cases
-          </CardTitle>
+          {cases.isError ? (
+            <CardTitle className="flex items-center gap-2 text-base">
+              <AlertTriangle className="size-4 text-destructive" />
+              Cases can't load yet
+            </CardTitle>
+          ) : (cases.data ?? []).length === 0 ? (
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Package className="size-4 text-muted-foreground" />
+              Start your first case
+            </CardTitle>
+          ) : (
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Package className="size-4 text-muted-foreground" />
+              Cases
+            </CardTitle>
+          )}
         </CardHeader>
         <CardContent>
           {cases.isLoading ? (
             <p className="text-sm text-muted-foreground">Reading your cases…</p>
           ) : cases.isError ? (
-            <div className="flex flex-col gap-2 text-sm">
-              <p className="flex items-center gap-2 font-medium">
-                <AlertTriangle className="size-4 text-destructive" />
-                Couldn't load cases
+            <div className="flex flex-col gap-3 text-sm">
+              <p>
+                Facty saves cases in a local storage area on this machine, and it looks like
+                that area hasn't been set up yet. Set it up once and every case after that is
+                saved with its full history.
               </p>
-              <p className="font-mono text-xs text-muted-foreground">{String(cases.error.message)}</p>
-              <p className="text-xs text-muted-foreground">
-                The server is running, but the part that stores cases did not answer. This is
-                its exact message — the dashboard never makes up a state.
+              <p>
+                Run <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">./facty init-db</code>{" "}
+                in the facty folder, then reload this page.
               </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none">Show the exact error</summary>
+                <p className="mt-2 font-mono">{String(cases.error.message)}</p>
+              </details>
             </div>
           ) : (cases.data ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No cases yet. Start one from a pack:{" "}
-              <code className="font-mono text-xs">facty case init &lt;name&gt; --bundle &lt;pack&gt;</code>
-            </p>
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-muted-foreground">
+                A case is one piece of work on a knowledge pack — a fraud investigation, an
+                outage analysis, a claim. Pick a pack, copy the command, run it.
+              </p>
+              {bundles.data?.map((b) => (
+                <PackRow key={b.id} id={b.id} title={b.title} version={b.version} />
+              ))}
+              <p className="mt-2 text-xs text-muted-foreground">
+                Want to point facty at your own repository? That flow is in progress.
+              </p>
+            </div>
           ) : (
             <Table>
               <TableHeader>
