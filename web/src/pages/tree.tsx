@@ -5,9 +5,9 @@ export default function TreePage() {
   return (
     <NotYet
       title="Strategy"
-      blurb="The living opportunity tree: opportunities, solutions, experiments — every run traces to the opportunity it serves."
+      blurb="Goals worth reaching, the solutions chosen for them, and the experiments that test them. Every piece of work ties back to a goal."
       icon={Network}
-      slice="slice 4 — the strategic layer (T4.1–T4.2)"
+      coming="the goal tree"
     />
   )
 }

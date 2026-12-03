@@ -13,28 +13,29 @@ import { useTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
 const NAV = [
-  { to: "/", label: "Floor", icon: LayoutDashboard },
-  { to: "/needs-you", label: "Needs you", icon: BellDot, badge: "0" },
+  { to: "/", label: "Overview", icon: LayoutDashboard },
+  { to: "/needs-you", label: "Waiting on you", icon: BellDot, badge: "0" },
   { to: "/tree", label: "Strategy", icon: Network },
-  { to: "/calibration", label: "Calibration", icon: Crosshair },
+  { to: "/calibration", label: "Reliability", icon: Crosshair },
   { to: "/settings", label: "Settings", icon: Settings2 },
 ]
 
 function ApiStatus() {
   const { data, isError } = useOps()
+  const count = data ? data.get.length + data.post.length : 0
   return (
     <Badge
       data-testid="api-status"
-      variant={isError ? "destructive" : "secondary"}
+      variant={isError || !data ? "destructive" : "secondary"}
       className="font-mono text-xs"
     >
       <span
         className={cn(
           "mr-1.5 inline-block size-1.5 rounded-full",
-          isError ? "bg-destructive-foreground" : "bg-emerald-500",
+          isError || !data ? "bg-destructive-foreground" : "bg-emerald-500",
         )}
       />
-      {data ? `${data.get.length} read / ${data.post.length} write ops` : "gateway unreachable"}
+      {data ? `API online · ${count} operations` : "API unreachable"}
     </Badge>
   )
 }
@@ -56,7 +57,7 @@ export function AppShell() {
                   </span>
                   <span className="flex flex-col gap-0 leading-none">
                     <span className="font-semibold">Facty</span>
-                    <span className="text-xs text-muted-foreground">the floor</span>
+                    <span className="text-xs text-muted-foreground">software factory</span>
                   </span>
                 </NavLink>
               </SidebarMenuButton>

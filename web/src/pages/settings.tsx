@@ -5,9 +5,9 @@ export default function SettingsPage() {
   return (
     <NotYet
       title="Settings"
-      blurb="Agents (harness, model, capability), signed pipeline configs, adoption and trust intake."
+      blurb="The agents working here, the models they run on, and how new work comes in."
       icon={Settings2}
-      slice="slice 1 — the agents registry (T1.2); pipeline pinning in slice 6 (T6.3)"
+      coming="agent and model settings"
     />
   )
 }

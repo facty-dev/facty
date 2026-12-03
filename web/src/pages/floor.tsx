@@ -4,7 +4,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import { AlertTriangle, CheckCircle2, Package } from "lucide-react"
-import { useBundles, useCases, useOps } from "@/lib/hooks"
+import { useBundles, useCases } from "@/lib/hooks"
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -20,17 +20,17 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
   )
 }
 
-export default function FloorPage() {
+export default function OverviewPage() {
   const cases = useCases()
   const bundles = useBundles()
-  const ops = useOps()
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Floor</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
         <p className="text-sm text-muted-foreground">
-          Every case in the factory, its verdicts, and what waits on a human.
+          Everything being worked on right now — each case, its latest verdict, and anything
+          waiting on you.
         </p>
       </div>
 
@@ -38,17 +38,17 @@ export default function FloorPage() {
         <StatCard
           label="Cases"
           value={cases.isLoading ? "…" : cases.isError ? "—" : String(cases.data?.length ?? 0)}
-          hint={cases.isError ? undefined : "cases are git worktrees (ADR-0019)"}
+          hint="one case is one piece of work, saved with its own history"
         />
         <StatCard
-          label="Signed bundles"
-          value={bundles.isLoading ? "…" : String((bundles.data ?? []).filter((b) => b.signed).length)}
-          hint="the only pack, case and demo form (ADR-0006)"
+          label="Packs"
+          value={bundles.isLoading ? "…" : String(bundles.data?.length ?? 0)}
+          hint="the knowledge packs a new case starts from"
         />
         <StatCard
-          label="Needs you"
+          label="Waiting on you"
           value="0"
-          hint="the orchestration engine arrives with slice 1 (task 006)"
+          hint="questions only you can answer"
         />
       </div>
 
@@ -61,24 +61,23 @@ export default function FloorPage() {
         </CardHeader>
         <CardContent>
           {cases.isLoading ? (
-            <p className="text-sm text-muted-foreground">Reading the case store…</p>
+            <p className="text-sm text-muted-foreground">Reading your cases…</p>
           ) : cases.isError ? (
             <div className="flex flex-col gap-2 text-sm">
               <p className="flex items-center gap-2 font-medium">
                 <AlertTriangle className="size-4 text-destructive" />
-                Case store unreachable
+                Couldn't load cases
               </p>
               <p className="font-mono text-xs text-muted-foreground">{String(cases.error.message)}</p>
               <p className="text-xs text-muted-foreground">
-                The gateway is up ({ops.data ? `${ops.data.get.length} read ops` : "…"}), but the
-                case store behind it did not answer. The floor shows the store's own reason; it
-                never invents a state.
+                The server is running, but the part that stores cases did not answer. This is
+                its exact message — the dashboard never makes up a state.
               </p>
             </div>
           ) : (cases.data ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No cases yet — <code className="font-mono text-xs">facty case init &lt;id&gt; --bundle &lt;dir&gt;</code>{" "}
-              starts one.
+              No cases yet. Start one from a pack:{" "}
+              <code className="font-mono text-xs">facty case init &lt;name&gt; --bundle &lt;pack&gt;</code>
             </p>
           ) : (
             <Table>

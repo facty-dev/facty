@@ -1,11 +1,11 @@
 import type { LucideIcon } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
-/** An honest placeholder: the screen exists in the shell, its live behavior
- * lands with the named slice. No invented state (rule 9). */
+/** An honest placeholder: the screen exists, its live behavior arrives with
+ * the named work. Plain names only — no internal vocabulary (rule 10). */
 export function NotYet({
-  title, blurb, icon: Icon, slice,
-}: { title: string; blurb: string; icon: LucideIcon; slice: string }) {
+  title, blurb, icon: Icon, coming,
+}: { title: string; blurb: string; icon: LucideIcon; coming: string }) {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div>
@@ -20,9 +20,8 @@ export function NotYet({
           </CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          This screen renders its real state from the ops registry when{" "}
-          <span className="font-mono text-xs">{slice}</span> lands (task 006). Until then the
-          floor shows nothing it cannot prove.
+          Nothing here is made up. This screen fills in with real information once{" "}
+          {coming} is ready.
         </CardContent>
       </Card>
     </div>

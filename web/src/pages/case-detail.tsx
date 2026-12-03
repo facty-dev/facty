@@ -7,9 +7,9 @@ export default function CaseDetailPage() {
   return (
     <NotYet
       title={caseId ? `Case ${caseId}` : "Case"}
-      blurb="The run timeline, per-turn modes, verdicts and the derivation trace for this case."
+      blurb="The full story of this case — what the agent did, what the checks found, and the verdict with its reasoning."
       icon={FileSearch}
-      slice="slice 1 — the orchestration substrate (T1.2–T1.4)"
+      coming="live case detail"
     />
   )
 }
