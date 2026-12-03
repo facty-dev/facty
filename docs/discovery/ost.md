@@ -1,162 +1,447 @@
-# Opportunity Solution Tree — Pack Studio (the knowledge authoring workbench)
+# Opportunity Solution Tree — the factory: coding agents under verdict
 
-**Date:** 2026-10-18
+**Date:** 2026-12-02
 **Facilitator:** PO session (chart) + coding agent, collaborative discovery
 **Status:** draft <!-- draft | in-review | approved -->
 **Version:** 0.1
+**Round:** the factory — orchestrate coding agents on any codebase
+**Supersedes:** the Pack Studio OST (2026-10-18, held in git history; PRD-007
+records that round). Its premises predate the cleanroom pivot (ADR-0005).
+
+ELI5: we are building the thing that watches the robots that write the code.
+A person decides what to build. Agents build it. Facty checks the result and
+says merge, fix, or abstain — and can show its work. This document is the map
+of what has to become true for a maintainer to trust a merge they never
+read.
 
 ---
 
-## Desired Outcome
+## Desired outcome
 
-A domain expert (fraud analyst, SRE, claims adjuster — not a Facty engineer) can create a complete, tested, deterministic knowledge engine (a **pack**) on Facty in a single sitting — by describing their domain and answering questions — with the LLM as their pair programmer and the symbolic engine as the validator. By 2026-12-31.
+A maintainer runs coding agents on their own repo through facty and trusts
+the merges they did not read. The human stays at the two ends: deciding what
+to build, and judging whether what got built is right.
+
+Measured by (every metric maps to a committed, replayable artifact — the house rule):
+
+| Metric | Target | The artifact that proves it |
+|---|---|---|
+| Gate misses on the planted-defect corpus | 0, on every adopter repo | per-repo calibration report; names the rung that caught each defect |
+| False rejections on the merged-PR sample | at most 1 per repo | the `gate-calibrate` report, committed |
+| Human attention per merged PR | needs-you queue only; no log-tailing | events stream + the attention audit (ASM-5) |
+| Adoption | `facty adopt` on N unseen repos, zero manual ontology edits, first verdict within a week | adopt run records + the ontology PR in the adopter's repo |
+
+Proposed dates (adjust at the PRD gate): dogfood on facty's own repo —
+PRs auto-merged through the gate — by 2027-01-31; first external adopter
+pilot by 2027-03-31.
 
 ---
 
-## Opportunities (Problems)
+## The tree
 
-### OPP-001: Pack authoring is hand-coded JSON — the knowledge acquisition bottleneck
-- **Description:** every pack today is hand-edited JSON (rules, constraints, hypotheses, labels). This is the exact bottleneck that caused the 1980s AI winter — expert systems needed human knowledge engineers and didn't scale. The Facty team is the bottleneck for every new vertical.
-- **Evidence:** `engine/cases/*/pack/` (all hand-authored); no pack-authoring UI in `engine/tui.py`; the pack factory (`scripts/agent-pi.sh`) is internal-only.
-- **Impact:** every potential Facty user who is not a Facty engineer. The "domains are packs" thesis is unproven at the user level.
-- **Frequency:** every new domain, every pack iteration.
-- **Source:** PO session 2026-10-18; AI-winter literature; `docs/discovery/verticals.md`.
+```
+GOAL — the maintainer trusts merges they did not read
+│
+├── OPP-1  "I can't trust what agents produce"
+│     ├── 1a  claims without evidence ("tests pass, trust me")
+│     ├── 1b  the reviewer is another LLM
+│     ├── 1c  no proof the gate can fail
+│     └── 1d  verdicts without explanation or unwind
+│
+├── OPP-2  "supervising the agents is a full-time job"
+│     ├── 2a  no at-a-glance floor
+│     ├── 2b  stuck and working look the same
+│     ├── 2c  interventions take ceremony
+│     └── 2d  spend and history are invisible
+│
+├── OPP-3  "adopting the factory is its own project"
+│     ├── 3a  it expects a server farm
+│     ├── 3b  the ontology needs hand-curation
+│     └── 3c  it wants to replace my tools
+│
+├── OPP-4  "agents run hot"
+│     ├── 4a  retry storms and fix loops
+│     ├── 4b  concurrent agents stomp each other
+│     └── 4c  the plan changes mid-run
+│
+└── OPP-5  "work arrives as prose; the pipeline is prose"
+      ├── 5a  intake: issues and PRDs with no shared shape
+      └── 5b  the pipeline order lives in prompts
+```
 
-### OPP-002: No structured way to elicit domain expertise — the "interview" is ad-hoc
-- **Description:** there is no question-driven process for extracting a domain expert's knowledge. Pack authors guess what entities, predicates, rules, and hypotheses matter. Gaps surface only when a case fails.
-- **Evidence:** `docs/discovery/detective-dss-poc.md` (hand-written, no elicitation protocol); the SDLC discovery phase is open-ended, not question-driven.
-- **Impact:** pack quality depends on the author's domain knowledge, not the expert's. The expert is not in the loop.
-- **Frequency:** every new pack, every pack refinement.
-- **Source:** PO session 2026-10-18.
+---
 
-### OPP-003: No LLM-assisted authoring — the LLM is sensing-only
-- **Description:** the LLM in Facty only senses (reads evidence into facts). It never helps author the pack — never drafts a rule, suggests a label set, or reviews constraints for gaps.
-- **Evidence:** `engine/sensing.py` (extraction only); `engine/label.py` (hand-written config); `engine/strom.py` (one-shot `--op decide`, not interactive).
-- **Impact:** rule authoring is slow and error-prone. Authors miss edge cases.
-- **Frequency:** every rule, every label set, every schema.
-- **Source:** PO session 2026-10-18.
+## Opportunities
 
-### OPP-004: No test harness during authoring — blind iteration
-- **Description:** there is no way to test a pack incrementally. You write rules, run a full case, and hope. No "what fires on this fact set" preview, no gap analysis.
-- **Evidence:** `engine/engine.py` (`run_case` is all-or-nothing); `./facty run <case>` runs the full pipeline; no authoring mode.
-- **Impact:** pack authors iterate blind. Pack quality is low; authoring is frustrating.
-- **Frequency:** every rule change, every constraint change.
-- **Source:** PO session 2026-10-18.
+### OPP-1: The maintainer can't trust what agents produce
+
+**What goes wrong:** an agent reports success; the merge decision rests on
+that report; nobody can check the claim itself.
+
+**Evidence:** the six-factory survey (2026-12-02, this session; clones and
+notes cited below) found an LLM verdict somewhere in the control path of
+every one: Fusion's reviewer enum (`APPROVE|REVISE|RETHINK`) routes the
+execution graph and its production merge path is an LLM merge agent
+(`engine/src/execution/reviewer.ts`, `merge/merger-ai.ts`); eve's reviewer
+verdict routes the pipeline; CodeAF's deliverable gate calls an LLM judge
+(`internal/revision/judge.go`); fabro's agent nodes self-report `succeeded`
+and the model picks the next node; foreman's verifier is another LLM worker;
+coleam's merge gate reads an LLM reviewer's verdict enum. Facty's own rule 1
+stands against all of these: the engine owns the verdict.
+
+- **Impact:** every merge, on every repo, for every factory. Per
+  [verticals.md](verticals.md), the wedge is the reasoning architecture —
+  this opportunity is the wedge.
+- **Frequency:** every changeset.
+- **Source:** PO session 2026-12-02; the six-factory survey; ADR-0003.
+
+Sub-opportunities:
+
+- **1a — claims without evidence.** "Tests pass" with no exit codes, no
+  before/after check roster, no artifact cited. Zero results recorded is not
+  a pass (coleam's rung rule: "zero is not pass").
+- **1b — the reviewer is another LLM.** A model judging a model, with the
+  same failure modes, in the same control path.
+- **1c — no proof the gate can fail.** A gate that has never blocked
+  anything has never been tested; trust in it is a guess.
+- **1d — verdicts without explanation or unwind.** When the system merges,
+  abstains, or loops, the maintainer gets no reason chain, and no way to
+  replay the decision after the fact.
+
+### OPP-2: Supervising the agents is a full-time job
+
+**What goes wrong:** watching runs today means tailing logs, `make`
+targets, and the audit file. The current web UI prototype lists cases; it
+does not show the floor — what is running, what is stuck, what is waiting
+for a human, what it costs.
+
+**Evidence:** ADR-0020 names the factory-floor view as build order #1 and
+missing. The survey shows the patterns that work: Fusion's board with
+column transitions and an SSE activity feed; CodeAF's control room with a
+"needs you" queue; foreman's `inspect` timeline; fabro's `dump` per-stage
+detail; coleam's sweeps that abandon stuck laps.
+
+- **Impact:** the PO on the dogfood repo first; every adopter's supervisor
+  after.
+- **Frequency:** continuously, every run.
+- **Source:** ADR-0020; the six-factory survey; the dogfood experience of
+  supervising this repo's own agent runs.
+
+Sub-opportunities:
+
+- **2a — no at-a-glance floor.** Case states are not visible as a grid;
+  lifecycle transitions are not visible as columns.
+- **2b — stuck and working look the same.** A run mutating endlessly and a
+  run making progress produce the same silence.
+- **2c — interventions take ceremony.** Stopping or steering a run should
+  be one action at a queue, not a shell excursion.
+- **2d — spend and history are invisible.** No per-run, per-model cost;
+  no replayable timeline of what the run did.
+
+### OPP-3: Adopting the factory is its own project
+
+**What goes wrong:** a repo owner evaluates the factory and the first
+question is how much infrastructure to stand up and how much convention to
+hand-write before anything is checked.
+
+**Evidence:** FACTORY-PLAN names the main goal: the auto-sensed ontology
+must work with zero manual curation on a new repo. First-shot calibration
+already works on the bake-off corpus (jsdom, nest, fastapi). The deployment
+shape is one process (ADR-0019: the gateway is the only moving part) plus
+Postgres for orchestration state (ADR-0021). The adoption roadmap is: add a
+blob, run adopt, watch a week of advisories, flip to auto-merge.
+
+- **Impact:** every potential adopter; the product's growth surface.
+- **Frequency:** once per repo, then at every dependency shift.
+- **Source:** FACTORY-PLAN; ADR-0019/0021; the adoption roadmap.
+
+Sub-opportunities:
+
+- **3a — it expects a server farm.** Adopters fear a platform to babysit.
+- **3b — the ontology needs hand-curation.** The 1980s bottleneck again
+  (see the Pack Studio round, OPP-001): if conventions must be hand-written,
+  adoption dies in the first week.
+- **3c — it wants to replace my tools.** Harness lock-in is adoption
+  friction. Agents should be whatever MCP-capable harness the adopter
+  already runs (ADR-0010).
+
+### OPP-4: Agents run hot
+
+**What goes wrong:** unattended agents loop on failing fixes, retry past
+sense, spend without bound, and occasionally two of them edit the same
+files at once.
+
+**Evidence:** Fusion terminalizes retry storms as a named error class with
+per-category caps and burn telemetry (`core/src/tasks/retry-storm-error.ts`);
+fabro counts failure signatures to abort infinite fix loops; CodeAF ends
+nodes on named thresholds (deadline, step budget, no-progress count), never
+on a reviewer's judgment; foreman emits exactly one intervention per
+assessment; coleam sweeps abandon laps that are stuck (600s) or silent (60
+min); fabro's parallel branches share one workspace with no conflict
+detection — the flaw worktree-per-case exists to prevent.
+
+- **Impact:** cost and reliability, on every run; the difference between a
+  floor that needs babysitting and one that doesn't.
+- **Frequency:** any time a run is unattended.
+- **Source:** the six-factory survey; the dogfood repo's own retry history.
+
+Sub-opportunities:
+
+- **4a — retry storms and fix loops.** Same failure, N retries, no budget.
+- **4b — concurrent agents stomp each other.** Overlapping writes with no
+  claimed scope.
+- **4c — the plan changes mid-run.** Config edited under a live run; the
+  run keeps executing a plan that no longer exists as written.
+
+### OPP-5: Work arrives as prose; the pipeline is prose
+
+**What goes wrong:** a work item is a free-text issue; routing it is a
+model's private judgment; and the pipeline itself — what step follows
+which, how many retries, when a human is asked — lives in prompts, where
+it drifts and cannot be audited.
+
+**Evidence:** eve's pipeline order, its "retry once" rule, and its 2-cycle
+cap all live in a natural-language instruction file
+(`agent/instructions.ts`); nothing enforces that stations run in order.
+Facty already has the counter-model: signed Pipeline/Step config on the
+case branch, a deterministic turn dispatcher, per-turn modes
+(ADR-0010 §3), and skip-ahead detection over merged assets
+([GIT-NATIVE-PIPELINE.md](../GIT-NATIVE-PIPELINE.md)). Per the PO's
+framing, discovery strategy is the root of the SDLC: the OST and its PRDs
+are the first work items the factory consumes, and they are already typed
+assets on branches.
+
+- **Impact:** every work item; the auditability of every routing decision.
+- **Frequency:** at intake, and at every step boundary.
+- **Source:** the eve survey; ADR-0010; GIT-NATIVE-PIPELINE; PO session
+  2026-12-02.
 
 ---
 
 ## Solutions
 
-### For OPP-001: hand-coded JSON pack authoring
+Effort: S/M/L. Confidence is high where the machinery behind a solution
+already exists and is measured (the gate, the bake-off results, the
+ADR-0010 dispatcher); the build work is wiring that machinery into the run
+lifecycle.
 
-#### SOL-001-A: Pack Studio TUI — the knowledge authoring workbench *(recommended)*
-- **Description:** a new section in the Textual workbench with four surfaces: schema curator, rule editor, label sensor config, test harness. JSON-backed, with live schema validation.
-- **How it addresses the problem:** pack authoring becomes a first-class UI, not a JSON-editing exercise.
-- **Effort:** L · **Confidence:** high
+### For OPP-1 (trust in the product)
 
-#### SOL-001-B: CLI-first pack authoring
-- **Description:** `./facty pack new|edit|test` — terminal-only workflow. Faster to build, less polished.
-- **Effort:** M · **Confidence:** medium
+**SOL-1-A: Verdict authority in the gate; reviewers are senses.**
+Reviewer agents run as sensing: their findings are Facts committed into the
+case, with source spans. The gate computes the verdict — merge, fix-loop,
+abstain — from exit codes and shape rosters, never from a reviewer's prose.
+Unconfigured checks record `skipped` plus a reason, never a pass. A
+vanished check is itself a finding. Every verification line cites the
+artifact it ran. *(Provenance: Fusion's verification-gate semantics; CodeAF
+check rosters; coleam's evidence citations; facty ADR-0015/0016/0018.)*
+Effort M · Confidence high — the gate exists and is measured; this wires it
+into runs.
 
-#### SOL-001-C: External editor + validation only (status quo + tooling)
-- **Description:** keep hand-editing JSON, add `./facty pack validate`. Doesn't help author.
-- **Effort:** S · **Confidence:** low
+**SOL-1-B: Mutation-calibrated gates as a standing discipline.** Per-repo
+planted-defect corpus (smuggled hunks, coverage-accounted edits, convention
+breaks) run through the gate rungs; the committed calibration report names
+which rung caught what. Recalibrate when the repo's checks change. A gate
+is trusted only after it has been shown to fail. *(coleam's mutation rig;
+facty's bake-off method generalized; the Phase-3 acceptance already stages
+the smuggled-hunk mutant live.)* Effort M · Confidence high.
 
-### For OPP-002: no structured domain elicitation
+**SOL-1-C: A reason chain per verdict, replayable.** The verdict carries
+its derivation trace; replay is a checkout of the case branch; every
+human-facing name comes from the reason registry. *(ADR-0019; rule 10.)*
+Effort S · Confidence high.
 
-#### SOL-002-A: The meta-Facty loop — question-driven domain composition *(recommended, the key innovation)*
-- **Description:** Pack Studio's embedded agent runs a structured interview with the user. The engine generates questions (what entities? what predicates? what rules?), the user answers, the agent generates symbolic representations (schemas, rules, constraints, hypotheses, labels), the test harness validates, and the loop iterates until the user is satisfied.
-- **How it addresses the problem:** the domain expert's knowledge is systematically extracted, not guessed. The pack is complete by construction.
-- **Key insight:** this is **literally using Facty to compose a domain** — the same question-generation and sensing machinery that investigates a case is used to investigate the user's domain knowledge.
-- **Question UI:** [`@adeilo/pi-ask-questions`](https://github.com/felipeadeildo/pi-harness/tree/main/packages/ask-questions) (chosen 2026-10-19 — see decision log). The extension renders engine-generated questions as a questionnaire dialog in pi's TUI: options with previews, **notes on options** (domain expertise is nuanced — notes capture context), free-text answers, multi-select, and a **review tab** before submitting. Over RPC, questions go one at a time through the host's select/input dialogs. Chosen over `@zhushanwen/pi-ask-user` (decision-making philosophy, no notes, no review tab) and the skill-based options (`@rmrdeveloper/sideroom-pi`, `@geminixiang/pi-jev`). Installed in the gondolin VM snapshot (`gondolin/build-snapshot.sh`); the `pack-factory` skill (`gondolin/skills/pack-factory/`) instructs the agent to use it.
-- **Docassemble model:** questions are data, not code; the engine generates them dynamically (gap analysis drives the next question); conditions are the engine's gap analysis; the output is the pack. See `gondolin/skills/pack-factory/SKILL.md` for the full mapping.
-- **Effort:** L · **Confidence:** high (the machinery exists; it's a re-application)
+### For OPP-2 (the floor)
 
-#### SOL-002-B: Template-based pack scaffolding
-- **Description:** `./facty pack new <domain>` scaffolds from a template. User fills in blanks.
-- **Effort:** M · **Confidence:** medium
+**SOL-2-A: The factory-floor view** — ADR-0020 build order #1, reading the
+ADR-0021 schema through the ops registry: case grid, verdict feed, live
+activity over SSE. The UI borrowings are itemized in the ledger below.
+Effort L · Confidence high — it reads existing routes; the UI never sees a
+store.
 
-#### SOL-002-C: Free-form agent interview (no engine-driven questions)
-- **Description:** the agent asks free-form questions. No structured elicitation.
-- **Effort:** M · **Confidence:** low
+**SOL-2-B: Needs-you as a run state, not a message.** A decision point
+without a human and without a default parks the run; it does not guess.
+Held and needs-human are first-class states, reachable by policy or by
+human, cleared by human. Interventions are ops calls surfaced where the
+human already is: a dashboard card and a PR comment. *(coleam's
+holds-as-states; CodeAF's stop-don't-guess AskAnswer; eve's in-venue
+approval cards.)* Effort S–M · Confidence high.
 
-### For OPP-003: no LLM-assisted authoring
+**SOL-2-C: The run timeline.** Every assessment, intervention, and turn
+is an events row; the floor renders a run's timeline on demand, each step
+linked to its Turn doc. *(foreman's `inspect`; fabro's per-stage `dump`.)*
+Effort M · Confidence high.
 
-#### SOL-003-A: Embedded pi agent — the knowledge engineer's pair programmer *(recommended)*
-- **Description:** a persistent chat pane in Pack Studio. The agent drafts rules, suggests labels, reviews for gaps, drafts Strom questions, explains engine behavior. Same pi RPC transport as sensing.
-- **How it addresses the problem:** the LLM becomes the authoring assistant. The human is the knowledge engineer; the LLM is their pair programmer.
-- **Effort:** M · **Confidence:** high
+**SOL-2-D: Spend from the journal.** Every sense call records input,
+output, and spend before the answer returns; the floor shows per-run and
+per-model rollups. *(CodeAF's journal-as-ledger; Fusion's token
+accounting.)* Effort S · Confidence high.
 
-#### SOL-003-B: One-shot LLM ops (status quo extended)
-- **Description:** `./facty pack draft-rules`, `./facty pack suggest-labels` — one-shot CLI ops.
-- **Effort:** M · **Confidence:** medium
+### For OPP-3 (adoption)
 
-### For OPP-004: no test harness during authoring
+**SOL-3-A: The auto-sensing ratchet** — FACTORY-PLAN Phase 1 unchanged:
+sense (layered recipes) → verify (patterns checked mechanically against the
+tree) → calibrate (false rejections on merged-PR history) → iterate
+(bounded) → commit (ontology PR, human-certified once). Effort L ·
+Confidence high — first-shot results exist on the bake-off corpus.
 
-#### SOL-004-A: Live test harness in Pack Studio *(recommended)*
-- **Description:** a "Test" tab: drop sample evidence → run engine → see verdict + trace + gap analysis (unproven hypotheses, dead rules, missing constraints). Tight authoring loop.
-- **Effort:** M · **Confidence:** high
+**SOL-3-B: One process, embedded stores, adoption as a blob.** The
+gateway plus embedded Ladybug and the Postgres orchestration schema in one
+deployment; the GitHub Action path: add a blob, run adopt, watch
+advisories, flip to auto-merge. *(ADR-0019/0021.)* Effort M · Confidence
+high.
 
-#### SOL-004-B: CLI test mode
-- **Description:** `./facty pack test <name> --facts <file>` — terminal-only.
-- **Effort:** S · **Confidence:** medium
+**SOL-3-C: Harness-agnostic surface.** MCP tools for anything an agent
+does; hooks for anything the harness must guarantee; trust decided once on
+the signed intake event, never re-derived from model-visible content.
+*(ADR-0010 §4, ADR-0018; eve's dispatch-time trust.)* Effort S ·
+Confidence high.
+
+### For OPP-4 (control)
+
+**SOL-4-A: Thresholds, not judgments.** Runs end on named budgets —
+deadline, step count, no-progress count, spend. Fix loops cap by
+failure-signature counting, then abstain. Retries are a taxonomy with
+per-category caps and burn telemetry; a storm terminalizes the run with
+the underlying error preserved. Repair of malformed LLM output gets its
+own bounded budget, separate from step retries. *(CodeAF thresholds; fabro
+failure signatures and output-repair budget; Fusion retry taxonomy.)*
+Effort M · Confidence high.
+
+**SOL-4-B: Worktree-per-case plus claimed write scopes.** A case is a
+worktree (ADR-0019); a proposal claims its files; overlapping claims force
+a dependency edge between the two runs instead of a race. Scope legality
+is checked when the proposal is decoded. *(CodeAF's WriteScope → Needs
+edges.)* Effort M · Confidence high.
+
+**SOL-4-C: Pin the plan; detect drift.** The signed pipeline config is
+hashed at run start; a resume that sees a different hash surfaces the
+drift instead of silently continuing. The run record carries the
+candidate's identity digest (source digest + argv + env), so verification
+evidence binds to the exact artifact it tested. *(Fusion's workflow-IR
+pinning; coleam's candidate identity.)* Effort S · Confidence high.
+
+### For OPP-5 (intake and pipeline)
+
+**SOL-5-A: Typed intake.** Work items — issues, PRD slices, OST-derived
+opportunities — become typed proposals at the boundary: strictly decoded,
+schema-checked (an unknown key is a model answering a different question),
+scopes validated against the plan. Triage is a closed-set decision: the
+model picks from the repo's own vocabulary, and code maps the pick to a
+lane; the worst a hostile issue body can do is earn itself a wrong label.
+*(CodeAF's Amendment contract; eve's closed-set triage plus pure-code
+`laneFor`; ADR-0010's `ranked` mode.)* Effort M · Confidence high.
+
+**SOL-5-B: The pipeline in signed config.** ADR-0010 §3 as decided: signed
+Pipeline/Step docs on the case branch, a deterministic dispatcher reading
+per-step modes, a Turn doc per turn, skip-ahead over merged assets. The
+eve survey supplies the negative evidence: pipeline order in prompts
+drifts and cannot be audited. Effort M · Confidence high — decided, not
+redesigned here.
+
+---
+
+## The floor view: UI borrowings from the survey
+
+The web UI prototype (ADR-0011's Svelte static build) showed cases as a
+list. The floor view replaces that surface; the Svelte + shadcn component
+kit stays (ADR-0020). Borrowings, each read through the ops registry —
+the browser never sees a store:
+
+| Floor surface | What the surveyed factories do | What facty adopts |
+|---|---|---|
+| Case grid | Fusion: kanban columns with `VALID_TRANSITIONS`; CodeAF: lanes per task | the ADR-0021 case lifecycle as columns; verdict chips carry reason-registry names |
+| Live activity | Fusion: SSE feed with a sequence cursor | the events table over the SSE watch; deny-by-default metadata — closed enums and ids, prose only in derived views |
+| Needs-you queue | CodeAF: "needs you"; coleam: held/needs-human as states | a first-class run state; interventions are ops calls |
+| Approval cards | eve: approvals rendered where the human already is (GitHub comments) | the same decision surfaced as a dashboard card and a PR comment, one underlying action |
+| Run timeline | foreman: `inspect` replays a run's assessments; fabro: per-stage `dump` | a timeline per run from the events stream, each step linked to its Turn doc |
+| Verdict feed | (facty's own; none of the six has it) | verdict + derivation trace per merge, human-readable names first |
+| Cost view | CodeAF: journal-summed spend; Fusion: per-model rollups | spend journaled before the answer returns; per-run and per-model rollups |
+| Calibration view | coleam: "which rung caught it" report | the per-repo calibration report as a floor artifact |
+
+---
+
+## Assumptions and experiments
+
+| ID | Assumption | Experiment | Measurement | Pass signal | Status |
+|---|---|---|---|---|---|
+| ASM-1 | The auto-sensed ontology is usable with zero manual edits on unseen repos | FACTORY-PLAN Phase-1 acceptance: adopt N unseen repos from the fork-replay corpus | false-rejection rate; ratchet iteration count per repo | ≤ 1 false rejection per repo, bounded iterations, zero hand edits | pending (corpus + `research` machinery exist) |
+| ASM-2 | The gate fails when it should, and names the rung | Mutation calibration per adopter repo: plant the defect corpus, record the catching rung | escapes per corpus | zero escapes; report committed | pending (bake-off + fork corpus are the seed) |
+| ASM-3 | Symbolic supervision matches or beats LLM-judge supervision at spotting bad runs | Replay recorded dogfood runs plus a seeded stuck-run corpus through both policies: rules over run facts vs probability predicates | detection latency; false alarms; explanation quality | parity or better on latency and alarms; explanations carry reason-registry names | pending |
+| ASM-4 | Reviewer findings, as facts, are load-bearing for the gate | FACTORY-PLAN Phase-3 acceptance: two-agent run, reviewer senses, gate decides, smuggled-hunk mutant planted live | gate blocks the mutant; findings traceable in the derivation | the mutant is blocked with a committed trail | pending |
+| ASM-5 | Supervisors actually look at the floor | Dogfood attention audit: needs-you dwell time; interventions per 10 merged PRs; log-tailing incidents | queue dwell; intervention counts and locations | interventions happen at the queue, not in terminals | pending |
+| ASM-6 | Closed-set triage covers real intake | Route facty's own issue and PR history through the closed-set router | escalation rate; misroutes | most items route without escalation; misroutes are explainable | pending |
+| ASM-7 | Worktree-per-case runs wide on one machine | Concurrency run on this repo: N parallel cases with induced scope overlaps | throughput; forced dependency edges; stomps | zero stomps; overlaps become edges | pending |
+| ASM-8 | One process holds factory load | Churn test: orchestration schema under N active runs; SSE feed latency; Ladybug rebuild at open | event latency; rebuild time | rebuild in seconds (8s bulk-load measured); feed under 1s | pending |
 
 ---
 
 ## Recommended path
 
-**SOL-001-A + SOL-002-A + SOL-003-A + SOL-004-A** — the full Pack Studio.
+The FACTORY-PLAN phase order stands; this OST feeds it rather than
+reopening decided ADRs. Smallest slices first within each phase:
 
-**Build order (smallest slices first):**
-1. **SOL-004-B** (CLI test mode) — proves the test harness; smallest slice
-2. **SOL-003-B** (one-shot LLM ops) — proves the LLM authoring path
-3. **SOL-001-A** (TUI surfaces) — the workbench
-4. **SOL-003-A** (embedded agent pane) — the pair programmer
-5. **SOL-002-A** (meta-Facty loop) — the full elicitation loop; ties everything together
+1. **Phase 1 — auto-sensing** (the main goal, substrate-independent):
+   the ratchet driver, mechanical validators, calibration as the
+   convergence signal. ASM-1 and ASM-2 run here; their artifacts are the
+   first calibration reports.
+2. **Phase 2 — substrate migration** (ADR-0019's open items): the
+   production adapter, worktree-per-case in the ops layer, the query
+   payload swap. SOL-4-B's foundation.
+3. **Phase 3 — the orchestration engine** (ADR-0021's schema and the loop):
+   runs/agents/cases/events tables, typed intake (SOL-5-A), thresholds and
+   scopes (SOL-4-A/B), the supervisor loop as rules over run facts, gate
+   wiring (SOL-1-A). ASM-3, ASM-4, ASM-6, ASM-7 run here.
+4. **Phase 4 — the surfaces**: the floor view (SOL-2-A), the needs-you
+   queue (SOL-2-B), timelines and spend (SOL-2-C/D), schema-driven
+   artifact views, `facty adopt` packaging. ASM-5 and ASM-8 run here.
 
-**Then:** build the insurance fraud pack *using* Pack Studio (dogfood).
+Then the external adopter pilot, and the auto-merge flip on the dogfood
+repo — in that order, because the flip is only honest after ASM-2 is green
+on the calibration corpus.
+
+This OST is upstream of the PRDs: the PRD phase for this round derives
+from the solution set above (the orchestration engine and the floor view
+are the first two PRD candidates), through the git-native pipeline as
+usual.
 
 ---
 
-## The meta-Facty loop (central design)
+## Sources
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  THE META-FACTY LOOP (domain composition)                               │
-│                                                                         │
-│  User describes their domain (free text, examples, sample evidence)     │
-│       │                                                                 │
-│       ▼                                                                 │
-│  Engine generates QUESTIONS (what entities? what predicates? what       │
-│  rules? what hypotheses? what labels?) — driven by the pack schema      │
-│       │                                                                 │
-│       ▼                                                                 │
-│  User answers (the "evidence" is the conversation)                       │
-│       │                                                                 │
-│       ▼                                                                 │
-│  Agent generates SYMBOLIC REPRESENTATIONS (schemas, rules, constraints,  │
-│  hypotheses, labels) — schema-guided extraction from the answers        │
-│       │                                                                 │
-│       ▼                                                                 │
-│  Validate (run the engine on sample scenarios, check for gaps)          │
-│       │                                                                 │
-│       ▼                                                                 │
-│  User reviews and refines — iterate until satisfied                     │
-│       │                                                                 │
-│       ▼                                                                 │
-│  Pack is complete (exportable, testable, versioned in git)              │
-└─────────────────────────────────────────────────────────────────────────┘
-```
-
-| Case loop (Facty today) | Meta-Facty loop (Pack Studio) |
-|---|---|
-| Evidence (messy files) | User's answers (conversation) |
-| Facts (sensed by LLM) | Domain concepts (entities, predicates) |
-| Rules (chain facts) | Rules (authored from concepts) |
-| Hypotheses (explanations) | Hypotheses (the explanation space) |
-| Constraints (prune) | Constraints (prune invalid packs) |
-| Open questions (engine asks) | Open questions (engine asks the user) |
-| Verdict (deterministic) | Validated pack (deterministic, testable) |
+- [FACTORY-PLAN.md](../FACTORY-PLAN.md) — the four-phase product plan this
+  round discovers above.
+- [ADR-0010](../adr/0010-triadic-runtime-parity.md),
+  [ADR-0015](../adr/0015-default-review-gate.md),
+  [ADR-0018](../adr/0018-harness-invoked-verification.md),
+  [ADR-0019](../adr/0019-git-system-of-record-ladybug-query-view.md),
+  [ADR-0020](../adr/0020-ops-registry-product-contract-dashboard-factory-window.md),
+  [ADR-0021](../adr/0021-orchestration-schema-postgres.md) — the decided
+  architecture this OST must not contradict.
+- The six-factory survey (2026-12-02, cloned and surveyed in the discovery
+  session; detailed notes in the session scratchpad):
+  - [fabro-sh/fabro](https://github.com/fabro-sh/fabro) — workflows as DOT
+    graphs; goal gates; per-node git checkpoints.
+  - [Runfusion/Fusion](https://github.com/Runfusion/Fusion) — kanban
+    orchestration server; git authoritative over DB rows; verification
+    gate as exit codes; retry taxonomy.
+  - [vercel-labs/eve-software-factory-template](https://github.com/vercel-labs/eve-software-factory-template) —
+    stations behind schema-validated wrappers; closed-set triage with code
+    routing; pipeline-in-prompt as the counter-example.
+  - [Agent-Field/CodeAF](https://github.com/Agent-Field/CodeAF) — the
+    Amendment contract; thresholds not judgments; journal-as-ledger;
+    write scopes as dependency edges; the needs-you queue.
+  - [thruwire/foreman](https://github.com/thruwire/foreman) — the
+    supervisor loop: bounded evidence, named predicates, one
+    deterministic intervention; the attached-hooks path.
+  - [coleam00/ai-software-factory](https://github.com/coleam00/ai-software-factory) —
+    the holdout fence; mutation-calibrated gates; evidence-bound
+    verification; holds as states; the two-ends framing.
+- [PRD-003](../prd/PRD-003-agent-orchestration.md) — the gondolin-era
+  two-agent PRD. Its premises (gondolin sessions, direct message queues)
+  are superseded by ADR-0005/0010; it remains as the historical record.
+- [verticals.md](verticals.md) — the wedge reasoning (the reasoning
+  architecture is the differentiator, not another coding agent).
 
 ---
 
@@ -164,10 +449,8 @@ A domain expert (fraud analyst, SRE, claims adjuster — not a Facty engineer) c
 
 | Date | Decision | Decider | Rationale |
 |---|---|---|---|
-| 2026-10-18 | Scope Pack Studio as a new discovery round; archive the 2026-10-15 OST (multi-client session management) | PO (chart) | The pack authoring workbench is the highest-value next step; it closes the knowledge acquisition bottleneck and makes "domains are packs" real for users. |
-| 2026-10-18 | The meta-Facty loop (SOL-002-A) is the central design — re-apply Facty's question-generation and sensing machinery to domain composition | PO (chart) | "Literally use facty itself to help composing a domain by generating and asking questions until the user has fully explained their expertise." The machinery exists; it's a re-application, not a new build. |
-| 2026-10-18 | Build order: CLI test mode → one-shot LLM ops → TUI surfaces → embedded agent → meta-Facty loop | PO (chart) | Smallest slices first; each step proves a capability before the next builds on it. |
-| 2026-10-18 | Dogfood: build the insurance fraud pack using Pack Studio | PO (chart) | Proves the platform works; gives us the flagship demo. |
-| 2026-10-19 | Question UI for the meta-Facty loop: `@adeildo/pi-ask-questions` | PO (chart) | Notes on options + review tab fit domain elicitation (nuanced expertise); questionnaire philosophy ("ask instead of guessing") matches the use case. `@zhushanwen/pi-ask-user` is decision-making-focused (no notes, no review). Installed in the VM snapshot; the `pack-factory` skill wraps it. |
-| 2026-10-19 | Pack Studio MVP complete: CLI test mode (task 004) + one-shot LLM ops (task 005) | PO (chart) | `./facty pack list/validate/test/draft-*/review` all work; `test_pack.py` 71/71; `./facty selftest` 69/69. The deterministic half + the LLM half of the MVP are done. Follow-up: TUI surfaces, embedded agent pane, meta-Facty loop integration. |
-| 2026-10-19 | Mistral credential bridge: local dev uses the subscription token (no per-token overage) | PO (chart) | `vm-session.sh` / `agent-pi.sh` read the `mistral-subscription` token from `~/.pi/agent/auth.json` and pass it as `MISTRAL_API_KEY` to gondolin's host-secret. Production: set `MISTRAL_API_KEY` explicitly. Documented in AGENTS.md. |
+| 2026-12-02 | New discovery round: the factory (coding agents under verdict). The Pack Studio OST is superseded; git history holds it; PRD-007 remains that round's record. The Pack Studio round's `problems.md`/`solutions.md`/`assumptions.md` stay as its historical feeders. | PO (chart) | The orchestration work (FACTORY-PLAN) plus the six-factory survey make this the highest-value round. Product discovery is the root of the SDLC (PO framing): the OST is the first asset this round's pipeline consumes. |
+| 2026-12-02 | Verdict authority stays with the gate; reviewer agents are sensing (findings are facts). | PO (chart) | Every surveyed factory puts an LLM verdict in its control path; coleam's DECISIONS.md records its own correction from LLM judgment toward deterministic, evidence-checked gates; facty's differentiator is the symbolic verdict (ADR-0003). |
+| 2026-12-02 | Adopt contracts from the survey, not runtimes. | PO (chart) | ADR-0010: agents are any MCP-capable harness. The transferable parts are typed seams — Amendment-style proposals, schema-validated station calls, hook outcomes, journal records — not another agent executor. |
+| 2026-12-02 | The floor view supersedes the web UI prototype's case list; the Svelte + shadcn kit stays. | PO (chart) | ADR-0020 build order; the surveyed floors (Fusion's board, CodeAF's needs-you, foreman's timeline, eve's in-venue approvals) are better references than the prototype's screens. |
+| 2026-12-02 | Outcome dates proposed: dogfood 2027-01-31, external pilot 2027-03-31. | PO (chart) | Proposed in this draft; adjust at the PRD gate. |
