@@ -63,9 +63,13 @@ the scaffold lands, and `make demo-ui` re-points when the floor app does.
    noise next to the bench it buys.
 
 Everything hard from ADR-0011 is preserved: baked assets, gateway-served
-statics (`base: "./"` relative builds), no UI logic, parity with the CLI
-and MCP, permissive licenses, no vendor SDKs, source in git as the source
-of truth.
+statics, no UI logic, parity with the CLI and MCP, permissive licenses,
+no vendor SDKs, source in git as the source of truth. One amendment,
+found building the scaffold: the build uses an absolute `base: "/"`
+instead of ADR-0011's relative base — the gateway always serves the SPA
+at the root, and a relative base breaks deep links (at `/cases/x`,
+`./assets/…` resolves to `/cases/assets/…`, which falls back to HTML
+instead of the script).
 
 ## Considered options
 
