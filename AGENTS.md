@@ -144,7 +144,13 @@ schema = ontology, enforced on every write).
     vocabulary; they never appear as the primary name in human-facing
     output. The reason registry (`src/facty/reasons.py`) is the single
     source: stable slug, plain-language title, remedy. If a new reason is
-    added without a registry entry, that is a bug. Prose on those surfaces
+    added without a registry entry, that is a bug. **The same rule covers
+    project jargon (PO, 2026-12-03, a hard rule): internal vocabulary —
+    "floor", "rung", "planted defect", slice or task numbers, ADR
+    citations — never appears as the primary name on a human-facing
+    surface.** Those are contributor words; every user-facing name is
+    plain language a first-time reader understands without the repo's
+    context, one term per concept, no synonyms. Prose on those surfaces
     also passes the tropes check before it ships: the `tropes-check` skill
     (`.vibe/skills/tropes-check/`, mirrored at `~/.vibe/skills/` for
     other projects) holds the catalog of AI writing tells from
