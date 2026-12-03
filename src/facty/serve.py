@@ -181,7 +181,8 @@ def make_handler(get_client):
         def _static(self, path: str):
             if not WEB_DIST.exists():
                 body = (b"<h1>facty serve</h1><p>API up. UI not built yet - "
-                        b"run <code>npm ci &amp;&amp; npm run build</code> in <code>web/</code>.</p>")
+                        b"the React floor app (ADR-0022) lands with task 006; "
+                        b"the op registry is at <code>/api/ops</code>.</p>")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Content-Length", str(len(body)))

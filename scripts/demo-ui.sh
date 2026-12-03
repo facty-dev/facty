@@ -1,6 +1,6 @@
 #!/bin/sh
 # demo-ui.sh — Slice 1 headless e2e: drive a demo case end to end through the
-# SAME ops the Web UI calls on `facty serve`, then boot the server.
+# SAME ops the dashboard calls on `facty serve`, then boot the server.
 #
 # Usage:
 #   scripts/demo-ui.sh            # full flow + boot `facty serve` on :8080
@@ -66,7 +66,7 @@ T2="$("$FACTY" turn "$CASE" --choice "$CHOICE" --value true --all)"
 echo "$T2" | grep -q '"done": true' || { echo "FAIL: turn --all should complete"; exit 1; }
 echo "$T2" | grep -q '"mode": "ranked"' || { echo "FAIL: ranked turn not recorded"; exit 1; }
 
-step "serve API smoke (same ops the UI calls)"
+step "serve API smoke (same ops the floor app will call)"
 "$FACTY" serve --port "$PORT" >/tmp/facty-serve.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
@@ -79,16 +79,17 @@ curl -sf "http://127.0.0.1:$PORT/api/state?case=$CASE" | grep -q '"@type": "Turn
 curl -sf -X POST -H 'Content-Type: application/json' -d "{\"case\":\"$CASE\",\"text\":\"demo comment\",\"screen\":\"bullseye\"}" "http://127.0.0.1:$PORT/api/feedback" | grep -q '"@type": "Feedback"' || { echo "FAIL: feedback add"; exit 1; }
 curl -sf "http://127.0.0.1:$PORT/api/feedback?case=$CASE" | grep -q "demo comment" || { echo "FAIL: feedback list"; exit 1; }
 curl -sf -N --max-time 2 "http://127.0.0.1:$PORT/api/watch?case=$CASE" | grep -q "event: state" || { echo "FAIL: SSE"; exit 1; }
-curl -sf "http://127.0.0.1:$PORT/" | grep -q "<div id=\"app\">" || { echo "FAIL: UI not served"; exit 1; }
+curl -sf "http://127.0.0.1:$PORT/" | grep -q "API up" || { echo "FAIL: serve pointer page"; exit 1; }
 
 if [ "${1:-}" = "--check" ]; then
   echo "DEMO-UI CHECK PASS — http://127.0.0.1:$PORT/ (case $CASE)"
   exit 0
 fi
 
-step "open the demo"
+step "boot the server"
 echo ""
 echo "  http://127.0.0.1:$PORT/   (case: $CASE — bundle $BUNDLE)"
-echo "  try: intent box → run engine → click H1 in the graph → assemble → print/PDF"
+echo "  API-only until the floor app lands (task 006): the op registry at /api/ops,"
+echo "  live case state at /api/state?case=$CASE, SSE at /api/watch?case=$CASE"
 echo ""
 wait $SRV

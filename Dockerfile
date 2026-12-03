@@ -3,17 +3,10 @@
 # (smolvm boots local container images as micro-VMs; no daemon inside the VM.)
 # v12 + default storage path per terminusdb.com/llms.txt (see docs/research/deps-log.md)
 #
-# Multi-stage per ADR-0011: the Web UI (web/, Svelte 5 + Vite) is compiled in a
-# builder stage (build-time egress is the host's, incl. registry.npmjs.org and
-# nodejs.org); the runtime image gets only the static web/dist — no node, no npm,
-# no runtime egress beyond the allow-list.
-FROM node:22-bookworm AS ui-builder
-WORKDIR /ui
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY web/ ./
-RUN npm run build
-
+# The Web UI's node builder stage is temporarily absent: the Svelte prototype
+# was deleted (ADR-0022, 2026-12-02) and the React floor app's builder returns
+# with the task 006 scaffold (pnpm; the runtime image will again get only the
+# static web/dist — no node, no npm, no runtime egress beyond the allow-list).
 FROM terminusdb/terminusdb-server:v12.1.0-rc2
 
 ENV TERMINUSDB_SERVER_DB_PATH=/app/terminusdb/storage \
@@ -42,8 +35,8 @@ RUN uv pip install -e .
 
 COPY .vibe/ /app/.vibe/
 
-# Static Web UI build from the builder stage (ADR-0011) — served by `facty serve`
-COPY --from=ui-builder /ui/dist ./web/dist
+# No static web/dist in the image until the React floor app lands (ADR-0022,
+# task 006): `facty serve` serves the API plus a pointer page meanwhile.
 
 EXPOSE 6363
 

@@ -42,8 +42,9 @@ lands (rule 8); all kit licenses permissive (MIT).
 The prototype's case surfaces are absorbed into the floor app rather
 than rebuilt beside it: proof tree → the verdict view, questionnaire →
 the PO gate screen, hypothesis graph and bullseye → case detail. The
-Svelte prototype retires when the absorbing screens land, and
-`make demo-ui` re-points then.
+Svelte prototype was retired immediately on this decision (PO direction):
+`web/` is deleted, `facty serve` serves the API plus a pointer page until
+the scaffold lands, and `make demo-ui` re-points when the floor app does.
 
 ## Why React over staying on Svelte
 
@@ -78,8 +79,10 @@ of truth.
 
 ## Consequences
 
-- `web/` is re-scaffolded (T0.2 in task 006); the prototype's API client
-  and SSE patterns port; the `web/dist` serving path is untouched.
+- `web/` is re-scaffolded (T0.2 in task 006); the prototype itself was
+  deleted outright on this decision (PO direction, 2026-12-02) — its
+  API-client and SSE patterns are recovered from git history into the
+  scaffold; the `web/dist` serving path is untouched.
 - The gateway, every op, and MCP parity are untouched — the UI stays a
   client of the registry (ADR-0020).
 - The case-demo surfaces live on the floor app's roadmap (verdict view,

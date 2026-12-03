@@ -161,8 +161,8 @@ no LLM in it.
 ```bash
 make deps                  # install dependencies
 ./facty selftest           # acceptance: every signed demo case replays to its expected verdict
-bash scripts/demo-ui.sh    # headless end-to-end demo of the Web UI flow
-./facty serve              # then open http://127.0.0.1:8080
+bash scripts/demo-ui.sh    # headless end-to-end demo of the served API flow
+./facty serve              # then open http://127.0.0.1:8080 (API; the floor app lands with task 006)
 ```
 
 ## How it runs

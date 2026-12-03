@@ -197,29 +197,22 @@ Vehicle: `assembly-unpaid-invoice` (Marisol's bakery; see
    run / prove / assemble / answer + `/api/state`, `/api/log`, `/api/watch`.
    **Done 2026-11-17** (027): `src/facty/serve.py`; CLI↔UI parity by
    construction (UI calls the same endpoints).
-4. Web UI prototype (stack per [ADR-0011](adr/0011-web-ui-stack-svelte-static-build.md):
-   Svelte 5 + Vite compiled to static `web/dist` at image build, served by
-   `facty serve`; pure client of the gateway ops + TDB reads).
-   **Done 2026-11-17** (027, reskinned 030): `web/` on the ADR-0011 stack —
-   Svelte 5 + Vite 8 + **shadcn-svelte** components (sidebar app shell, button,
-   input, select, badge, card, scroll-area, sonner, … copied into
-   `web/src/lib/components/ui/` via the CLI — we own the source) on bits-ui +
-   **Tailwind v4** (`@tailwindcss/vite`), themed by **Skeleton's `wintry`
-   preset** (`data-theme="wintry"`, dark mode via `.dark` + theme toggle in the
-   sidebar; Skeleton's `--color-*` scale mapped onto the shadcn vars in
-   `src/app.css`). Panels: intent box (deterministic phrase match),
-   questionnaire wizard + chat (switchable per turn), live bullseye
-   (Proven / Open / Anomalies), hypothesis graph (d3-force SVG, `prunedBy`
-   labels), proof-tree panel, assembled-packet preview (marked, print-to-PDF),
-   turn timeline. Dockerfile is multi-stage (node builder → static `web/dist`
-   only at runtime). Build: 17 kB CSS / 147 kB JS gzip.
+4. Web UI: the Svelte 5 + Vite prototype (ADR-0011 stack; shipped
+   2026-11-17, reskinned 030) was **deleted 2026-12-02** per
+   [ADR-0022](adr/0022-web-app-one-react-spa.md) — the web app is one React
+   SPA, and the floor app (task 006) absorbs the prototype's case surfaces
+   (proof tree → the verdict view, questionnaire → the PO gate screen,
+   hypothesis graph / bullseye → case detail). Until the scaffold lands,
+   `facty serve` is API-only: `/` returns the pointer page. The prototype's
+   source lives in git history; ADR-0011 records its stack decisions.
 5. Deterministic assembly step: **done 2026-11-17** (027) — `facty assemble`
    selects snippets whose `when` is proven, renders Markdown, commits
    `AssembledDocument` (sha256). `facty answer` = human-loop slot filling
    (`answer:<slot>` Fact + closes the OpenQuestion).
 6. E2E demo script: **done 2026-11-17** (027) — `scripts/demo-ui.sh [--check]`
-   drives the whole flow headless and smoke-tests the served API + SSE + UI;
-   without `--check` it boots `facty serve` for interactive use. The script is
+   drives the whole flow headless and smoke-tests the served API + SSE + the
+   not-built pointer page; without `--check` it boots `facty serve` for
+   interactive use. The script is
    case-parameterized (`CASE` / `BUNDLE` / `PROVE_SUBJECT` / `PROVE_PREDICATE`).
 7. Second exemplar: **done 2026-11-17** — demo case 2
    `verification-nobid-contracts` / bundle `public-corruption-dossier`
@@ -428,15 +421,14 @@ store over signed bundle manifests — no new trust or packaging model needed.
 │   ├── rules.py               # rule DSL → WOQL compiler (closed template set)
 │   ├── engine.py              # deterministic run loop (chain→prune→rank→verdict)
 │   ├── sensing.py             # pydantic-ai typed calls + disk cache
-│   ├── serve.py               # HTTP/JSON gateway + SSE watch (the Web UI's backend)
+│   ├── serve.py               # HTTP/JSON gateway + SSE watch (the dashboard's backend)
 │   └── cli.py                 # python -m facty … (headless driver)
-├── web/                       # Svelte 5 + Vite static UI (shadcn-svelte + wintry theme)
 ├── bundles/                   # signed packs (Ed25519 manifest): insurance-claim-fraud, …
 ├── tests/
 │   └── test_*.py              # pytest suite (M1 trust spine, ingest, prove, …)
 ├── scripts/
 │   ├── e2e.sh                 # end-to-end demo: bundles/insurance-claim-fraud, offline or --live
-│   └── demo-ui.sh             # headless Web UI e2e demo (case assembly-unpaid-invoice)
+│   └── demo-ui.sh             # headless served-API e2e demo (case assembly-unpaid-invoice)
 └── demos/
     └── fraud-phase2-drop.json # discriminating-test evidence drop for the e2e demo
 ```

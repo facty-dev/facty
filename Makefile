@@ -29,7 +29,7 @@ help:
 	@echo "  make cases              ./facty cases — the signed bundles"
 	@echo "  make selftest           ./facty selftest — acceptance: every signed bundle, asserted + replayed"
 	@echo "  make e2e / e2e-live     scripts/e2e.sh [--live] — end-to-end demo"
-	@echo "  make demo-ui            scripts/demo-ui.sh — served UI demo (assembly-unpaid-invoice)"
+	@echo "  make demo-ui            scripts/demo-ui.sh — served API demo (assembly-unpaid-invoice; floor app: task 006)"
 	@echo ""
 	@echo "═══ Assets / SDLC pipeline ═══"
 	@echo "  make asset-status · sdlc-status · sdlc-new FEATURE=<slug> · audit-trail"
