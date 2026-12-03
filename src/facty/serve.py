@@ -138,7 +138,7 @@ def make_handler(get_client):
             def beat():
                 # A closed tab only surfaces as BrokenPipe on a *write*. With no
                 # commits to send there is nothing to write, so a dead watcher
-                # would poll TerminusDB once a second forever. The keepalive is
+                # would poll the store once a second forever. The keepalive is
                 # what makes the socket fail and ends this thread.
                 self.wfile.write(b": keepalive\n\n")
                 self.wfile.flush()

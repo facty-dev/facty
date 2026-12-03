@@ -1,17 +1,17 @@
 """Semantic search over case evidence (sensing-side RAG).
 
-TerminusDB's native versioned embeddings are a 12.1-RC feature — our pinned
+Native store embeddings are a future optimization — our current
 v12.0.9 rejects `store_indices` (verified live, logged in deps-log.md). So on
 v12 we embed on the BYO-key path: Mistral's embeddings API (`mistral-embed`),
 responses cached on disk (`.cache/embeddings/`), vectors stored content-addressed
-in the same object store, `EvidenceChunk` docs in TerminusDB point at them.
+in the same object store, `EvidenceChunk` docs in the store point at them.
 Cosine similarity is computed client-side — case scale is a drawer, not a corpus.
 
 CRITICAL: search is induction-only. Retrieved chunks may enrich the SENSING
 prompt (`facty sense --case X --rag "..."`); they never enter the verdict path,
 which stays pure deterministic WOQL over Facts/Rules/Constraints.
 
-Upgrade path: when the container moves to TerminusDB >= 12.1, switch to native
+Upgrade path: when LadybugDB adds native vector columns, switch to native
 schema-driven embeddings (`@metadata.embedding` query+template, `store_indices`)
 — versioned per commit, deterministic by construction.
 """

@@ -13,7 +13,7 @@ surface realistically issue) is:
 Node variables bind to documents; class resolution is by field
 signature (the non-subdocument class that has all the var's fields —
 the same implicit-class trick woql.py documents). Value variables
-bind typed literals, TerminusDB-shaped: {"@type": "xsd:*", "@value": v}.
+bind typed literals, the query AST shape: {"@type": "xsd:*", "@value": v}.
 
 The Ladybug view (store.py, when importable) executes the same subset
 as Cypher; the differential test asserts both agree.
@@ -189,7 +189,7 @@ class Eval:
             a = self._operand(q["left"], e)
             b = self._operand(q["right"], e)
             if a is None or b is None:
-                continue  # unbound — like TerminusDB, no row
+                continue  # unbound — no row
             try:
                 ok = {"Less": a < b, "Greater": a > b,
                       "Gte": a >= b, "Lte": a <= b}[op]
@@ -245,7 +245,7 @@ def _collect_var_fields(q: dict, out: dict | None = None) -> dict[str, set[str]]
 
 
 def evaluate(schema: Schema, docs: list[dict], query: dict) -> dict:
-    """Run a WOQL-subset query over a doc list → TerminusDB-shaped result:
+    """Run a WOQL-subset query over a doc list → the store result shape:
     {"bindings": [{var: typed-value | @id-string}, ...]}"""
     ev = Eval(schema, docs)
     ev._var_fields = _collect_var_fields(query)

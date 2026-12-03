@@ -1,8 +1,8 @@
 # Pack-factory authoring agent: drafts the pack (schema vocabulary, rules as
 # rule-DSL JSON, hypotheses, constraints) from the domain expert interview.
-# Optionally give it the TerminusDB MCP server to inspect committed packs:
-#   vibe mcp add terminusdb --transport stdio --command terminusdb --arg mcp
-# then enable: enabled_tools = ["mcp_terminusdb.*"]
+# Optionally give it the facty MCP server to inspect committed packs:
+#   vibe mcp add facty --transport stdio --command ./facty --arg mcp
+# then enable: enabled_tools = ["mcp_facty.*"]
 # Drafts are committed by the deterministic engine after validation — this
 # agent proposes, it does not decide.
 description = "Pack author: interview the domain expert, draft rule-DSL JSON packs."

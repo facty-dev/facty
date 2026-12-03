@@ -1,5 +1,5 @@
 """Parsers (M2): file → extracted text. Originals stay sacred in the
-content-addressed store; only the derived text lands in TerminusDB.
+content-addressed store; only the derived text lands in the store.
 
 Dispatch by extension (magic-byte sniffing for the common cases):
   .pdf .docx .xlsx .xls .csv .json .txt .md .eml .msg .mbox .html

@@ -153,7 +153,7 @@ delegated to something replayable and inspectable, never to vibes.
 
 ## Quickstart
 
-Needs Docker (for TerminusDB, the graph database — `docker compose up -d`)
+No database server needed — the store is git repos on disk plus the embedded Ladybug view
 and [uv](https://docs.astral.sh/uv/). Everything below runs on your
 machine, and the demos replay without any API key — the verdict path has
 no LLM in it.
@@ -167,7 +167,7 @@ bash scripts/demo-ui.sh    # headless end-to-end demo of the Web UI flow
 
 ## How it runs
 
-One database (TerminusDB) that enforces its schema on every write — so
+One typed schema (the artifact model) enforced on every write — so
 the branch/commit history *is* the audit trail. One operation layer
 (`ops.py`) that holds all the logic. Three thin surfaces — CLI, web UI,
 AI agent — that hold none of it, and therefore can never drift out of
@@ -182,7 +182,7 @@ flowchart TB
         HARN["LLM harness<br/>Vibe CLI / any MCP client<br/>+ hooks: the gate runs<br/>whether the agent asks"]
       end
       OPS["ops.py — the ONE op layer<br/>case · ingest · sense · run · turn<br/>interview · prove · query · …"]
-      TDB[("TerminusDB case branch<br/>schema gate · WOQL engine<br/>commits = audit · replay")]
+      TDB[("Git case branch<br/>schema gate · query engine<br/>commits = audit · replay")]
     end
     CLI --> OPS
     UI -->|HTTP/JSON + SSE| OPS

@@ -18,8 +18,7 @@ Layout (FACTY_STORE_DIR, default <repo>/.facty/store):
   <db>/            one git repo per "database" (cases are branches)
 
 Env: FACTY_STORE_DIR relocates the store (default <repo>/.facty/store).
-FACTY_DB / FACTY_REF select the store name and branch (legacy
-TERMINUSDB_DB / TERMINUSDB_REF still work).
+FACTY_DB / FACTY_REF select the store name and branch.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ import subprocess
 from pathlib import Path
 
 class StoreError(RuntimeError):
-    """The store's error currency — same shape the TerminusDB client used
+    """The store's error currency — the standard (op, status, body) shape
     (op, status, body) so every existing `except TerminusError` holds."""
     def __init__(self, op: str, status: int, body: str):
         super().__init__(f"store {op} failed: HTTP {status}: {body[:500]}")
@@ -67,8 +66,8 @@ class GitLadybugClient:
     """The Client interface over git + the disposable query view."""
 
     def __init__(self, url=None, org=None, db=None, user=None, password=None):
-        self.db = db or os.environ.get("FACTY_DB") or os.environ.get("TERMINUSDB_DB", "facty")
-        self.ref = os.environ.get("FACTY_REF") or os.environ.get("TERMINUSDB_REF", "main")
+        self.db = db or os.environ.get("FACTY_DB", "facty")
+        self.ref = os.environ.get("FACTY_REF", "main")
         self.org, self.url, self.user, self.password = org, url, user, password
         self._schema = woql_eval.Schema(SCHEMA)
         self._docs_cache: dict[str, tuple[str, list[dict]]] = {}  # ref → (sha, docs)
@@ -228,7 +227,7 @@ class GitLadybugClient:
             return cached[1]
         if not sha:
             # Unborn main (fresh store, pre-schema) reads as empty; anything
-            # else (a missing branch or bad commit ref) is a 404, like TerminusDB.
+            # else (a missing branch or bad commit ref) is a 404.
             if ref == "main" and not self._readonly():
                 docs: list[dict] = []
                 self._docs_cache[ref] = (sha, docs)
@@ -409,7 +408,7 @@ class GitLadybugClient:
         _git(self._dir(), "update-ref", "refs/heads/main", new)
         return {"squashed": self.ref, "main": new}
 
-    # ── TerminusDB-specific VectorLink surface (unused by the CLI flows) ────
+    # ── search surface (simple substring; the vector search is sensing-side) ─
     def search(self, q: str, snippet: bool = True, doc_type: str | None = None):
         hits = []
         for d in self._all_docs():

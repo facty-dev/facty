@@ -108,7 +108,7 @@ def translate(schema: Schema, query: dict):
                     alias, field, _ = value_cols[name]
                     ret_vars.append((name, alias, field))
                     ret_kinds.append("value")
-                else:  # a node variable → its @id, PLAIN (TerminusDB shape)
+                else:  # a node variable → its @id, PLAIN
                     ret_vars.append((name, name, "@id"))
                     ret_kinds.append("node")
             return True

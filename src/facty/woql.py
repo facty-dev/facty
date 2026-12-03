@@ -1,6 +1,6 @@
 """WOQL AST builders — the only place WOQL JSON is constructed.
 
-Shapes verified live against terminusdb-server v12.0.9 (WOQL JSON-LD):
+The query AST shapes (evaluated by woql_eval.py / woql2cypher.py):
   node variable   {"@type":"NodeValue","variable":"F0"}
   node id         {"@type":"NodeValue","node":"doc:X"}
   value variable  {"@type":"Value","variable":"F0id"}

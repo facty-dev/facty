@@ -1,6 +1,6 @@
 """The deterministic engine: chain → prune → rank → questions → verdict.
 
-Pure functions over TerminusDB query results. No LLM, no clock, no randomness
+Pure functions over query results. No LLM, no clock, no randomness
 in this module — same artifacts in → byte-identical verdict out. Sensing (the
 LLM half) happens only in sensing.py, outside this path.
 
@@ -18,7 +18,7 @@ from . import rules, woql
 W_CLAIMS, W_SUPPORT, W_PRIOR = 0.6, 0.3, 0.1
 
 
-# ── loaders: pack files are already TerminusDB JSON-LD → plain inserts ──────
+# ── loaders: pack files are typed JSON → plain inserts ──────
 
 def load_facts(client, facts_path: Path, message: str, embed: bool = True) -> int:
     docs = json.loads(Path(facts_path).read_text())

@@ -1,4 +1,4 @@
-"""Case lifecycle (M2): a case IS a TerminusDB branch — real, deletable.
+"""Case lifecycle (M2): a case IS a git branch — real, deletable, inspectable.
 
   facty case init <id> --bundle <dir>     create branch case-<id>, verify+load the
                                           signed bundle onto it, register a Case doc

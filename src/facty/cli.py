@@ -30,7 +30,7 @@ from .client import Client, TerminusError
 
 app = typer.Typer(
     name="facty",
-    help="Facty — the detective DSS: deterministic bundle engine on git+LadybugDB, LLM sensing only (ADR-0003/0019).",
+    help="Facty — the detective DSS: the dynamic, generic verifier on git+LadybugDB (ADR-0019).",
     no_args_is_help=True,
     pretty_exceptions_show_locals=False,  # never leak key material into error output
 )
@@ -90,7 +90,7 @@ BUNDLES = REPO / "bundles"  # the signed bundles — the only pack/case/demo for
 def _client(ref: Optional[str]) -> Client:
     c = Client()
     if ref:
-        # TerminusDB branch names cannot contain "/" — sanitize.
+        # Branch names cannot contain "/" — sanitize (git branch names too).
         c.ref = ref.replace("/", "-")
     return c
 
@@ -590,7 +590,7 @@ def explore(case: str = typer.Argument(..., help="Case to explore"),
     layers = explore_mod.explore(case_dir, onto)
     if layers:
         from .client import Client
-        c = Client(db=os.environ.get("FACTY_DB") or os.environ.get("TERMINUSDB_DB", "facty"))
+        c = Client(db=os.environ.get("FACTY_DB", "facty"))
         c.insert_docs(layers, message=f"explore: {len(layers)} domain layer(s)")
     _echo(json.dumps(layers, indent=1))
 
@@ -715,7 +715,7 @@ def ingest_cmd(src: Annotated[Path, typer.Argument(help="directory of evidence f
                ocr: Annotated[bool, typer.Option("--ocr", help="route images to the BYO-key OCR path")] = False,
                no_embed: Annotated[bool, typer.Option("--no-embed", help="skip embedding the extracted texts")] = False):
     """Content-addressed ingest: originals → object store (SHA-256), metadata +
-    derived text → TerminusDB. Idempotent; changed files → version-conflict Fact.
+    derived text → the store. Idempotent; changed files → version-conflict Fact.
     Extracted texts are chunked + embedded (BYO-key, cached) for sensing-side RAG."""
     c = _client(ref)
     s = ops_mod.ingest(c, case, str(src), source, ocr=ocr, no_embed=no_embed, ref=ref)
@@ -824,7 +824,7 @@ def sense(case_dir: Annotated[Optional[Path], typer.Argument()] = None,
         ev = sorted((case_dir / "evidence").glob("*"))
         evidence = "\n\n".join(f"--- {p.name} ---\n{p.read_text(errors='replace')}" for p in ev)
         docs = None
-        for cand in (case_dir / "bundle.json", case_dir / "terminusdb" / "pack.json"):
+        for cand in (case_dir / "bundle.json", case_dir / "pack" / "pack.json"):
             if cand.exists():
                 docs = json.loads(cand.read_text()); break
         if docs is None:
@@ -947,7 +947,7 @@ def serve_cmd(host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
     static Web UI (web/dist). The UI and the CLI are both clients of it."""
     if ref:
         import os
-        os.environ.setdefault("TERMINUSDB_REF", ref)  # legacy name; store reads both
+        os.environ.setdefault("FACTY_REF", ref)
     serve_mod.serve(host=host, port=port)
 
 
@@ -1040,7 +1040,7 @@ def selftest():
     replay per case. Runs against a scratch db."""
     from .schema import SCHEMA
 
-    c = Client(db=os.environ.get("FACTY_DB") or os.environ.get("TERMINUSDB_DB", "facty-selftest"))
+    c = Client(db=os.environ.get("FACTY_DB", "facty-selftest"))
     if c.db_exists():
         c.delete_db()
     c.create_db()
