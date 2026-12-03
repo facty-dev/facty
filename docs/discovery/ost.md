@@ -526,8 +526,9 @@ hand-authored OST this round produced.
   [ADR-0020](../adr/0020-ops-registry-product-contract-dashboard-factory-window.md),
   [ADR-0021](../adr/0021-orchestration-schema-postgres.md) — the decided
   architecture this OST must not contradict.
-- The six-factory survey (2026-12-02, cloned and surveyed in the discovery
-  session; detailed notes in the session scratchpad):
+- The factory survey (six repos surveyed 2026-12-02, ESF added 2026-12-03;
+  cloned and surveyed in the discovery session; detailed notes in the
+  session scratchpad):
   - [fabro-sh/fabro](https://github.com/fabro-sh/fabro) — workflows as DOT
     graphs; goal gates; per-node git checkpoints.
   - [Runfusion/Fusion](https://github.com/Runfusion/Fusion) — kanban
@@ -545,6 +546,12 @@ hand-authored OST this round produced.
   - [coleam00/ai-software-factory](https://github.com/coleam00/ai-software-factory) —
     the holdout fence; mutation-calibrated gates; evidence-bound
     verification; holds as states; the two-ends framing.
+  - [mitkox/esf](https://github.com/mitkox/esf) (surveyed 2026-12-03) —
+    a Go factory on Temporal and CubeSandbox microVMs; deterministic
+    verification gates ("the model never declares success"); a DSP +
+    decision-model intake whose calibrated sense program carries a
+    sha256 identity in every decision, its decision boundaries fit from
+    operator labels and never auto-deployed.
 - [PRD-003](../prd/PRD-003-agent-orchestration.md) — the gondolin-era
   two-agent PRD. Its premises (gondolin sessions, direct message queues)
   are superseded by ADR-0005/0010; it remains as the historical record.
@@ -568,3 +575,4 @@ hand-authored OST this round produced.
 | 2026-12-02 | Motto candidate: **"Good Old Fashioned AI Software Factory"** — sharpened per PO: the GOFAI reference names the *architecture*, not the discovery methodology. It is the neurosymbolic looping harness integrated with the symbolic logic engine — the agentic loop is gated and driven by the deterministic engine (rules, abduction, proofs, verdicts), with the LLM as the senses. The OST is the SDLC *input* methodology that feeds that loop. | PO (chart) | The motto names the runtime differentiator: where the other factories put an LLM loop, facty puts a symbolic engine in the loop (ADR-0003/ADR-0010 — the dispatcher's modes, the supervisor as rules over run facts, the gate as verdict authority). README/tagline adoption remains the PO's call. |
 | 2026-12-02 | The tip-of-the-pyramid discipline joins the base ontology as foundational reasoning entities: Journey, E2E acceptance, regression suite — alongside Opportunity/Solution/Experiment — so the discipline applies at runtime on every target codebase facty is used to develop. Every factory slice ships its journey's Playwright test; the e2e regression suite grows per journey. | PO (chart) | ONTOLOGY-LAYERS.md decision domain 2 already made the experiment's verdict top-of-pyramid; carrying the entities in the bundle makes it operational on adopted codebases, not only on facty's own repo. |
 | 2026-12-03 | Plain-language names are a hard rule on every surface, not just the UI: the audience for docs, task files, commit messages and PR text is product managers and senior engineers — not LLMs. Private coinages ("floor", "rung", "planted defect") never carry meaning anywhere; the standard industry terms are the vocabulary (the dashboard; checks; seeded defects, i.e. mutation testing). Structured IDs (OPP, ASM, ADR, task numbers) stay as trace keys. The dashboard's copy is renamed accordingly (Floor becomes Overview, Calibration becomes Reliability). | PO (chart) | First user feedback on the dashboard: "nobody knows what floor means"; follow-up: even contributors should not have to learn private metaphors. Extends rule 10 the way it already treats machine codes. AGENTS.md rule 10 records it. |
+| 2026-12-03 | ESF (mitkox/esf) joins the inspiration set, and three of its patterns are adopted: (1) sense-program identity — every LLM assessment records the sensing program's digest, so Turn docs gain the sense-program version and replay knows which program produced what; (2) calibrated intake — the PO gate's certify/reject labels fit the typed-intake program's decision boundaries, and the calibrated program commits as a versioned artifact, never auto-deployed (feeds the Phase-1 discovery recipes and ASM-6); (3) decision-shaped sense output fails closed when its evidence fields are missing. | PO (chart) | The PO flagged ESF's DSP + decision-model use as sharing facty's approach. The survey confirms its intake is our `ranked` mode one step further along: the sense program itself becomes a calibrated, versioned artifact. Its verdict discipline (exit codes only) matches the six-factory finding. |
