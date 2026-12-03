@@ -374,6 +374,7 @@ the browser never sees a store:
 | ASM-7 | Worktree-per-case runs wide on one machine | Concurrency run on this repo: N parallel cases with induced scope overlaps | throughput; forced dependency edges; stomps | zero stomps; overlaps become edges | pending |
 | ASM-8 | One process holds factory load | Churn test: orchestration schema under N active runs; SSE feed latency; Ladybug rebuild at open | event latency; rebuild time | rebuild in seconds (8s bulk-load measured); feed under 1s | pending |
 | ASM-9 | The SDLC run kinds ride the case machinery with no bespoke per-phase pipeline code | Run this round's first PRD through the factory as a `prd` case: `sdlc/prd/<slug>` branch, decision agent drafts, PO gate as needs-you, merge materializes, skip-ahead fires the next phase | recorded ops calls, Turn docs, gate records; count of phase-specific special cases in the orchestration loop | the PRD lands through ops calls and gates with a full mode trail; no phase-specific branching beyond the signed pipeline config | pending (needs Phase 3) |
+| ASM-10 | An OST-sensing layer produces a usable seed discovery tree from a repo's own history | Run the discovery recipes on facty's own repo; compare against the hand-authored OST (this round) | recall against the hand-authored opportunities; citation-check rejection rate; PO judgment on novel candidates | every accepted candidate passes citation checks; at least half the hand-authored tree is rediscovered (proposed bar); the PO keeps some novel candidates | pending (needs the Phase-1 recipe families) |
 
 ---
 
@@ -384,8 +385,8 @@ reopening decided ADRs. Smallest slices first within each phase:
 
 1. **Phase 1 — auto-sensing** (the main goal, substrate-independent):
    the ratchet driver, mechanical validators, calibration as the
-   convergence signal. ASM-1 and ASM-2 run here; their artifacts are the
-   first calibration reports.
+   convergence signal. ASM-1, ASM-2, and ASM-10 run here; their artifacts
+   are the first calibration reports and the first seed OSTs.
 2. **Phase 2 — substrate migration** (ADR-0019's open items): the
    production adapter, worktree-per-case in the ops layer, the query
    payload swap. SOL-4-B's foundation.
@@ -452,6 +453,58 @@ factory as a `prd` case, end to end, and count what had to be special-cased.
 
 ---
 
+## OST sensing as an ontology layer
+
+[ONTOLOGY-LAYERS.md](../ONTOLOGY-LAYERS.md) already names the destination:
+decision domain two, "planning through experiments" — the OST loop judged
+as a verdict (did the working software actually test the assumption?).
+What was missing is where the tree comes from before anything is built.
+The base ontology carries that.
+
+**The base layer (the committed, signed bundle) gains:**
+
+- The OST artifact shapes as schema types: Opportunity (statement,
+  evidence, impact, frequency, source), Solution (maps to an opportunity;
+  effort, confidence, provenance), Experiment (experiment, measurement,
+  pass signal) — the shapes this round's OST already uses.
+- Discovery sensing recipes — one more recipe family in the Phase-1
+  `facty/layers/` deliverable, beside the repo/language/framework
+  families: how to read opportunity candidates from a repo's own history
+  (closed-issue themes, merged-PR patterns, flaky and failing test
+  areas, TODO/FIXME clusters, dependency drift, CI duration outliers,
+  doc-vs-code gaps, the convention violations the gate keeps flagging).
+- The deterministic quality rules: an opportunity without a checkable
+  evidence citation is rejected at induction — the same rule that kills
+  convention patterns that match nothing; frequency claims must match
+  counted history; every experiment carries a pass signal that is a
+  predicate over a measurement artifact.
+- The elicitation loop for the human gate: the engine opens Question
+  docs to refine the seeded tree at the PO gate — the meta-Facty loop
+  from the Pack Studio round, applied to repo discovery.
+
+**The sensed layer (per repo) populates it:** `facty adopt` senses the
+standard layers (repo, language, framework: the ConventionRules the gate
+enforces) and then a discovery layer — opportunity candidates in OST
+shape, each citing the adopter's own history. The ratchet governs it like
+any layer: sense → verify (citations checked mechanically against the
+tree and history) → calibrate (would the sensed opportunities have
+predicted the work that actually merged?) → iterate → commit. The seed
+OST lands inside the adoption ontology PR, human-certified once at the
+PO gate; from then on the scheduler draws work items from committed
+artifacts.
+
+The division of labor keeps the invariant: the LLM proposes candidates
+(sensing); the rules verify citations (deterministic); the human certifies
+the tree (the PO gate); the factory executes what was committed. The
+methodology is base-layer and signed; the population is sensed, verified,
+and certified.
+
+ASM-10 measures it against the only ground truth available: run the
+discovery recipes on facty's own history and compare against the
+hand-authored OST this round produced.
+
+---
+
 ## Sources
 
 - [FACTORY-PLAN.md](../FACTORY-PLAN.md) — the four-phase product plan this
@@ -500,3 +553,4 @@ factory as a `prd` case, end to end, and count what had to be special-cased.
 | 2026-12-02 | The floor view supersedes the web UI prototype's case list; the Svelte + shadcn kit stays. | PO (chart) | ADR-0020 build order; the surveyed floors (Fusion's board, CodeAF's needs-you, foreman's timeline, eve's in-venue approvals) are better references than the prototype's screens. |
 | 2026-12-02 | Outcome dates proposed: dogfood 2027-01-31, external pilot 2027-03-31. | PO (chart) | Proposed in this draft; adjust at the PRD gate. |
 | 2026-12-02 | OST-driven SDLC incorporated into the orchestration model: SDLC phases become run kinds on the same case machinery; opportunities, solutions, and experiments are first-class work items; phase transitions are deterministic verdicts; human gates are needs-you states; gate config varies by run kind. | PO (chart) | Discovery is the root of the SDLC, so the orchestration model speaks the root's artifacts natively. The git-native pipeline already models phases as branches and merges as materializations; one orchestration model serves the whole lifecycle instead of separate SDLC machinery. ASM-9 dogfoods it on this round's first PRD. |
+| 2026-12-02 | The base ontology gains an OST design-thinking layer: the artifact shapes, discovery sensing recipes, deterministic quality rules, and the elicitation loop. `facty adopt` senses a per-repo discovery layer (a seed OST) alongside the standard convention layers. | PO (chart) | ONTOLOGY-LAYERS.md already names the OST loop as decision domain two; the tree's source was the missing half. Methodology is base-layer and signed; population is sensed, mechanically verified (no citation, no induction), and human-certified at the PO gate. ASM-10 measures it against this repo's hand-authored OST. |
