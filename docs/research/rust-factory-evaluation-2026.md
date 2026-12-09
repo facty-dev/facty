@@ -1,7 +1,8 @@
 # The Rust factory evaluation — the engine as a stateless compiler, ontology and rules as data
 
 **Date:** 2026-12-09 · **Status:** research evaluation (PO question, pre-ADR);
-second pass clears the three final-stack gates ·
+second pass clears the three final-stack gates; Go compared and rejected with
+reasons ·
 **Companion:** [ADR-0019](../adr/0019-git-system-of-record-ladybug-query-view.md)
 (the substrate decision), the
 [persistence bake-off](persistence-bakeoff-2026.md) (the method),
@@ -366,6 +367,101 @@ reversible by contract. That leaves engineering risk, which arm E measures:
 Rust is a credible final stack for the engine and its surfaces, with the
 React UI unchanged until the dashboard rebuild.
 
+## Why not Go? (the counter-evaluation)
+
+Go clears two of the three gates and misses one, and it loses on the axis
+that motivated the evaluation. Its ecosystem was checked live the same way as
+Rust's (2026-12-09).
+
+### Where Go wins
+
+- **Build speed and developer velocity.** A full build and test cycle in
+  seconds, with gofmt, go vet and go test built in. The 2026 benchmark
+  comparisons say it plainly: "Go wins developer velocity, deployment story,
+  and the mental overhead of shipping something that has to be read by a
+  rotating team."
+- **Deployment defaults.** `CGO_ENABLED=0` static binaries and
+  cross-compilation for every target, with no musl toolchain dance.
+- **Supply chain.** go.sum plus the checksum database (a global transparency
+  log) out of the box, govulncheck official, and the Sigstore/cosign/SLSA
+  tooling itself is written in Go. Arguably the best supply-chain defaults of
+  any language.
+- **Standard library.** net/http is production-grade, crypto/ed25519 means
+  bundle signatures need no dependency, encoding/json sorts map keys, and
+  `embed` bakes the web assets into the binary.
+- **Go-first infrastructure.** Ollama, LocalAI, Dagger, Temporal, Kubernetes,
+  Terraform. A factory that later orchestrates containers in Go joins that
+  world natively.
+- **Official AI SDKs.** modelcontextprotocol/go-sdk (5,460★, updated today),
+  openai-go (3,563★), anthropic-sdk-go (1,266★), go-genai (1,217★); agent
+  frameworks eino (13,809★) and langchaingo (9,813★).
+- **A real symbolic toolkit.** google/mangle (3,008★) is Google's Datalog
+  with aggregation, function calls and optional type checking, embeddable as
+  a Go library; OPA/Rego (12,576★) is Datalog-derived and runs at cloud
+  policy scale; CEL (cel-go, 3,173★) covers deterministic expressions.
+  Backward chaining exists (ichiban/prolog, 742★) and RETE has a small engine
+  (grule, 2,541★, last push Feb 2026).
+
+### The comparison
+
+| Axis | Rust | Go |
+|---|---|---|
+| Artifact model in the type system | enums/ADTs, exhaustive match, no null; missing field = deserialization error | structs only, no sum types, no exhaustive switch; missing field = silent zero value |
+| Forward chaining | ascent, crepe, Nemo, datafrog | Mangle, OPA/Rego, CEL |
+| Backward chaining | scryer-prolog (2,484★, ISO conformance) | ichiban/prolog (742★) |
+| Constraints | z3 0.25, good_lp + HiGHS, egglog | OR-Tools "not planned"; Z3 via stale cgo wrappers; no MILP modeler |
+| Schema derivation | schemars derives from the types | struct tags + a validator library |
+| Determinism | BTreeMap + serde_jcs by contract | map iteration randomized by design; sort at every boundary |
+| Pipelines | Dagger and Restate Rust SDKs, dbsp | Dagger and Temporal are Go-first |
+| Full-stack | axum + Topcoat/Leptos + ts-rs/utoipa | net/http + templ (10,624★) + htmx/Datastar (5,311★) + huma + tygo (943★) |
+| CI build | cargo, slower cold builds | fastest builds, trivial static binaries |
+| Supply chain | cargo-deny, cargo-vet | sumdb, govulncheck, Sigstore |
+| Agent-tooling wave | Codex CLI, uv, ruff, rmcp | Ollama, Dagger, Temporal (the infrastructure layer) |
+
+### The gate Go misses
+
+Constraints. Google answered the Go-binding request with "not planned for
+the foreseeable future" (google/or-tools#953); what exists is WIP wrappers
+(gonzojive/or-tools-go) and a small cgo wrapper (bpowers/ortools). Z3 has Go
+bindings, but the maintained ones (mitchellh/go-z3, aclements/go-z3) date
+from 2018–2020 and need cgo. There is no good_lp-class MILP modeler in Go.
+Of the PO's three conditions, this is the one Go does not clear natively:
+SMT or MILP in Go means a sidecar or an unmaintained cgo binding. Facty's
+current constraint layer is simple guards, so the gap is deferrable — but
+"expensive to add later" is the wrong property for a final stack.
+
+### The type system, and what the port is for
+
+The compiler-as-verifier property is weakest exactly where facty needs it,
+in the artifact model and the rule interpreter:
+
+| Facty shape | Rust | Go |
+|---|---|---|
+| exactly one of `valueString` / `valueBool` / `valueNum` | enum with exhaustive match | struct with three pointers plus a runtime validator |
+| missing required field | deserialization error | silent zero value |
+| rule condition dispatch | exhaustive match; a new variant is a build failure | switch with a default |
+| null | no such value | nil pointers and nil interfaces |
+| artifact schema | derived from the types (schemars) | struct tags plus a validator library |
+
+Go's minimal type system is why its code is fast to read and write; it is
+also why it cannot be the static verifier the premise asks for. The 2026
+tradeoff writing reaches the same conclusion from benchmarks: Go for
+operational speed and distributed services, Rust for correctness-heavy
+components where the compiler has to be the last reviewer.
+
+### Verdict
+
+Go is the right answer to "run this factory as a service with the least
+operational friction." Rust is the right answer to "the compiler verifies
+the artifact and ontology model." The evaluation keeps Rust because the
+second sentence is the premise, and because the one gate Go misses is one of
+the three the PO named. Go stays a legitimate choice for the orchestration
+tier around the engine if a hosted service appears, since Dagger and
+Temporal are Go-first: a split of "Rust engine, Go plumbing" is a future
+shape, not a contradiction. On the frontend the languages do not separate —
+templ + htmx/Datastar is a mature server-rendered convention, arguably
+simpler than Topcoat, and tygo covers the TypeScript-binding path.
+
 ## The measured path (arm E of the bake-off)
 
 In the bake-off tradition: same corpora, same expected verdicts, vary the
@@ -434,7 +530,12 @@ Primary, live-verified 2026-12-09: crates.io API (every version, date, and
 download count in the table), GitHub API (stars, push dates, languages:
 openai/codex, astral-sh/uv, astral-sh/ruff, knowsys/nemo, rust-lang/datafrog,
 verus-lang/verus, EricLBuehler/mistral.rs, 0xPlaygrounds/rig,
-modelcontextprotocol/rust-sdk), tokio.rs Topcoat announcement (full text),
+modelcontextprotocol/rust-sdk; for the Go comparison:
+modelcontextprotocol/go-sdk, openai/openai-go, anthropics/anthropic-sdk-go,
+googleapis/go-genai, tmc/langchaingo, cloudwego/eino, google/mangle,
+open-policy-agent/opa, cel-expr/cel-go, hyperjumptech/grule-rule-engine,
+a-h/templ, starfederation/datastar, danielgtaylor/huma, go-git/go-git,
+ichiban/prolog, gzuidhof/tygo), tokio.rs Topcoat announcement (full text),
 genai and mistral.rs READMEs (full text, provider namespaces),
 modelcontextprotocol/rust-sdk repo.
 
@@ -450,4 +551,6 @@ AI Agent Infrastructure Changed Languages" (2026); the
 neurosymbolic-ai/symbolic-ai-engines comparison; AutoVerus (2409.13082),
 KVerus (2605.03822), and "Can LLMs Reason Like Automated Theorem Provers for
 Rust Verification?" (2603.18334); slsa.dev v1.2; restate.dev; lib.rs
-dagger-sdk.
+dagger-sdk; google/or-tools issue #953 (Go bindings not planned);
+mitchellh/go-z3 and aclements/go-z3; the 2026 Rust-vs-Go AI-infrastructure
+comparisons (dev.to benchmark piece; Saurabh Shukla's guide).
