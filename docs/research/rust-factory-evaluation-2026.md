@@ -1,6 +1,7 @@
 # The Rust factory evaluation — the engine as a stateless compiler, ontology and rules as data
 
-**Date:** 2026-12-09 · **Status:** research evaluation (PO question, pre-ADR) ·
+**Date:** 2026-12-09 · **Status:** research evaluation (PO question, pre-ADR);
+second pass clears the three final-stack gates ·
 **Companion:** [ADR-0019](../adr/0019-git-system-of-record-ladybug-query-view.md)
 (the substrate decision), the
 [persistence bake-off](persistence-bakeoff-2026.md) (the method),
@@ -244,14 +245,136 @@ byte-for-byte — floats and map ordering differ across runtimes.
    above). Mitigated by the table: every layer has a settled crate; none
    of them is exotic.
 
+## Second pass: Rust as the final stack — three gates
+
+The PO set three conditions for evaluating Rust as the final stack: forward
+and backward chaining, constraint solving, and a clear full-stack convention
+set including the frontend. Each is checked below against live sources
+(2026-12-09). These are feasibility gates; adoption still runs through arm E.
+
+### The trend behind the question
+
+The claim that Rust is becoming the default language for the deterministic
+layer under LLMs now has hard numbers:
+
+| Project | What it is | Rust proof (2026-12-09) |
+|---|---|---|
+| openai/codex | OpenAI's coding agent CLI, rewritten from TypeScript/Node to Rust (2025-06) | 137,768★, language Rust, pushed today |
+| astral-sh/uv | the Python package manager | 93,149★, Rust |
+| astral-sh/ruff | the Python linter and formatter | 51,907★, Rust |
+| rmcp | the official MCP SDK | 62M downloads |
+| mistral.rs | local open-weight inference | 7,923★, Rust |
+
+OSS Insight's 2026 survey measures the acceleration: Rust AI tools that
+averaged 25 stars/day in 2023–2024 average 404 stars/day in 2026, a 16x
+increase. The mechanism is the one the PO names: an install-free static
+binary, OS-level sandboxing, and a compiler that rejects classes of errors
+before anything runs — properties an LLM cannot supply to its own output.
+The strongest form of "the compiler as verifier" is the Verus line, where
+LLMs generate Rust proofs checked by a deterministic kernel (AutoVerus,
+2409.13082; KVerus, 2605.03822; arXiv 2603.18334); Verus itself is 4,081★
+and active.
+
+Calibration: the trend is strongest in the tooling layer — harnesses,
+executors, sandboxes, CLIs — not in model training or prompting. Rust is not
+replacing Python where models live; it is replacing Python and TypeScript
+where models are supervised and their output checked. Facty's engine is
+exactly such a checker.
+
+### Gate 1 — forward and backward chaining, and constraint solving
+
+Verdict: satisfied, with two honest gaps that do not touch facty's rule
+model.
+
+The baseline port is a hand-rolled typed fixpoint over sorted facts — the
+same algorithm as `engine.py` and `rules.py` (498 lines together, measured),
+no new dependency. Where packs want declarative rules, the Rust symbolic
+ecosystem covers both directions:
+
+| Need | Rust | Status (2026-12-09) |
+|---|---|---|
+| Forward chaining (Datalog), embedded in Rust | **ascent** 0.8.1 | active Aug 2026, 1M dl |
+| Compiled stratified Datalog | **crepe** 0.2.0 | quiet since Dec 2025, 537★ |
+| Datalog with existential rules and RDF/SPARQL datatypes | **Nemo** (TU Dresden) | 322★, active Dec 2026, Apache-2.0 |
+| Lightweight Datalog (the rustc lineage) | **datafrog** (rust-lang) | 916★, active Oct 2026 |
+| Backward chaining (SLD resolution) | **scryer-prolog** 0.10.0, WAM-based ISO Prolog | 2,484★, active Nov 2026 |
+| SMT constraints | **z3** 0.25.0 | 2.8M dl, active Nov 2026 |
+| Linear and mixed-integer programming | **good_lp** 1.16.0 + **HiGHS** 2.4.0 bindings | active Dec 2026 / Jul 2026 |
+| Equality saturation | **egglog** 3.0.0 | active Aug 2026 |
+
+The gaps: there is no mature CLIPS-class production-rule engine (the `rete`
+crate is a 2020 placeholder, `holmes` dates from 2017, `rule-engine` is an
+MQTT stream engine) and no pure-Rust OWL DL reasoner. Neither matters here:
+the rules are facty's own JSON artifact model, not Drools or OWL, and the
+fixpoint is small. Scryer also makes ADR-0012's Prolog dialect an in-process
+library instead of a shell-out to `swipl`.
+
+### Gate 2 — ontology and artifacts as data, persisted within pipelines
+
+Verdict: satisfied; this is ADR-0019 restated with Rust as the
+implementation language.
+
+- **Typed artifacts.** serde + schemars generate the JSON Schema from the
+  engine's own types, so the artifact model compiles into the binary;
+  artifacts stay JSON files committed to the branch at every turn.
+- **Identity and provenance.** blake3/sha2 digests plus Ed25519 signatures
+  give each artifact an identity; SLSA-style build provenance and
+  traceability — the vocabulary the AI Engineer software-factories hub
+  standardizes — map onto the same commits. The hub's test is the one to
+  borrow: a receiver must be able to tell which artifact a report belongs to.
+- **Pipelines as data.** The signed Pipeline/Step docs are executable step
+  configs; the data world's emerging equivalent is the executable data
+  contract (ODCS YAML moving between git review, engine tests and artifact
+  generation). The engine is the runner. When the factory needs container
+  pipelines, Dagger ships a Rust SDK; when long-running turns need
+  crash-resume, Restate ships a Rust SDK (durable execution, 4,805★, active).
+- **Incremental derivations.** dbsp 0.395.0 (Feldera's DBSP) gives
+  incremental view maintenance in Rust — the principled form of "recompute
+  only what the new fact touches", if the ratchet ever wants it.
+
+### Gate 3 — full-stack conventions, including the frontend
+
+Verdict: satisfied. The conventions are documented and stable enough to
+write down as the stack's rules.
+
+| Layer | Convention | Crate / version |
+|---|---|---|
+| Workspace | one cargo workspace, crates split by role (model · engine · cli · serve · mcp · web) | cargo |
+| Shared contract | one struct set → JSON Schema, TypeScript bindings, OpenAPI | schemars 1.2.3, **ts-rs** 12.0.1 (27.8M dl), **utoipa** 6.0.0 (73M dl) |
+| HTTP + SSE | axum + tower | 0.8.9 / 0.5.3 |
+| CLI | clap derive | 4.6.10 |
+| TUI (optional) | ratatui | 0.30.2 |
+| Errors | thiserror at layer boundaries, anyhow at the edges | 2.0.21 (2.07B dl) |
+| Postgres (ADR-0021 tier) | sqlx | 0.9.1 (213M dl) |
+| Tests | nextest + insta + proptest; coverage with llvm-cov | 0.9.152 / 1.49.0 / 1.12.0 / 0.9.4 |
+| Release | cargo-dist; static musl binary | 0.34.0 |
+| Supply chain | cargo-deny, cargo-vet, cargo-audit | active Nov–Dec 2026 |
+| Frontend, React path (ADR-0022) | keep the SPA; ts-rs emits the TS types from the Rust contract | — |
+| Frontend, Rust path | **Topcoat** 0.12.1, server-rendered, no WASM, no node in the image | Topcoat (Tokio team) |
+| Frontend, WASM SPA path | Leptos 0.9-rc + axum (the documented pairing) | 21.6k★ |
+
+The frontend needs no decision now: the React SPA is typed from the Rust
+contract via ts-rs, so the port cannot break it. If the dashboard rebuild
+wants all-Rust, Topcoat is the shortest path — server-rendered HTML, no
+WASM, matching the read-mostly dashboard and the zero-runtime-egress image.
+
+### Reading the three gates together
+
+All three clear on paper. The two symbolic gaps (no RETE crate, no Rust OWL
+reasoner) sit outside facty's rule model, and the frontend decision is
+reversible by contract. That leaves engineering risk, which arm E measures:
+Rust is a credible final stack for the engine and its surfaces, with the
+React UI unchanged until the dashboard rebuild.
+
 ## The measured path (arm E of the bake-off)
 
 In the bake-off tradition: same corpora, same expected verdicts, vary the
-engine. The Rust arm changes two things at once (language, and the removal of
-the query view) — the view removal rests on the earlier bake-off's own
-numbers (the 10-fact pilot: 0.16s embedded view, 0.03s Postgres; the 10k-fact
-bulk load: ~8s into LadybugDB). An in-process Rust index over committed JSON
-should land well under both; measured, not assumed.
+engine — the three feasibility gates above clear on paper, so this is the
+remaining decision procedure. The Rust arm changes two things at once
+(language, and the removal of the query view) — the view removal rests on the
+earlier bake-off's own numbers (the 10-fact pilot: 0.16s embedded view, 0.03s
+Postgres; the 10k-fact bulk load: ~8s into LadybugDB). An in-process Rust
+index over committed JSON should land well under both; measured, not assumed.
 
 | Corpus (unchanged) | What it proves for arm E |
 |---|---|
@@ -308,9 +431,12 @@ invariants move with the code, unchanged.
 ## Sources
 
 Primary, live-verified 2026-12-09: crates.io API (every version, date, and
-download count in the table), GitHub API (stars, push dates, licenses),
-tokio.rs Topcoat announcement (full text), genai and mistral.rs READMEs
-(full text, provider namespaces), modelcontextprotocol/rust-sdk repo.
+download count in the table), GitHub API (stars, push dates, languages:
+openai/codex, astral-sh/uv, astral-sh/ruff, knowsys/nemo, rust-lang/datafrog,
+verus-lang/verus, EricLBuehler/mistral.rs, 0xPlaygrounds/rig,
+modelcontextprotocol/rust-sdk), tokio.rs Topcoat announcement (full text),
+genai and mistral.rs READMEs (full text, provider namespaces),
+modelcontextprotocol/rust-sdk repo.
 
 Secondary, read for community pattern claims: ai.engineer World's Fair 2026
 schedule pages; the ai.engineer knowledge library's "Software factories"
@@ -318,4 +444,10 @@ topic entry (read in full); daily.dev "5 Trends That Defined AI Engineering
 at World's Fair 2026"; WorkOS interview "Zed's Anant Goel on evals, agent
 context, and the limits of git" (at the Fair); encore.dev "Best Rust
 Framework for Building AI Agents (2026)"; rig.rs and rustify.rs ecosystem
-overviews; thenewstack.io on Zed Delta.
+overviews; thenewstack.io on Zed Delta; InfoQ "Another Rust Rewrite: OpenAI's
+Codex CLI Goes Native" (2025-06); OSS Insight "The Rust Shift: How GitHub's
+AI Agent Infrastructure Changed Languages" (2026); the
+neurosymbolic-ai/symbolic-ai-engines comparison; AutoVerus (2409.13082),
+KVerus (2605.03822), and "Can LLMs Reason Like Automated Theorem Provers for
+Rust Verification?" (2603.18334); slsa.dev v1.2; restate.dev; lib.rs
+dagger-sdk.
