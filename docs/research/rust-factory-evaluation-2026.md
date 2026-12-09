@@ -497,6 +497,46 @@ MCP on rmcp) → sensing (genai) → per-bundle cutover → delete the Python
 engine when every bundle replays. Each crate used gets its rule-8 deps-log
 entry before the first line builds on it.
 
+**Slice 1 landed (2026-12-09).** The cleanroom workspace in `rust/` replays
+all seven signed bundles to their expected verdicts — derived sets, pruned
+hypotheses, ranking scores within 0.001, recommended tests, the phase-2
+drops, and a determinism replay — asserted by `cargo test`
+(`rust/crates/facty-cli/tests/selftest.rs`). The release binary is 1.6 MB and
+the seven-bundle selftest runs under the 10 ms resolution of `/usr/bin/time`
+on this host. Not yet ported: case and branch ops, sensing, serve/MCP, and
+the ops registry; the signed-bundle gate, the artifact model, the engine and
+the acceptance contract are the slice that proves the shape.
+
+## The harness loop: compiler errors as the corrective channel
+
+The direction once the stack is up: lean on the engine and the compiler to
+run more iteration loops, because every failure is already a typed,
+machine-readable message the harness can hand back to the model. Two loops,
+one property — the error channel is deterministic:
+
+1. **The code loop.** Coding agents get `cargo check`, `cargo test`, clippy
+   and the selftest as feedback. Rust's diagnostics are per-line, structured
+   and fast once the dependency graph is warm, so a failed generation is
+   cheap to retry, and the retry budget buys convergence rather than noise.
+   The compiler decides whether the loop continues; nothing here is
+   LLM-as-judge.
+2. **The knowledge loop (pack authoring).** An LLM proposes rules,
+   constraints and hypotheses as data; schemars' schema rejects malformed
+   documents; the engine replays the bundle's fixtures; failed expectations
+   (a hypothesis that should have been pruned, a score outside tolerance, a
+   non-deterministic replay) come back as structured diffs. The model edits
+   the data, never the engine — the ratchet's inductive step with a
+   compiler-grade error channel.
+
+The benchmark rewrite follows from the same shape. The auto-merge benchmark
+becomes case bundles plus fixtures plus expected verdicts: every scored
+decision carries deterministic provenance (artifact ids, rule ids, the
+derivation chain) and a trace on disk that replays without the model.
+Competitors relying on LLM-as-judge can quote a score; this benchmark
+replays the verdict. The claim to measure, not assert: false-positive
+changeset rejections at equal or better catch rate — the axis facty-bench
+already reports (191/191, zero false rejections).
+
 ## What stays untouched
 
 The signed bundle format and signatures (language-independent JSON +
