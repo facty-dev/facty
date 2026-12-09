@@ -56,3 +56,6 @@ web/dist/
 # Embedding vectors: runtime artifacts, machine-local (the sensing cache
 # is committed for replay; embeddings regenerate from facts on each run)
 tests/gate-corpus/.cache/embeddings/
+
+# Rust cleanroom build output
+/rust/target/

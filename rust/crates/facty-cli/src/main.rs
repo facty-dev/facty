@@ -1,0 +1,321 @@
+//! `facty-rs` — the cleanroom engine CLI.
+//!
+//! The first slice of the Rust port: signed-bundle verification, fixture
+//! replay, the deterministic engine, and the acceptance contract
+//! (`selftest`) that mirrors `./facty selftest` case for case.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use facty_bundle::{Bundle, load_facts};
+use facty_engine::{Pack, State, run_phase};
+
+#[derive(Parser)]
+#[command(
+    name = "facty-rs",
+    about = "Facty cleanroom engine (Rust) — evidence in, verdict out"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Verify a signed bundle: fingerprint, content hashes, Ed25519 signature
+    Verify { bundle: PathBuf },
+    /// Replay a facts fixture through the engine and print the verdict
+    Run {
+        bundle: PathBuf,
+        facts: PathBuf,
+        #[arg(long, default_value = "1")]
+        phase: String,
+        #[arg(long)]
+        case: Option<String>,
+    },
+    /// Acceptance: every signed bundle replays to its expected verdict,
+    /// deterministically (the contract `./facty selftest` asserts)
+    Selftest {
+        #[arg(long, default_value = "bundles")]
+        bundles: PathBuf,
+    },
+}
+
+fn main() -> Result<()> {
+    match Cli::parse().cmd {
+        Cmd::Verify { bundle } => {
+            let bundle = Bundle::load(&bundle)?;
+            println!(
+                "OK {}@{} fingerprint {} ({} files hashed)",
+                bundle.manifest.id,
+                bundle.manifest.version,
+                bundle.manifest.fingerprint,
+                bundle.manifest.contents.len()
+            );
+            Ok(())
+        }
+        Cmd::Run {
+            bundle,
+            facts,
+            phase,
+            case,
+        } => {
+            let bundle = Bundle::load(&bundle)?;
+            let pack = Pack::from_docs(&bundle.docs).map_err(anyhow::Error::msg)?;
+            let mut state = State::new();
+            state.insert_facts(load_facts(&facts)?);
+            let case = case.unwrap_or_else(|| bundle.manifest.id.clone());
+            let result = run_phase(&pack, &mut state, &case, &phase);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&result.verdict.to_doc())?
+            );
+            Ok(())
+        }
+        Cmd::Selftest { bundles } => selftest(&bundles),
+    }
+}
+
+// ── the acceptance contract, mirrored from src/facty/cli.py SELFTEST_CASES ──
+
+struct Expect {
+    derived: &'static [&'static str],
+    pruned: &'static [&'static str],
+    ranking: &'static [(&'static str, f64)],
+    rec: Option<&'static str>,
+}
+
+struct Expect2 {
+    winner: &'static str,
+    score: f64,
+}
+
+struct Case {
+    name: &'static str,
+    dir: &'static str,
+    p1_facts: &'static str,
+    p2_facts: Option<&'static str>,
+    p1: Expect,
+    p2: Option<Expect2>,
+}
+
+const CASES: &[Case] = &[
+    Case {
+        name: "attribution-silver-blaze",
+        dir: "attribution-silver-blaze",
+        p1_facts: "fixtures/facts.json",
+        p2_facts: Some("fixtures/facts-ledger.json"),
+        p1: Expect {
+            derived: &["d1", "d2", "d3"],
+            pruned: &["H1", "H4"],
+            ranking: &[("H2", 0.740), ("H3", 0.235)],
+            rec: Some("q1"),
+        },
+        p2: Some(Expect2 {
+            winner: "H3",
+            score: 0.735,
+        }),
+    },
+    Case {
+        name: "adjudication-phantom-invoice",
+        dir: "adjudication-phantom-invoice",
+        p1_facts: "fixtures/facts.json",
+        p2_facts: Some("fixtures/facts-trail.json"),
+        p1: Expect {
+            derived: &["d1", "d2", "d3", "d4"],
+            pruned: &["H3", "H4"],
+            ranking: &[("H2", 0.725), ("H1", 0.535)],
+            rec: Some("q1"),
+        },
+        p2: Some(Expect2 {
+            winner: "H1",
+            score: 0.935,
+        }),
+    },
+    Case {
+        name: "causation-three-am-outage",
+        dir: "causation-three-am-outage",
+        p1_facts: "fixtures/facts.json",
+        p2_facts: Some("fixtures/facts-postmortem.json"),
+        p1: Expect {
+            derived: &["d1", "d2", "d3"],
+            pruned: &["H2", "H4"],
+            ranking: &[("H1", 0.535), ("H3", 0.430)],
+            rec: Some("q1"),
+        },
+        p2: Some(Expect2 {
+            winner: "H3",
+            score: 0.830,
+        }),
+    },
+    Case {
+        name: "insurance-claim-fraud",
+        dir: "insurance-claim-fraud",
+        p1_facts: "fixtures/facts-staged.json",
+        p2_facts: None,
+        p1: Expect {
+            derived: &["d1", "d2", "d2b", "d3", "d4"],
+            pruned: &["H4"],
+            ranking: &[("H2", 0.630), ("H1", 0.625), ("H3", 0.620)],
+            rec: None,
+        },
+        p2: None,
+    },
+    Case {
+        name: "assembly-unpaid-invoice",
+        dir: "small-business-contract-claim",
+        p1_facts: "fixtures/facts-initial.json",
+        p2_facts: None,
+        p1: Expect {
+            derived: &["d1", "d2", "d3", "d4"],
+            pruned: &["H2", "H3"],
+            ranking: &[("H1", 0.750)],
+            rec: Some("q-written-complaint"),
+        },
+        p2: None,
+    },
+    Case {
+        name: "verification-nobid-contracts",
+        dir: "public-corruption-dossier",
+        p1_facts: "fixtures/facts-initial.json",
+        p2_facts: None,
+        p1: Expect {
+            derived: &["d1", "d2", "d3", "d4", "d5", "d6"],
+            pruned: &["H2", "H3"],
+            ranking: &[("H1", 0.950)],
+            rec: Some("q-emergency-declaration"),
+        },
+        p2: None,
+    },
+    Case {
+        name: "adjudication-epli-denial",
+        dir: "epli-coverage-demand",
+        p1_facts: "fixtures/facts-initial.json",
+        p2_facts: None,
+        p1: Expect {
+            derived: &["d1", "d2", "d3", "d4"],
+            pruned: &["H2", "H3"],
+            ranking: &[("H1", 0.950)],
+            rec: Some("q-insurer-notice-date"),
+        },
+        p2: None,
+    },
+];
+
+fn selftest(root: &Path) -> Result<()> {
+    let mut failures = 0;
+    for case in CASES {
+        match run_case(root, case) {
+            Ok(()) => println!("PASS {}", case.name),
+            Err(error) => {
+                failures += 1;
+                println!("FAIL {}: {error}", case.name);
+            }
+        }
+    }
+    if failures > 0 {
+        anyhow::bail!("SELFTEST FAIL — {failures} case(s) did not replay");
+    }
+    println!(
+        "SELFTEST PASS — every signed bundle replays to its expected verdict, deterministically"
+    );
+    Ok(())
+}
+
+fn run_case(root: &Path, case: &Case) -> Result<()> {
+    let dir = root.join(case.dir);
+    let bundle = Bundle::load(&dir).with_context(|| format!("load {}", dir.display()))?;
+    let pack = Pack::from_docs(&bundle.docs).map_err(anyhow::Error::msg)?;
+    let mut state = State::new();
+    state.insert_facts(load_facts(&dir.join(case.p1_facts))?);
+
+    let mut problems: Vec<String> = Vec::new();
+    let p1 = run_phase(&pack, &mut state, case.name, "1");
+
+    let derived: BTreeSet<&str> = p1.derived.iter().map(String::as_str).collect();
+    let expected: BTreeSet<&str> = case.p1.derived.iter().copied().collect();
+    if !expected.is_subset(&derived) {
+        problems.push(format!("p1 derived {:?}", p1.derived));
+    }
+
+    let pruned: BTreeSet<&str> = p1
+        .ranking
+        .iter()
+        .filter(|r| r.status == "pruned")
+        .map(|r| r.hypothesis.as_str())
+        .collect();
+    let expected_pruned: BTreeSet<&str> = case.p1.pruned.iter().copied().collect();
+    if pruned != expected_pruned {
+        problems.push(format!("p1 pruned {pruned:?}"));
+    }
+
+    let scores: BTreeMap<&str, f64> = p1
+        .ranking
+        .iter()
+        .map(|r| (r.hypothesis.as_str(), r.score))
+        .collect();
+    for (hypothesis, want) in case.p1.ranking {
+        match scores.get(hypothesis) {
+            Some(got) if (got - want).abs() < 0.001 => {}
+            other => problems.push(format!("p1 score {hypothesis}: {other:?} != {want}")),
+        }
+    }
+    for pair in case.p1.ranking.windows(2) {
+        let first = scores.get(pair[0].0).copied().unwrap_or(0.0);
+        let second = scores.get(pair[1].0).copied().unwrap_or(0.0);
+        if first <= second {
+            problems.push(format!(
+                "p1 ranking not descending: {} ({first}) <= {} ({second})",
+                pair[0].0, pair[1].0
+            ));
+        }
+    }
+    if p1.recommended.as_deref() != case.p1.rec {
+        problems.push(format!("p1 rec {:?}", p1.recommended));
+    }
+
+    match &case.p2 {
+        Some(expect2) => {
+            state.insert_facts(load_facts(&dir.join(case.p2_facts.unwrap()))?);
+            let p2 = run_phase(&pack, &mut state, case.name, "2");
+            if p2.winner.as_deref() != Some(expect2.winner) {
+                problems.push(format!("p2 winner {:?}", p2.winner));
+            }
+            let score = p2
+                .ranking
+                .iter()
+                .find(|r| r.hypothesis == expect2.winner)
+                .map(|r| r.score)
+                .unwrap_or(f64::NAN);
+            if (score - expect2.score).abs() >= 0.001 {
+                problems.push(format!("p2 score {score} != {}", expect2.score));
+            }
+            let replay = run_phase(&pack, &mut state, case.name, "2b");
+            let a = serde_json::to_string(&p2.verdict.to_doc())?;
+            let b = serde_json::to_string(&replay.verdict.to_doc())?
+                .replace("-2b", "-2")
+                .replace("\"2b\"", "\"2\"");
+            if a != b {
+                problems.push("verdict not deterministic on replay".into());
+            }
+        }
+        None => {
+            let replay = run_phase(&pack, &mut state, case.name, "1b");
+            let a = serde_json::to_string(&p1.verdict.to_doc())?;
+            let b = serde_json::to_string(&replay.verdict.to_doc())?
+                .replace("-1b", "-1")
+                .replace("\"1b\"", "\"1\"");
+            if a != b {
+                problems.push("verdict not deterministic on replay".into());
+            }
+        }
+    }
+
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        anyhow::bail!("{}", problems.join("; "))
+    }
+}

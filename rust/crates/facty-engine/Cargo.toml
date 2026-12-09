@@ -1,0 +1,10 @@
+[package]
+name = "facty-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+facty-model = { path = "../facty-model" }
+serde_json = { workspace = true }
+sha1 = { workspace = true }

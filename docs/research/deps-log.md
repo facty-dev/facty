@@ -675,3 +675,42 @@ Mapping against ADR-0019/0020, recorded so the decision stays clean:
   (Postgres as system of record) — rejected for the artifact layer.
 - Local/dev shape unchanged: embedded file per case stays the
   simplest; pg_ladybug is an ops-tier option, not a default.
+
+## Rust cleanroom (slice 1) — crates, versions, verification (2026-12-09)
+
+Scope: the first vertical slice of the Rust port — the `rust/` workspace with
+`facty-model` (typed artifact model + schemars), `facty-engine` (chain →
+prune → rank → verdict), `facty-bundle` (manifest + content hashes + Ed25519
+verification), `facty-cli` (`facty-rs verify|run|selftest`). Rule-8 status:
+versions and the API facts the slice relies on are logged here; the full docs
+read for each crate is owed before the port grows (debt noted below).
+
+Versions resolved (Cargo.lock, 2026-12-09): serde 1, serde_json 1, schemars
+1.2.3, sha1 0.10.7, sha2 0.10.9, base64 0.22, ed25519-dalek 3.0.0, clap
+4.6.10, anyhow 1, thiserror 2.
+
+Facts that touch the code (verified live, not from snippets):
+
+- **Canonical manifest bytes.** Python signs `json.dumps(manifest,
+  sort_keys=True, separators=(",", ":"))`; serde_json's default map is a
+  BTreeMap and `to_vec` is compact, so the bytes match for the ASCII-only
+  manifests we ship. Verified by verifying all seven signed bundles
+  (fingerprint + content hashes + Ed25519) — `facty-rs selftest`.
+- **ed25519-dalek 3.0.0:** `VerifyingKey::from_bytes(&[u8; 32])` +
+  `verify_strict(message, &Signature)`; `Signature::from_bytes(&[u8; 64])`.
+- **serde behaviour used:** missing required fields are errors (asserted in
+  `facty-model` tests); unknown fields are ignored; `#[serde(flatten)]` keeps
+  the JSON-LD value trio flat (`valueString`/`valueBool`/`valueNum`).
+- **The `@type` discriminator** is not carried in the typed structs; it is
+  re-attached at the artifact boundary (`Verdict::to_doc`), matching
+  `schema.py`'s Verdict/Ranking classes.
+
+Verified 2026-12-09: `cargo test` (10 tests incl. the 7-bundle acceptance
+test), `facty-rs selftest` → 7/7 PASS, release binary 1.6 MB, the
+seven-bundle selftest under the 10 ms resolution of `/usr/bin/time`.
+
+Owed before the port grows: read the official docs for serde, ed25519-dalek,
+clap, sha2 and base64 end to end (the API shapes above came from compiling
+plus the acceptance test, not full docs reading); add rustfmt/clippy to CI
+(both now installed locally and clean); re-verify the canonical-JSON
+equivalence if any manifest field ever becomes non-ASCII.

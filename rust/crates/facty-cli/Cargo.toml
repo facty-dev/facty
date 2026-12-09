@@ -1,0 +1,16 @@
+[package]
+name = "facty-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "facty-rs"
+path = "src/main.rs"
+
+[dependencies]
+facty-bundle = { path = "../facty-bundle" }
+facty-engine = { path = "../facty-engine" }
+serde_json = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
