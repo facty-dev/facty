@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-09 · **Status:** research evaluation (PO question, pre-ADR);
 second pass clears the three final-stack gates; Go compared and rejected with
-reasons ·
+reasons; **PO direction (2026-12-09): Rust is the leading candidate — adoption
+gated by arm E** ·
 **Companion:** [ADR-0019](../adr/0019-git-system-of-record-ladybug-query-view.md)
 (the substrate decision), the
 [persistence bake-off](persistence-bakeoff-2026.md) (the method),
