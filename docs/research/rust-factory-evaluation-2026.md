@@ -542,6 +542,18 @@ scoring shape as the Python bench; on the mechanical rung it reports 6/30
 with 24 abstentions and 10 misses — the keyless mode's honest ceiling, and
 why the sensed claims (R5) are the next slice.
 
+**Sensed path landed (2026-12-09).** R5 is ported with cache replay: the
+description and per-file coverage prompts are byte-identical to the Python
+(the cache key is `sha256("pydantic|text|<prompt>")[:16]`), so
+`facty-rs gate <case> --cache <dir>` decides without a model call. Full-gate
+parity holds on every express case whose claims are cached (7/7 exact
+verdict/reasons/summary); the other 22 cases fail closed on missing entries,
+because their cached prompts predate the current gate version. That is the
+real blocker for the head-to-head: one bounded live sensing pass per corpus
+populates the cache for both engines, after which the comparison is keyless
+again. The naive adversary's recorded rows are in `facty-bench/runs/` and the
+Rust harness can score them beside `F_rs` once the corpus is re-sensed.
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to

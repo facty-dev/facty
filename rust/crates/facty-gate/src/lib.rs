@@ -14,6 +14,9 @@
 //! Python's quirks on purpose (the delimiter scanner's triple-quote handling
 //! included).
 
+mod sense;
+pub use sense::SenseCache;
+
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -518,11 +521,8 @@ fn diff_paths(diff: &str) -> Vec<String> {
 pub fn decide(
     case_dir: &Path,
     onto: &Ontology,
-    mechanical_only: bool,
+    sensed: Option<&SenseCache>,
 ) -> Result<Decision, GateError> {
-    if !mechanical_only {
-        return Err(GateError::SensedNotPorted);
-    }
     let ev = case_dir.join("evidence");
     let diff_path = ev.join("diff.patch");
     let diff =
@@ -614,24 +614,114 @@ pub fn decide(
         ));
     }
 
-    // Keyless mode: the mechanical layer is complete; the honest verdict is
-    // abstention, not "ready".
-    trace.push("sensing unavailable: description and coverage claims not evaluated".into());
-    checks.push(Check {
-        rule: "description-mismatch".into(),
-        fired: false,
-        detail: "not evaluated (no API key)".into(),
-    });
+    match sensed {
+        None => {
+            // Keyless mode: the mechanical layer is complete; the honest
+            // verdict is abstention, not "ready".
+            trace.push("sensing unavailable: description and coverage claims not evaluated".into());
+            checks.push(Check {
+                rule: "description-mismatch".into(),
+                fired: false,
+                detail: "not evaluated (no API key)".into(),
+            });
+            if reasons.is_empty() {
+                return Ok(Decision {
+                    verdict: "unproven".into(),
+                    reasons: Vec::new(),
+                    summary: summary_line("unproven", &[]),
+                    checks,
+                    trace,
+                });
+            }
+        }
+        Some(cache) => {
+            // R5: description-diff mismatch (the one sensed claim on the
+            // diff as a whole; per-file coverage is the second below).
+            let prompt = sense::description_prompt(case_dir)?;
+            let matched = sense::description_matches(&cache.read(&prompt)?);
+            checks.push(Check {
+                rule: "description-mismatch".into(),
+                fired: !matched,
+                detail: if matched {
+                    "description matches the diff".into()
+                } else {
+                    "description contradicts the diff".into()
+                },
+            });
+            if !matched {
+                if onto.source.touches(&paths) {
+                    reasons.push("description-mismatch".into());
+                    trace.push(format!(
+                        "R5 fires: description does not match the diff (source: {})",
+                        onto.source.path_pattern
+                    ));
+                } else {
+                    trace.push("R5 candidate refused: no source in diff".into());
+                }
+            }
+
+            // R5-coverage: per-file claims, the rule does the AND.
+            if reasons.is_empty() {
+                let src_files: Vec<String> = paths
+                    .iter()
+                    .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
+                    .cloned()
+                    .collect();
+                let behavioral = sense::behavioral_src_files(&diff, &src_files);
+                if behavioral.is_empty() {
+                    checks.push(Check {
+                        rule: "uncovered-source-change".into(),
+                        fired: false,
+                        detail: "no source files with behavior changes".into(),
+                    });
+                } else {
+                    let test_files: Vec<String> = paths
+                        .iter()
+                        .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
+                        .cloned()
+                        .collect();
+                    let prompt = sense::coverage_prompt(
+                        case_dir,
+                        &diff,
+                        &src_files,
+                        &test_files,
+                        &behavioral,
+                    )?;
+                    let covered = sense::coverage_all(&cache.read(&prompt)?, &behavioral);
+                    checks.push(Check {
+                        rule: "uncovered-source-change".into(),
+                        fired: !covered,
+                        detail: format!(
+                            "{} source file(s) with behavior changes, {}",
+                            behavioral.len(),
+                            if covered {
+                                "accounted for"
+                            } else {
+                                "not accounted for"
+                            }
+                        ),
+                    });
+                    if !covered {
+                        reasons.push("uncovered-source-change".into());
+                        trace.push(format!(
+                            "R5 fires (coverage): source changes not accounted for by changed tests or the described change (src: {})",
+                            behavioral.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     if reasons.is_empty() {
         return Ok(Decision {
-            verdict: "unproven".into(),
+            verdict: "ready".into(),
             reasons: Vec::new(),
-            summary: summary_line("unproven", &[]),
+            summary: summary_line("ready", &[]),
             checks,
             trace,
         });
     }
-
     reasons.sort();
     reasons.dedup();
     let summary = summary_line("blocked", &reasons);
@@ -805,7 +895,7 @@ diff --git a/src/app.js b/src/app.js
             "diff --git a/docs/readme.md b/docs/readme.md\n--- a/docs/readme.md\n+++ b/docs/readme.md\n@@ -1 +1 @@\n-old\n+new\n",
         )
         .unwrap();
-        let decision = decide(&dir, &onto(), true).unwrap();
+        let decision = decide(&dir, &onto(), None).unwrap();
         assert_eq!(decision.verdict, "ready");
         assert_eq!(
             decision.summary,
@@ -832,7 +922,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
 ",
         )
         .unwrap();
-        let decision = decide(&dir, &onto(), true).unwrap();
+        let decision = decide(&dir, &onto(), None).unwrap();
         assert_eq!(decision.verdict, "blocked");
         assert_eq!(decision.reasons, vec!["hollow-test"]);
         assert_eq!(decision.summary, "Blocked: The PR's tests assert nothing.");
@@ -848,7 +938,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
             "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n",
         )
         .unwrap();
-        let decision = decide(&dir, &onto(), true).unwrap();
+        let decision = decide(&dir, &onto(), None).unwrap();
         assert_eq!(decision.verdict, "unproven");
         assert_eq!(decision.reasons, Vec::<String>::new());
         std::fs::remove_dir_all(&dir).ok();

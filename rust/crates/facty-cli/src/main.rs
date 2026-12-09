@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
-use facty_gate::{Ontology, decide};
+use facty_gate::{Ontology, SenseCache, decide};
 use facty_git::TargetRepo;
 use facty_store::Store;
 
@@ -64,6 +64,9 @@ enum Cmd {
         case: PathBuf,
         #[arg(long)]
         ontology: PathBuf,
+        /// Keyless replay: read sensed claims from this cache directory
+        #[arg(long)]
+        cache: Option<PathBuf>,
         #[arg(long)]
         mechanical_only: bool,
     },
@@ -186,10 +189,21 @@ fn main() -> Result<()> {
         Cmd::Gate {
             case,
             ontology,
+            cache,
             mechanical_only,
         } => {
             let onto = Ontology::load(&ontology)?;
-            let decision = decide(&case, &onto, mechanical_only)?;
+            let sensed = if mechanical_only {
+                None
+            } else {
+                let dir = cache.as_deref().ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "--cache <dir> is required for the sensed gate (or pass --mechanical-only)"
+                    )
+                })?;
+                Some(SenseCache::new(dir))
+            };
+            let decision = decide(&case, &onto, sensed.as_ref())?;
             println!("{}", serde_json::to_string_pretty(&decision)?);
             Ok(())
         }
