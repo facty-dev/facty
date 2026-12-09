@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
+use facty_store::Store;
 
 #[derive(Parser)]
 #[command(
@@ -40,6 +41,63 @@ enum Cmd {
     Selftest {
         #[arg(long, default_value = "bundles")]
         bundles: PathBuf,
+    },
+    /// Store operations (the git-backed case database)
+    Store {
+        #[command(subcommand)]
+        cmd: StoreCmd,
+    },
+    /// Case operations (case = branch, worktree per case)
+    Case {
+        #[command(subcommand)]
+        cmd: CaseCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum StoreCmd {
+    /// Create a store repo (git init + .gitignore + initial commit)
+    Init { dir: PathBuf },
+}
+
+#[derive(Subcommand)]
+enum CaseCmd {
+    /// Create a case branch + worktree from a verified signed bundle
+    Create {
+        id: String,
+        #[arg(long)]
+        bundle: PathBuf,
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
+    },
+    /// List cases (branches under case/)
+    List {
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
+    },
+    /// Merge evidence facts into the case and commit
+    AddFacts {
+        id: String,
+        #[arg(long)]
+        facts: PathBuf,
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
+    },
+    /// Run the engine on the case, commit the result, print the verdict
+    Run {
+        id: String,
+        #[arg(long, default_value = "1")]
+        phase: String,
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
+    },
+    /// Print the committed verdict of a phase
+    Verdict {
+        id: String,
+        #[arg(long, default_value = "1")]
+        phase: String,
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
     },
 }
 
@@ -75,6 +133,54 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Selftest { bundles } => selftest(&bundles),
+        Cmd::Store { cmd } => match cmd {
+            StoreCmd::Init { dir } => {
+                let store = Store::init(&dir)?;
+                println!("store initialized at {}", store.root().display());
+                Ok(())
+            }
+        },
+        Cmd::Case { cmd } => match cmd {
+            CaseCmd::Create { id, bundle, store } => {
+                let bundle = Bundle::load(&bundle)?;
+                let store = Store::open(&store)?;
+                let path = store.create_case(&id, &bundle)?;
+                println!("created case {id} at {}", path.display());
+                Ok(())
+            }
+            CaseCmd::List { store } => {
+                let store = Store::open(&store)?;
+                for id in store.list_cases()? {
+                    println!("{id}");
+                }
+                Ok(())
+            }
+            CaseCmd::AddFacts { id, facts, store } => {
+                let store = Store::open(&store)?;
+                let added = store.add_facts(&id, load_facts(&facts)?)?;
+                println!("added {added} fact(s) to {id}");
+                Ok(())
+            }
+            CaseCmd::Run { id, phase, store } => {
+                let store = Store::open(&store)?;
+                let files = store.read_case(&id)?;
+                let mut state = files.state();
+                let result = run_phase(&files.pack, &mut state, &id, &phase);
+                let verdict = result.verdict.to_doc();
+                match store.write_run(&id, &phase, &state, &verdict)? {
+                    facty_store::WriteOutcome::Committed => {}
+                    facty_store::WriteOutcome::Unchanged => eprintln!("replay: no changes"),
+                }
+                println!("{}", serde_json::to_string_pretty(&verdict)?);
+                Ok(())
+            }
+            CaseCmd::Verdict { id, phase, store } => {
+                let store = Store::open(&store)?;
+                let verdict = store.read_verdict(&id, &phase)?;
+                println!("{}", serde_json::to_string_pretty(&verdict)?);
+                Ok(())
+            }
+        },
     }
 }
 

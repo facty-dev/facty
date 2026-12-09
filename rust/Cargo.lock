@@ -267,6 +267,7 @@ dependencies = [
  "clap",
  "facty-bundle",
  "facty-engine",
+ "facty-store",
  "serde_json",
 ]
 
@@ -286,6 +287,18 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "facty-store"
+version = "0.1.0"
+dependencies = [
+ "facty-bundle",
+ "facty-engine",
+ "facty-model",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

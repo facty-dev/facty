@@ -249,16 +249,51 @@ pub fn doc_type(doc: &Value) -> Option<&str> {
     doc.get("@type").and_then(Value::as_str)
 }
 
+fn tagged(mut value: Value, tag: &str) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("@type".into(), Value::String(tag.into()));
+    }
+    value
+}
+
+impl Fact {
+    /// The committed artifact shape: `@type` re-attached at the boundary.
+    pub fn to_doc(&self) -> Value {
+        tagged(serde_json::to_value(self).expect("fact serializes"), "Fact")
+    }
+}
+
+impl Derivation {
+    /// The committed artifact shape: `@type` re-attached at the boundary.
+    pub fn to_doc(&self) -> Value {
+        tagged(
+            serde_json::to_value(self).expect("derivation serializes"),
+            "Derivation",
+        )
+    }
+}
+
+impl Question {
+    /// The committed artifact shape. `tag` is "OpenQuestion" for runtime
+    /// questions and "Question" for pack-level ones.
+    pub fn to_doc(&self, tag: &str) -> Value {
+        tagged(
+            serde_json::to_value(self).expect("question serializes"),
+            tag,
+        )
+    }
+}
+
 impl Verdict {
     /// The committed artifact shape: `@type` tags on the verdict and on each
     /// ranking entry, matching `schema.py`'s Verdict/Ranking classes. The
     /// structs carry the content; the discriminator is re-attached here, the
     /// single boundary where a verdict becomes a document.
     pub fn to_doc(&self) -> Value {
-        let mut doc = serde_json::to_value(self).expect("verdict serializes");
-        if let Some(object) = doc.as_object_mut() {
-            object.insert("@type".into(), Value::String("Verdict".into()));
-        }
+        let mut doc = tagged(
+            serde_json::to_value(self).expect("verdict serializes"),
+            "Verdict",
+        );
         if let Some(ranking) = doc.get_mut("ranking").and_then(Value::as_array_mut) {
             for entry in ranking {
                 if let Some(object) = entry.as_object_mut() {

@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 facty-bundle = { path = "../facty-bundle" }
 facty-engine = { path = "../facty-engine" }
+facty-store = { path = "../facty-store" }
 serde_json = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }

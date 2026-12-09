@@ -507,6 +507,17 @@ on this host. Not yet ported: case and branch ops, sensing, serve/MCP, and
 the ops registry; the signed-bundle gate, the artifact model, the engine and
 the acceptance contract are the slice that proves the shape.
 
+**Slice 2 landed (2026-12-09).** The store layer now runs on git in Rust:
+`facty-rs store init` creates the repository, `case create` verifies a signed
+bundle and opens a `case/<id>` branch with a worktree, `case add-facts`
+commits evidence, and `case run` commits facts, derivations, open questions
+and the verdict — replay is checkout, a re-run of the same phase is
+byte-identical, and a tampered bundle is refused before anything is written
+(asserted end to end in `rust/crates/facty-cli/tests/case_store.rs`). Case
+state lives where ADR-0019 says it does:
+`cases/<id>/{case,facts,derivations,questions}.json`, `pack/*.json`,
+`verdicts/<phase>.json`, on the branch.
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to
