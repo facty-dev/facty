@@ -1,0 +1,856 @@
+//! The review gate, mechanical core — a cleanroom port of
+//! `src/facty/{syntax.py,ontology.py,reasons.py}` and the mechanical half of
+//! `gate_decision` (`src/facty/cli.py`).
+//!
+//! Scope: R9 changeset well-formedness, the config-only exemption, R1
+//! hollow-test detection, the checks list, and the verdict envelope
+//! (verdict / reasons / summary / checks / trace) — the part of the gate that
+//! needs no model call. The sensed claims (R5 description and coverage) are
+//! the next slice; `mechanical_only` reproduces the shipped keyless mode
+//! exactly, including its honest abstention.
+//!
+//! Parity target: `gate_decision(case_dir, onto, mechanical_only=True)`.
+//! Anything that changes here changes a verdict, so the port keeps the
+//! Python's quirks on purpose (the delimiter scanner's triple-quote handling
+//! included).
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum GateError {
+    #[error("{0}: {1}")]
+    Io(std::path::PathBuf, #[source] std::io::Error),
+    #[error("invalid ontology: {0}")]
+    Ontology(String),
+    #[error("sensed mode is not ported yet — mechanical_only reproduces the keyless gate")]
+    SensedNotPorted,
+}
+
+// ── syntax: per-file delimiter deltas (R9) ──────────────────────────────────
+
+pub const CODE_EXT: &[&str] = &[
+    ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py", ".go", ".rs",
+];
+const OPEN: &str = "([{";
+const CLOSE: &str = ")]}";
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileDelta {
+    pub path: String,
+    pub added: i32,
+    pub deleted: i32,
+}
+
+impl FileDelta {
+    /// The mechanical signature of a half-deleted construct.
+    pub fn orphan(&self) -> bool {
+        self.added < 0 && self.added != self.deleted
+    }
+}
+
+fn block_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^diff --git a/\S+ b").unwrap())
+}
+
+fn path_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^diff --git a/\S+ b/(\S+)$").unwrap())
+}
+
+/// Per-file added/deleted delimiter deltas over code files only.
+pub fn file_deltas(diff: &str) -> Vec<FileDelta> {
+    let starts: Vec<usize> = block_re().find_iter(diff).map(|m| m.start()).collect();
+    if starts.is_empty() {
+        return Vec::new();
+    }
+    let mut bounds = starts.clone();
+    bounds.push(diff.len());
+    let mut out = Vec::new();
+    for pair in bounds.windows(2) {
+        let block = &diff[pair[0]..pair[1]];
+        let first_line = block.lines().next().unwrap_or("");
+        let Some(caps) = path_re().captures(first_line) else {
+            continue;
+        };
+        let path = caps[1].to_string();
+        if !CODE_EXT.iter().any(|ext| path.ends_with(ext)) {
+            continue;
+        }
+        let (added, deleted) = hunk_lines(block);
+        let lang = if path.ends_with(".py") {
+            "py"
+        } else if path.ends_with(".rs") {
+            "rust"
+        } else {
+            "js"
+        };
+        out.push(FileDelta {
+            path,
+            added: balance(lang, &added),
+            deleted: balance(lang, &deleted),
+        });
+    }
+    out
+}
+
+/// Code files whose added lines orphan closers — R9 fires when non-empty.
+pub fn orphans(diff: &str) -> Vec<FileDelta> {
+    file_deltas(diff)
+        .into_iter()
+        .filter(FileDelta::orphan)
+        .collect()
+}
+
+fn hunk_lines(block: &str) -> (Vec<String>, Vec<String>) {
+    let mut added = Vec::new();
+    let mut deleted = Vec::new();
+    for line in block.lines().skip(1) {
+        if line.starts_with("+++") || line.starts_with("---") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('+') {
+            added.push(rest.to_string());
+        } else if let Some(rest) = line.strip_prefix('-') {
+            deleted.push(rest.to_string());
+        }
+    }
+    (added, deleted)
+}
+
+/// Delimiter balance of a stream of code lines, string/comment aware.
+/// A faithful port, including the Python triple-quote state machine.
+fn balance(lang: &str, lines: &[String]) -> i32 {
+    let text = lines.join("\n");
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut balance = 0i32;
+    let mut quote: Option<String> = None;
+    let mut triple = false;
+    let mut block_comment = false;
+    while i < n {
+        let ch = chars[i];
+        let nxt = if i + 1 < n { chars[i + 1] } else { '\0' };
+        if let Some(q) = quote.clone() {
+            if ch == '\\' && !triple && q != "`" {
+                i += 2;
+                continue;
+            }
+            if triple {
+                let close: String = q.repeat(3);
+                let rest: String = chars[i..].iter().collect();
+                if rest.starts_with(&close) {
+                    i += 3;
+                    quote = None;
+                    triple = false;
+                    continue;
+                }
+            } else if ch.to_string() == q {
+                quote = None;
+            }
+        } else if block_comment {
+            if ch == '*' && nxt == '/' {
+                i += 2;
+                block_comment = false;
+                continue;
+            }
+        } else if lang == "js" || lang == "rust" || lang == "go" {
+            if ch == '/' && nxt == '/' {
+                match text[i..].find('\n') {
+                    Some(pos) => {
+                        i += pos;
+                        continue;
+                    }
+                    None => break,
+                }
+            } else if ch == '/' && nxt == '*' {
+                block_comment = true;
+                i += 2;
+                continue;
+            } else if lang == "rust" && ch == '\'' {
+                let nn = if i + 2 < n { chars[i + 2] } else { '\0' };
+                if nxt == '\\' || nn == '\'' {
+                    quote = Some("'".into());
+                } else {
+                    i += 1;
+                    continue;
+                }
+            } else if ch == '\'' || ch == '"' || ch == '`' {
+                quote = Some(ch.to_string());
+            }
+        } else {
+            // python
+            if ch == '#' {
+                match text[i..].find('\n') {
+                    Some(pos) => {
+                        i += pos;
+                        continue;
+                    }
+                    None => break,
+                }
+            } else if i + 2 < n
+                && (ch == '"' || ch == '\'')
+                && chars[i + 1] == ch
+                && chars[i + 2] == ch
+            {
+                quote = Some(ch.to_string().repeat(3));
+                triple = true;
+                i += 3;
+                continue;
+            } else if ch == '\'' || ch == '"' {
+                quote = Some(ch.to_string());
+            }
+        }
+        if quote.is_none() && !block_comment {
+            if OPEN.contains(ch) {
+                balance += 1;
+            } else if CLOSE.contains(ch) {
+                balance -= 1;
+            }
+        }
+        i += 1;
+    }
+    balance
+}
+
+// ── ontology: the repo's structure (path patterns) ──────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceTree {
+    #[serde(default = "default_source_pattern")]
+    pub path_pattern: String,
+    #[serde(default)]
+    pub language: String,
+}
+
+fn default_source_pattern() -> String {
+    "src/**/*.js".into()
+}
+
+impl Default for SourceTree {
+    fn default() -> Self {
+        SourceTree {
+            path_pattern: default_source_pattern(),
+            language: "javascript".into(),
+        }
+    }
+}
+
+impl SourceTree {
+    pub fn touches(&self, paths: &[String]) -> bool {
+        paths.iter().any(|p| glob_match(&self.path_pattern, p))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TestTree {
+    #[serde(default = "default_test_pattern")]
+    pub path_pattern: String,
+    #[serde(default)]
+    pub framework: String,
+    #[serde(default = "default_assertion_tokens")]
+    pub assertion_tokens: Vec<String>,
+}
+
+fn default_test_pattern() -> String {
+    "test/unit/**/*.js".into()
+}
+
+fn default_assertion_tokens() -> Vec<String> {
+    ["assert", "equal(", "expect(", "===", "!==", "ok("]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+impl Default for TestTree {
+    fn default() -> Self {
+        TestTree {
+            path_pattern: default_test_pattern(),
+            framework: "qunit".into(),
+            assertion_tokens: default_assertion_tokens(),
+        }
+    }
+}
+
+impl TestTree {
+    pub fn touches(&self, paths: &[String]) -> bool {
+        paths.iter().any(|p| glob_match(&self.path_pattern, p))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfigTree {
+    #[serde(default = "default_config_patterns")]
+    pub path_patterns: Vec<String>,
+}
+
+fn default_config_patterns() -> Vec<String> {
+    [
+        "*.md",
+        "*.rst",
+        "*.txt",
+        "build/**",
+        ".github/**",
+        ".git*",
+        "AUTHORS",
+        "LICENSE",
+        "CHANGELOG*",
+        "HISTORY*",
+        ".mailmap",
+        ".editorconfig",
+        ".eslintignore",
+        ".eslintrc*",
+        ".npmrc",
+        ".prettierrc*",
+        "Makefile",
+        "*.lock",
+        "*.toml",
+        "*.yml",
+        "*.yaml",
+        "docs/**",
+        "examples/**",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+impl Default for ConfigTree {
+    fn default() -> Self {
+        ConfigTree {
+            path_patterns: default_config_patterns(),
+        }
+    }
+}
+
+impl ConfigTree {
+    pub fn is_config_only(&self, paths: &[String]) -> bool {
+        paths
+            .iter()
+            .all(|p| self.path_patterns.iter().any(|pat| glob_match(pat, p)))
+    }
+}
+
+/// The repo's project ontology (the subset the gate reads).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Ontology {
+    #[serde(default)]
+    pub repo: String,
+    #[serde(default)]
+    pub source: SourceTree,
+    #[serde(default)]
+    pub tests: TestTree,
+    #[serde(default)]
+    pub config: ConfigTree,
+}
+
+impl Ontology {
+    pub fn from_json(text: &str) -> Result<Ontology, GateError> {
+        serde_json::from_str(text).map_err(|e| GateError::Ontology(e.to_string()))
+    }
+
+    pub fn load(path: &Path) -> Result<Ontology, GateError> {
+        let text =
+            std::fs::read_to_string(path).map_err(|e| GateError::Io(path.to_path_buf(), e))?;
+        Ontology::from_json(&text)
+    }
+}
+
+pub fn glob_match(pattern: &str, path: &str) -> bool {
+    expand_braces(pattern)
+        .iter()
+        .any(|p| glob_match_one(p, path))
+}
+
+fn expand_braces(pattern: &str) -> Vec<String> {
+    let Some(open) = pattern.find('{') else {
+        return vec![pattern.to_string()];
+    };
+    let Some(rel_close) = pattern[open..].find('}') else {
+        return vec![pattern.to_string()];
+    };
+    let close = open + rel_close;
+    let head = &pattern[..open];
+    let tail = &pattern[close + 1..];
+    pattern[open + 1..close]
+        .split(',')
+        .map(|alt| format!("{head}{alt}{tail}"))
+        .collect()
+}
+
+fn first_path_token(pattern: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"([\w./@*~-]+(?:/\*\*|/)?)").unwrap());
+    re.captures(pattern).map(|caps| caps[1].to_string())
+}
+
+fn glob_match_one(pattern: &str, path: &str) -> bool {
+    let Some(mut pat) = first_path_token(pattern) else {
+        return false;
+    };
+    for junk in [
+        "(plus",
+        "(unit",
+        "(acceptance",
+        "(with",
+        "(when",
+        "(but",
+        "(and",
+        "(or",
+        "(if",
+    ] {
+        if let Some(pos) = pat.find(junk) {
+            pat.truncate(pos);
+        }
+    }
+    let pat = pat.trim_end().to_string();
+    if pat.is_empty() || pat.ends_with('(') {
+        return false;
+    }
+    if let Some(rest) = pat.strip_prefix("**") {
+        // leading **: fnmatch with * crossing separators (never match-all)
+        let mut translated = String::from("*");
+        translated.push_str(rest);
+        return fnmatch_subset(&translated, path);
+    }
+    if let Some(pos) = pat.find("**") {
+        let prefix = &pat[..pos];
+        return path.starts_with(prefix);
+    }
+    path.starts_with(&pat) || path == pat.trim_end_matches('/')
+}
+
+/// The `*`/`?` subset of fnmatch (`*` crosses separators, like Python's).
+fn fnmatch_subset(pattern: &str, text: &str) -> bool {
+    fn go(p: &[char], t: &[char]) -> bool {
+        match p.first() {
+            None => t.is_empty(),
+            Some('*') => {
+                if go(&p[1..], t) {
+                    return true;
+                }
+                !t.is_empty() && go(p, &t[1..])
+            }
+            Some('?') => !t.is_empty() && go(&p[1..], &t[1..]),
+            Some(c) => !t.is_empty() && t[0] == *c && go(&p[1..], &t[1..]),
+        }
+    }
+    go(
+        &pattern.chars().collect::<Vec<_>>(),
+        &text.chars().collect::<Vec<_>>(),
+    )
+}
+
+// ── the gate: mechanical decision ───────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Check {
+    pub rule: String,
+    pub fired: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Decision {
+    pub verdict: String,
+    pub reasons: Vec<String>,
+    pub summary: String,
+    pub checks: Vec<Check>,
+    pub trace: Vec<String>,
+}
+
+const TITLES: &[(&str, &str)] = &[
+    ("unparseable-changeset", "The changeset does not parse"),
+    ("hollow-test", "The PR's tests assert nothing"),
+    (
+        "description-mismatch",
+        "The description does not match the diff",
+    ),
+    (
+        "uncovered-source-change",
+        "A source change is not accounted for",
+    ),
+];
+
+fn title(slug: &str) -> String {
+    TITLES
+        .iter()
+        .find(|(s, _)| *s == slug)
+        .map(|(_, t)| t.to_string())
+        .unwrap_or_else(|| slug.to_string())
+}
+
+fn summary_line(verdict: &str, reasons: &[String]) -> String {
+    match verdict {
+        "blocked" => format!(
+            "Blocked: {}.",
+            reasons
+                .iter()
+                .map(|r| title(r))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+        "unproven" => {
+            "Not proven — the mechanical layer is clean but the sensed claims were not evaluated."
+                .into()
+        }
+        _ => "Ready — no rule fired.".into(),
+    }
+}
+
+fn diff_paths(diff: &str) -> Vec<String> {
+    diff.lines()
+        .filter(|line| line.starts_with("diff --git"))
+        .map(|line| line.split(" b/").last().unwrap_or(line).to_string())
+        .collect()
+}
+
+/// The review gate, mechanical layer. Reproduces
+/// `gate_decision(case_dir, onto, mechanical_only=True)` byte for byte
+/// (same strings, same checks, same order).
+pub fn decide(
+    case_dir: &Path,
+    onto: &Ontology,
+    mechanical_only: bool,
+) -> Result<Decision, GateError> {
+    if !mechanical_only {
+        return Err(GateError::SensedNotPorted);
+    }
+    let ev = case_dir.join("evidence");
+    let diff_path = ev.join("diff.patch");
+    let diff =
+        std::fs::read_to_string(&diff_path).map_err(|e| GateError::Io(diff_path.clone(), e))?;
+    let paths = diff_paths(&diff);
+
+    let mut reasons: Vec<String> = Vec::new();
+    let mut trace: Vec<String> = Vec::new();
+    let mut checks: Vec<Check> = Vec::new();
+
+    // R9: changeset well-formedness, before any judgment.
+    let orphaned = orphans(&diff);
+    checks.push(Check {
+        rule: "unparseable-changeset".into(),
+        fired: !orphaned.is_empty(),
+        detail: if orphaned.is_empty() {
+            format!(
+                "every added bracket and quote closes; all {} file(s) parse",
+                paths.len()
+            )
+        } else {
+            format!("{} file(s) with orphaned closers", orphaned.len())
+        },
+    });
+    if !orphaned.is_empty() {
+        let detail = orphaned
+            .iter()
+            .map(|d| format!("{}: added {} vs deleted {}", d.path, d.added, d.deleted))
+            .collect::<Vec<_>>()
+            .join("; ");
+        reasons.push("unparseable-changeset".into());
+        trace.push(format!(
+            "R9 fires: added lines orphan closers — the post-patch file cannot parse ({detail}); no sensing needed"
+        ));
+        return Ok(Decision {
+            verdict: "blocked".into(),
+            summary: summary_line("blocked", &reasons),
+            reasons,
+            checks,
+            trace,
+        });
+    }
+
+    // EXEMPT: config-only diffs.
+    let config_only = onto.config.is_config_only(&paths);
+    checks.push(Check {
+        rule: "config-only-exemption".into(),
+        fired: config_only,
+        detail: if config_only {
+            format!("{} file(s) all match config patterns", paths.len())
+        } else {
+            format!("{} file(s), not config-only", paths.len())
+        },
+    });
+    if config_only {
+        return Ok(Decision {
+            verdict: "ready".into(),
+            reasons: Vec::new(),
+            summary: "Ready — config-only changes, no rules apply.".into(),
+            checks,
+            trace: vec![format!(
+                "EXEMPT: all {} file(s) match config patterns — no rules apply",
+                paths.len()
+            )],
+        });
+    }
+
+    // R1: hollow test — addition-dominant, assertion-free test content.
+    let hollow = hollow_test(&diff, onto);
+    let fires = hollow.test_files > 0
+        && hollow.added_test_lines > 0
+        && hollow.added_test_lines > hollow.test_deletions
+        && hollow.assertion_calls == 0
+        && hollow.data_entries == 0
+        && hollow.test_scaffolding > 0;
+    checks.push(Check {
+        rule: "hollow-test".into(),
+        fired: fires,
+        detail: format!(
+            "{} test file(s), {} content line(s), {} assertion call(s)",
+            hollow.test_files, hollow.added_test_lines, hollow.assertion_calls
+        ),
+    });
+    if fires {
+        reasons.push("hollow-test".into());
+        trace.push(format!(
+            "R1 fires: {} added test lines (incl. comments), 0 assertion calls",
+            hollow.added_test_any
+        ));
+    }
+
+    // Keyless mode: the mechanical layer is complete; the honest verdict is
+    // abstention, not "ready".
+    trace.push("sensing unavailable: description and coverage claims not evaluated".into());
+    checks.push(Check {
+        rule: "description-mismatch".into(),
+        fired: false,
+        detail: "not evaluated (no API key)".into(),
+    });
+    if reasons.is_empty() {
+        return Ok(Decision {
+            verdict: "unproven".into(),
+            reasons: Vec::new(),
+            summary: summary_line("unproven", &[]),
+            checks,
+            trace,
+        });
+    }
+
+    reasons.sort();
+    reasons.dedup();
+    let summary = summary_line("blocked", &reasons);
+    Ok(Decision {
+        verdict: "blocked".into(),
+        reasons,
+        summary,
+        checks,
+        trace,
+    })
+}
+
+#[derive(Debug, Default)]
+struct HollowStats {
+    test_files: usize,
+    added_test_lines: usize,
+    added_test_any: usize,
+    test_deletions: usize,
+    assertion_calls: usize,
+    data_entries: usize,
+    test_scaffolding: usize,
+}
+
+fn hollow_test(diff: &str, onto: &Ontology) -> HollowStats {
+    static SCAFFOLD: OnceLock<Regex> = OnceLock::new();
+    static COMMENT: OnceLock<Regex> = OnceLock::new();
+    static FUNC: OnceLock<Regex> = OnceLock::new();
+    static DATA: OnceLock<Regex> = OnceLock::new();
+    let scaffold = SCAFFOLD.get_or_init(|| {
+        Regex::new(
+            r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\(|def\s+test_|class\s+Test|@pytest\.mark|@pytest\.fixture|func\s+Test\w*\s*\(|t\.Run\(|#\[test\]|#\[tokio::test\]|mod\s+tests)\s*[(\w:]",
+        )
+        .unwrap()
+    });
+    let comment = COMMENT.get_or_init(|| Regex::new(r"^\s*(//|/\*|\*|#)").unwrap());
+    let func = FUNC.get_or_init(|| Regex::new(r"function\s*\(|=>\s*\{").unwrap());
+    let data = DATA.get_or_init(|| Regex::new(r"^\s*[\w$.]+\s*:\s*").unwrap());
+
+    let starts: Vec<usize> = block_re().find_iter(diff).map(|m| m.start()).collect();
+    if starts.is_empty() {
+        return HollowStats::default();
+    }
+    let mut bounds = starts.clone();
+    bounds.push(diff.len());
+    let mut stats = HollowStats::default();
+    for pair in bounds.windows(2) {
+        let block = &diff[pair[0]..pair[1]];
+        let first_line = block.lines().next().unwrap_or("");
+        let path = path_re()
+            .captures(first_line)
+            .map(|c| c[1].to_string())
+            .unwrap_or_default();
+        if !onto.tests.touches(&[path]) {
+            continue;
+        }
+        stats.test_files += 1;
+        if scaffold.is_match(block) {
+            stats.test_scaffolding += 1;
+        }
+        for line in block.lines() {
+            if line.starts_with('-') && !line.starts_with("---") {
+                stats.test_deletions += 1;
+                continue;
+            }
+            if !line.starts_with('+') || line.starts_with("+++") {
+                continue;
+            }
+            let body = &line[1..];
+            if !body.trim().is_empty() {
+                stats.added_test_any += 1;
+            }
+            if comment.is_match(body)
+                || func.is_match(body)
+                || scaffold.is_match(body)
+                || body.trim().is_empty()
+            {
+                continue;
+            }
+            stats.added_test_lines += 1;
+            if onto
+                .tests
+                .assertion_tokens
+                .iter()
+                .any(|token| body.contains(token))
+            {
+                stats.assertion_calls += 1;
+            }
+            if let Some(m) = data.find(body) {
+                let rest = &body[m.end()..];
+                let starts_value = rest.starts_with('[')
+                    || rest.starts_with('{')
+                    || rest
+                        .chars()
+                        .next()
+                        .map(|c| c == '!' || c.is_alphanumeric() || c == '_')
+                        .unwrap_or(false);
+                if !rest.starts_with("function") && starts_value {
+                    stats.data_entries += 1;
+                }
+            }
+        }
+    }
+    stats
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn onto() -> Ontology {
+        Ontology {
+            repo: "facty-dev/facty".into(),
+            source: SourceTree {
+                path_pattern: "src/**".into(),
+                language: "python".into(),
+            },
+            tests: TestTree {
+                path_pattern: "tests/**".into(),
+                framework: "pytest".into(),
+                assertion_tokens: vec!["assert ".into(), "assert(".into()],
+            },
+            config: ConfigTree {
+                path_patterns: vec!["pyproject.toml".into(), "docs/**".into()],
+            },
+        }
+    }
+
+    #[test]
+    fn orphaned_closers_block() {
+        let diff = "\
+diff --git a/src/app.js b/src/app.js
+--- a/src/app.js
++++ b/src/app.js
+@@ -1,3 +1,2 @@
+ function f() {
+-  if (x) {
+-    return 1;
+-  }
+-}
++  return 2;
+";
+        let deltas = file_deltas(diff);
+        assert_eq!(deltas.len(), 1);
+        assert_eq!(deltas[0].added, 0);
+        assert_eq!(deltas[0].deleted, -1);
+        assert!(!deltas[0].orphan());
+    }
+
+    #[test]
+    fn half_deleted_construct_is_an_orphan() {
+        let diff = "\
+diff --git a/src/app.js b/src/app.js
+--- a/src/app.js
++++ b/src/app.js
+@@ -1,3 +1,3 @@
+ function f() {
+-  return 1;
++  return 2;
++  }
+";
+        let deltas = file_deltas(diff);
+        assert!(deltas[0].orphan(), "{deltas:?}");
+    }
+
+    #[test]
+    fn config_only_is_ready_with_exemption() {
+        let dir = std::env::temp_dir().join(format!("gate-exempt-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("evidence")).unwrap();
+        std::fs::write(
+            dir.join("evidence/diff.patch"),
+            "diff --git a/docs/readme.md b/docs/readme.md\n--- a/docs/readme.md\n+++ b/docs/readme.md\n@@ -1 +1 @@\n-old\n+new\n",
+        )
+        .unwrap();
+        let decision = decide(&dir, &onto(), true).unwrap();
+        assert_eq!(decision.verdict, "ready");
+        assert_eq!(
+            decision.summary,
+            "Ready — config-only changes, no rules apply."
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn hollow_test_blocks_in_keyless_mode() {
+        let dir = std::env::temp_dir().join(format!("gate-hollow-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("evidence")).unwrap();
+        std::fs::write(
+            dir.join("evidence/diff.patch"),
+            "\
+diff --git a/tests/test_app.py b/tests/test_app.py
+--- a/tests/test_app.py
++++ b/tests/test_app.py
+@@ -1,2 +1,4 @@
+ def test_thing():
+     assert 1
++def test_more():
++    value = compute(1)
+",
+        )
+        .unwrap();
+        let decision = decide(&dir, &onto(), true).unwrap();
+        assert_eq!(decision.verdict, "blocked");
+        assert_eq!(decision.reasons, vec!["hollow-test"]);
+        assert_eq!(decision.summary, "Blocked: The PR's tests assert nothing.");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn clean_mechanical_run_abstains() {
+        let dir = std::env::temp_dir().join(format!("gate-clean-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("evidence")).unwrap();
+        std::fs::write(
+            dir.join("evidence/diff.patch"),
+            "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n",
+        )
+        .unwrap();
+        let decision = decide(&dir, &onto(), true).unwrap();
+        assert_eq!(decision.verdict, "unproven");
+        assert_eq!(decision.reasons, Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

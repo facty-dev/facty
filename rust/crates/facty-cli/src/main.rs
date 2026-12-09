@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
+use facty_gate::{Ontology, decide};
 use facty_git::TargetRepo;
 use facty_store::Store;
 
@@ -57,6 +58,14 @@ enum Cmd {
     Target {
         #[command(subcommand)]
         cmd: TargetCmd,
+    },
+    /// Run the review gate (mechanical layer) on a case directory
+    Gate {
+        case: PathBuf,
+        #[arg(long)]
+        ontology: PathBuf,
+        #[arg(long)]
+        mechanical_only: bool,
     },
 }
 
@@ -174,6 +183,16 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Selftest { bundles } => selftest(&bundles),
+        Cmd::Gate {
+            case,
+            ontology,
+            mechanical_only,
+        } => {
+            let onto = Ontology::load(&ontology)?;
+            let decision = decide(&case, &onto, mechanical_only)?;
+            println!("{}", serde_json::to_string_pretty(&decision)?);
+            Ok(())
+        }
         Cmd::Store { cmd } => match cmd {
             StoreCmd::Init { dir } => {
                 let store = Store::init(&dir)?;

@@ -714,3 +714,14 @@ clap, sha2 and base64 end to end (the API shapes above came from compiling
 plus the acceptance test, not full docs reading); add rustfmt/clippy to CI
 (both now installed locally and clean); re-verify the canonical-JSON
 equivalence if any manifest field ever becomes non-ASCII.
+
+## regex — `regex` 1.x (facty-gate, mechanical gate port) — 2026-12-09
+
+Docs read: docs.rs API surface actually used (`Regex::new`, `find`,
+`find_iter`, `captures`, `is_match`, `(?m)` mode). Facts that touch the code:
+the engine is linear-time and does not support lookaround, so the gate's
+`_DATA` pattern (`(?!function\b)`, a negative lookahead in Python) was
+rewritten as a prefix match plus a suffix check. Ported shapes: the R1
+scaffold / comment / function / data regexes from `_hollow_test`. Verified by
+the parity run (express 30/30, local gate corpus 6/6, same verdict, reasons
+and summary).

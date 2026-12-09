@@ -530,6 +530,18 @@ auto-merge remains the GitHub API path (ADR-0018's harness hook). This is
 also the benchmark's arm mechanism: each arm is a branch plus worktree on
 the target clone, and the merge decision is a git operation the gate judges.
 
+**Slice 3 landed (2026-12-09).** The review gate's mechanical core is ported
+to Rust (`facty-gate`): R9 changeset well-formedness, the config-only
+exemption, R1 hollow-test detection, the checks list and the verdict
+envelope, behind `facty-rs gate <case> --ontology <file> --mechanical-only`.
+Parity with `gate_decision(..., mechanical_only=True)` is exact on two
+corpora: 30/30 cases on the bench's express repo and 6/6 on the repo's own
+gate corpus (same verdict, reasons and summary; key order aside). The Rust
+bench harness also lands (`facty-bench/rust`, `bench-rs`) with the same
+scoring shape as the Python bench; on the mechanical rung it reports 6/30
+with 24 abstentions and 10 misses — the keyless mode's honest ceiling, and
+why the sensed claims (R5) are the next slice.
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to

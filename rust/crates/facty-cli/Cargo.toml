@@ -13,6 +13,7 @@ facty-bundle = { path = "../facty-bundle" }
 facty-engine = { path = "../facty-engine" }
 facty-store = { path = "../facty-store" }
 facty-git = { path = "../facty-git" }
+facty-gate = { path = "../facty-gate" }
 serde_json = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
