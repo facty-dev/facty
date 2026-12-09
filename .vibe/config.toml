@@ -8,12 +8,13 @@
 # like max_context_length are fine here too: one-shot sensing prompts are tiny,
 # so a larger window only moves the compaction threshold, never the cost.
 #
-# Default dev model: GLM 5.3 (open-weight, Mistral-hosted; 1M window) — PO's
-# current working model (2026-11-25), open-weights-first per AGENTS.md rule 10.
+# Default dev model: DeepSeek V4.1 Flash (open-weight, Mistral-hosted; 1M
+# window) on max thinking — PO's directive (2026-12-09) for every surface,
+# open-weights-first per AGENTS.md rule 10. GLM rows kept for switching.
 # All three rows carry the same window/threshold so switching models via
 # `/model` never changes the compaction headroom. No custom aliases: keys are
 # canonical catalogue ids. DeepSeek V4.1 Flash is kept as the second row.
-active_model = "zai-glm-5-3"
+active_model = "deepseek-v4-1-flash-1017"
 
 # No co-authorship attribution in commit messages (PO, 2026-11-03).
 # Top-level key (env alt: VIBE_INCLUDE_COMMIT_SIGNATURE=false) — under [[models]]

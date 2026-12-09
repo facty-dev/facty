@@ -725,3 +725,17 @@ rewritten as a prefix match plus a suffix check. Ported shapes: the R1
 scaffold / comment / function / data regexes from `_hollow_test`. Verified by
 the parity run (express 30/30, local gate corpus 6/6, same verdict, reasons
 and summary).
+
+## Model switch — `deepseek-v4-1-flash-1017` on max thinking, every surface (2026-12-09)
+
+PO directive. Applied to: `.vibe/config.toml` (`active_model`, thinking max),
+`.vibe/agents/sensing.toml` (max, replacing mistral-large-4-0/low),
+`src/facty/sensing.py` (`FACTY_MODEL`/`FACTY_THINKING`/`VIBE_ACTIVE_MODEL`),
+and `facty-bench/bench/llm.py` (both model defaults). Live-verified with the
+subscription token:
+
+- pydantic-ai `mistral:deepseek-v4-1-flash-1017` + `model_settings={"thinking": "max"}`
+  → HTTP 200, usage reported.
+- Raw chat completions: `"thinking": "max"` → **422 extra_forbidden**;
+  `"reasoning_effort": "max"` → 200. The bench's stdlib client sends
+  `reasoning_effort`; pydantic-ai maps `thinking` itself.

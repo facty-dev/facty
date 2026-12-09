@@ -317,9 +317,9 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 ### Agent runtime facts (post-ADR-0005)
 
 - The LLM surface is the **Vibe CLI** with project profiles in `.vibe/agents/`
-  (default dev model `zai-glm-5-3` — open-weight, Mistral-hosted, 1M window; PO
-  default since 2026-11-25, previously `deepseek-v4-1-flash-1017`, kept as a
-  config row)
+  (default dev model `deepseek-v4-1-flash-1017` — open-weight, Mistral-hosted,
+  1M window, max thinking; PO directive since 2026-12-09, superseding
+  `zai-glm-5-3`, which stays as a config row)
   alias; `thinking = "high"`
   for dev/pack-authoring — the highest level mistral-large-4 supports — and
   `"low"` pinned on the `sensing` profile to keep the machine loop cheap). Machine-driven LLM calls go through pydantic-ai
