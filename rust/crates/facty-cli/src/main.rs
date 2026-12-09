@@ -83,6 +83,9 @@ enum Cmd {
         /// Print the description and coverage prompts (parity debugging)
         #[arg(long)]
         print_prompts: bool,
+        /// Live sensing: fetch cache misses from the model (needs MISTRAL_API_KEY)
+        #[arg(long)]
+        live: bool,
     },
 }
 
@@ -346,6 +349,7 @@ fn main() -> Result<()> {
             cache,
             mechanical_only,
             print_prompts,
+            live,
         } => {
             let onto = Ontology::load(&ontology)?;
             if print_prompts {
@@ -379,7 +383,11 @@ fn main() -> Result<()> {
                         "--cache <dir> is required for the sensed gate (or pass --mechanical-only)"
                     )
                 })?;
-                Some(SenseCache::new(dir))
+                let mut cache = SenseCache::new(dir);
+                if live {
+                    cache.live = true;
+                }
+                Some(cache)
             };
             let decision = decide(&case, &onto, sensed.as_ref())?;
             println!("{}", serde_json::to_string_pretty(&decision)?);

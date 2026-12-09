@@ -13,9 +13,23 @@ use sha2::{Digest, Sha256};
 
 use crate::GateError;
 
+fn read_cache(path: &std::path::Path) -> Result<String, GateError> {
+    let text = std::fs::read_to_string(path).map_err(|e| GateError::Io(path.to_path_buf(), e))?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| GateError::Ontology(format!("bad cache entry {}: {e}", path.display())))?;
+    parsed
+        .get("text")
+        .and_then(|t| t.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| GateError::Ontology(format!("cache entry has no text: {}", path.display())))
+}
+
 pub struct SenseCache {
     pub dir: PathBuf,
     pub backend: String,
+    pub model: String,
+    pub live: bool,
+    pub api_key: Option<String>,
 }
 
 impl SenseCache {
@@ -24,7 +38,97 @@ impl SenseCache {
         SenseCache {
             dir: dir.to_path_buf(),
             backend,
+            model: std::env::var("FACTY_MODEL")
+                .unwrap_or_else(|_| "deepseek-v4-1-flash-1017".into()),
+            live: std::env::var("FACTY_SENSE")
+                .map(|v| v == "live")
+                .unwrap_or(false),
+            api_key: std::env::var("MISTRAL_API_KEY").ok(),
         }
+    }
+
+    /// Read the cached response, or fetch it when live sensing is enabled
+    /// (writing the cache so the next run replays without a model call).
+    pub fn text(&self, prompt: &str) -> Result<String, GateError> {
+        let key = format!("{}|text|{}", self.backend, prompt);
+        let path = self.cache_path(&key);
+        if path.exists() {
+            return read_cache(&path);
+        }
+        if !self.live {
+            return Err(GateError::Io(
+                path.clone(),
+                std::io::Error::new(std::io::ErrorKind::NotFound, "no cached response"),
+            ));
+        }
+        let text = self.fetch(prompt)?;
+        let payload = serde_json::json!({"key": key, "text": text});
+        std::fs::create_dir_all(&self.dir).map_err(|e| GateError::Io(self.dir.clone(), e))?;
+        std::fs::write(&path, payload.to_string()).map_err(|e| GateError::Io(path.clone(), e))?;
+        Ok(text)
+    }
+
+    fn cache_path(&self, key: &str) -> PathBuf {
+        let mut hasher = Sha256::new();
+        hasher.update(key.as_bytes());
+        let digest = hasher.finalize();
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join(format!("{}.json", &hex[..16]))
+    }
+
+    /// One narrow, typed chat call on the Mistral API, retrying with a larger
+    /// budget when reasoning consumes the completion (deepseek reasons first).
+    fn fetch(&self, prompt: &str) -> Result<String, GateError> {
+        let key = self
+            .api_key
+            .as_deref()
+            .ok_or_else(|| GateError::Sense("MISTRAL_API_KEY is not set".into()))?;
+        let mut last = String::new();
+        for max_tokens in [8000u64, 16000, 32000, 64000] {
+            let body = serde_json::json!({
+                "model": self.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.0,
+                "max_tokens": max_tokens,
+                "reasoning_effort": "max",
+            });
+            let response = ureq::post("https://api.mistral.ai/v1/chat/completions")
+                .set("Authorization", &format!("Bearer {key}"))
+                .set("Content-Type", "application/json")
+                .timeout(std::time::Duration::from_secs(240))
+                .send_string(&body.to_string());
+            let payload: serde_json::Value = match response {
+                Ok(resp) => serde_json::from_str(
+                    &resp
+                        .into_string()
+                        .map_err(|e| GateError::Sense(e.to_string()))?,
+                )
+                .map_err(|e| GateError::Sense(e.to_string()))?,
+                Err(ureq::Error::Status(code, resp)) => {
+                    let text = resp.into_string().unwrap_or_default();
+                    return Err(GateError::Sense(format!(
+                        "HTTP {code}: {}",
+                        &text[..text.len().min(300)]
+                    )));
+                }
+                Err(e) => return Err(GateError::Sense(e.to_string())),
+            };
+            let content = &payload["choices"][0]["message"]["content"];
+            let text = match content {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Array(parts) => parts
+                    .iter()
+                    .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(""),
+                _ => String::new(),
+            };
+            if !text.trim().is_empty() {
+                return Ok(text);
+            }
+            last = "reasoning consumed the completion budget".into();
+        }
+        Err(GateError::Sense(last))
     }
 
     /// The cached raw response for a prompt, or an error (a missing entry is
@@ -36,16 +140,7 @@ impl SenseCache {
         let digest = hasher.finalize();
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         let path = self.dir.join(format!("{}.json", &hex[..16]));
-        let text = std::fs::read_to_string(&path).map_err(|e| GateError::Io(path.clone(), e))?;
-        let parsed: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|e| GateError::Ontology(format!("bad cache entry {}: {e}", path.display())))?;
-        parsed
-            .get("text")
-            .and_then(|t| t.as_str())
-            .map(str::to_string)
-            .ok_or_else(|| {
-                GateError::Ontology(format!("cache entry has no text: {}", path.display()))
-            })
+        read_cache(&path)
     }
 }
 

@@ -749,3 +749,13 @@ cleared. Rule recorded: after any model change, move `.cache/sensing` aside
 before a measured run (the earlier express re-sense did exactly this). A
 future fix could add the model id to the key; that invalidates existing
 caches, so it is a deliberate migration, not a drive-by change.
+
+## ureq — `ureq` 2.12 (Rust live sensing + the bench model arm) — 2026-12-09
+
+Docs read: docs.rs API surface used (`ureq::post`, `.set`, `.timeout`,
+`.send_string`, `Response::into_string`, `ureq::Error::Status`). Facts: ureq
+2.x is blocking, pure Rust, rustls by default; the Mistral chat endpoint takes
+the auth header as `Authorization: Bearer …`. Live-verified from both crates
+(the gate's `--live` sensing and the bench's `one_shot` arm) — requests and
+responses succeed against `api.mistral.ai`. The wire field for max thinking is
+`reasoning_effort` (not `thinking`, 422) as logged above.

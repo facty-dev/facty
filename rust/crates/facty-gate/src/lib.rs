@@ -34,6 +34,8 @@ pub enum GateError {
     Ontology(String),
     #[error("sensed mode is not ported yet — mechanical_only reproduces the keyless gate")]
     SensedNotPorted,
+    #[error("sensing failed: {0}")]
+    Sense(String),
 }
 
 // ── syntax: per-file delimiter deltas (R9) ──────────────────────────────────
@@ -438,22 +440,53 @@ pub(crate) fn extension(path: &str) -> Option<&str> {
 
 /// A pattern covering the given paths: `dir/**` for one root, a
 /// brace-joined `{a,b}/**` for several, `**` when files sit at the root.
-fn pattern_for(paths: &[String]) -> String {
-    if paths.iter().any(|p| !p.contains('/')) {
-        return "**".to_string();
-    }
-    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+/// Dirs that hold code but are not the library's source (examples,
+/// benchmarks, docs tooling). Excluded from the induced source root so a
+/// repo with 43 example files and 6 library files still names `lib/**`.
+const NON_SOURCE_DIRS: &[&str] = &[
+    "examples",
+    "example",
+    "samples",
+    "sample",
+    "benchmark",
+    "benchmarks",
+    "bench",
+    "docs",
+    "doc",
+    "scripts",
+    "tools",
+    "test",
+    "tests",
+    "spec",
+    "__tests__",
+    "fixtures",
+    "vendor",
+    "third_party",
+    "demo",
+    "demos",
+];
+
+fn pattern_for(paths: &[String], exclude_non_source: bool) -> String {
+    let mut dir_counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut root_files: Vec<&str> = Vec::new();
     for path in paths {
-        if let Some(top) = path.split('/').next() {
-            *counts.entry(top).or_insert(0) += 1;
+        match path.split_once('/') {
+            Some((top, _)) if !(exclude_non_source && NON_SOURCE_DIRS.contains(&top)) => {
+                *dir_counts.entry(top).or_insert(0) += 1;
+            }
+            Some(_) => {}
+            None => root_files.push(path.as_str()),
         }
     }
-    let mut dirs: Vec<&str> = counts.keys().copied().collect();
+    let mut dirs: Vec<&str> = dir_counts.keys().copied().collect();
     dirs.sort();
-    match dirs.as_slice() {
-        [] => "**".to_string(),
-        [one] => format!("{one}/**"),
-        many => format!("{{{}}}/**", many.join(",")),
+    root_files.sort();
+    let mut parts: Vec<String> = dirs.iter().map(|d| format!("{d}/**")).collect();
+    parts.extend(root_files.iter().map(|f| f.to_string()));
+    match parts.len() {
+        0 => "**".to_string(),
+        1 => parts.remove(0),
+        _ => format!("{{{}}}", parts.join(",")),
     }
 }
 
@@ -492,11 +525,11 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     // the pattern has to be `**`.
     // Multiple roots are legal (src/ + rust/ + web/; tests/ plus each
     // crate's tests/): brace-expand the covered roots.
-    let source_pattern = pattern_for(&source);
+    let source_pattern = pattern_for(&source, true);
     let tests_pattern = if tests.is_empty() {
         "tests/**".to_string()
     } else {
-        pattern_for(&tests)
+        pattern_for(&tests, false)
     };
 
     let assertion_tokens: Vec<String> = match language {
@@ -864,7 +897,7 @@ pub fn decide(
             // R5: description-diff mismatch (the one sensed claim on the
             // diff as a whole; per-file coverage is the second below).
             let prompt = sense::description_prompt(case_dir)?;
-            let matched = sense::description_matches(&cache.read(&prompt)?);
+            let matched = sense::description_matches(&cache.text(&prompt)?);
             checks.push(Check {
                 rule: "description-mismatch".into(),
                 fired: !matched,
@@ -913,7 +946,7 @@ pub fn decide(
                         &test_files,
                         &behavioral,
                     )?;
-                    let covered = sense::coverage_all(&cache.read(&prompt)?, &behavioral);
+                    let covered = sense::coverage_all(&cache.text(&prompt)?, &behavioral);
                     checks.push(Check {
                         rule: "uncovered-source-change".into(),
                         fired: !covered,

@@ -627,6 +627,29 @@ before a pack is frozen. The sensing cache is also model-agnostic (its key is
 `backend|text|prompt`), so the model switch needs a deliberate cache bust
 rather than silent reuse.
 
+**Blind cold-start bench, Rust end to end (2026-12-09).** Target: a fresh
+clone of express (43fca52), no `.facty/` directory anywhere. Ontology induced
+from the tree (`{lib/**,index.js}` / `test/**`, zero model calls); sensing
+live in Rust (ureq) at `deepseek-v4-1-flash-1017`, max thinking; the naive
+adversary is the same harness's `one_shot` arm on the same model. Same 30
+cases, same labels:
+
+| Arm (Rust) | Correct | False blocks | Over-block | Reason exact | Tokens | Avg ms |
+|---|---|---|---|---|---|---|
+| **F_rs blind** (induced ontology, 34 narrow calls) | **29/30** | **1** | **0.091** | **10/10** | narrow calls; replay 0 | 5,227* |
+| A_one_shot (naive judge) | 15/30 | 15 | 0.600 | 2/10 | 151,779 | 20,398 |
+
+*one case hit the reasoning budget and needed a 64k retry (155 s); the rest
+replay from cache in tens of milliseconds.
+
+Two honest notes. The single false block is a *sensed* R4 on a merged PR
+(description claimed contradictory), not a mechanical error — the gate can
+still be wrong when the model reads wrong, which is why claims are cached and
+the verdict is replayable rather than trusted. And sensing varies across
+calls: ex-2237 flipped from blocked (first attempt, 4k budget) to ready after
+the 64k retry on the same prompt — temperature 0 does not make a reasoning
+model byte-stable, so the cache is what makes a verdict reproducible.
+
 **Discovery rungs landed (2026-12-09).** The base layer is committed — the
 artifact shapes, the generic gate rules (R9, the config exemption, R1, R4,
 R5), the glob semantics — and the project layer is discovered.
