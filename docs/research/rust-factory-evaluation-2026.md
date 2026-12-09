@@ -637,7 +637,13 @@ cases, same labels:
 | Arm (Rust) | Correct | False blocks | Over-block | Reason exact | Tokens | Avg ms |
 |---|---|---|---|---|---|---|
 | **F_rs blind** (induced ontology, 34 narrow calls) | **29/30** | **1** | **0.091** | **10/10** | narrow calls; replay 0 | 5,227* |
-| A_one_shot (naive judge) | 15/30 | 15 | 0.600 | 2/10 | 151,779 | 20,398 |
+| A_one_shot (naive judge, 1 turn) | 15/30 | 15 | 0.600 | 2/10 | 151,779 | 20,398 |
+| B_agent (up to 8 turns, settles naturally) | 16/30 | 14 | 0.583 | 2/10 | 291,206 | 38,072 |
+
+The fair-turn arm gets the gate's per-case budget (up to eight review passes,
+stopping when the answer settles). It settled in 2–3 turns on all 30 cases
+and did not improve: turn parity does not rescue a harness-less judge, it
+only multiplies its cost.
 
 *one case hit the reasoning budget and needed a 64k retry (155 s); the rest
 replay from cache in tens of milliseconds.
