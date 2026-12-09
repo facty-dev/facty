@@ -645,6 +645,19 @@ stopping when the answer settles). It settled in 2–3 turns on all 30 cases
 and did not improve: turn parity does not rescue a harness-less judge, it
 only multiplies its cost.
 
+**Evidence ladder (2026-12-09).** Before a sensed claim can block, it must
+now (1) quote the sentence of the description the diff supposedly
+contradicts — no quote, no block — and (2) survive a second, independent
+corroboration call that puts the quote back against the diff. The blind run
+records it: 29/30, one false block, 10/10 reasons, **1.17 calls per case
+(max 2)**. The remaining false block is instructive: the model quoted a body
+sentence *and* corroborated the contradiction on that call — a confident
+wrong read, not an uncheckable one. Evidence requirements shrink the
+unverifiable class; they cannot make a sensor right. That residual class is
+the human-review lane: `blocked` and `unproven` route to a person with the
+trace, the override commits as a `Turn`, and calibrate over the repo's merged
+history decides whether R4-only blocks should demote to `unproven`.
+
 *one case hit the reasoning budget and needed a 64k retry (155 s); the rest
 replay from cache in tens of milliseconds.
 

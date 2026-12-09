@@ -719,6 +719,9 @@ pub struct Decision {
     pub summary: String,
     pub checks: Vec<Check>,
     pub trace: Vec<String>,
+    /// Model calls this decision consumed (0 = pure mechanical / replay).
+    #[serde(default)]
+    pub calls: u32,
 }
 
 const TITLES: &[(&str, &str)] = &[
@@ -822,6 +825,7 @@ pub fn decide(
             reasons,
             checks,
             trace,
+            calls: 0,
         });
     }
 
@@ -846,6 +850,7 @@ pub fn decide(
                 "EXEMPT: all {} file(s) match config patterns — no rules apply",
                 paths.len()
             )],
+            calls: 0,
         });
     }
 
@@ -873,6 +878,7 @@ pub fn decide(
         ));
     }
 
+    let mut calls = 0u32;
     match sensed {
         None => {
             // Keyless mode: the mechanical layer is complete; the honest
@@ -890,32 +896,61 @@ pub fn decide(
                     summary: summary_line("unproven", &[]),
                     checks,
                     trace,
+                    calls: 0,
                 });
             }
         }
         Some(cache) => {
-            // R5: description-diff mismatch (the one sensed claim on the
-            // diff as a whole; per-file coverage is the second below).
+            // R5: description-diff mismatch. Evidence-bearing: a claimed
+            // contradiction must quote the description, and a second narrow
+            // check must confirm it before it can block.
             let prompt = sense::description_prompt(case_dir)?;
-            let matched = sense::description_matches(&cache.text(&prompt)?);
-            checks.push(Check {
-                rule: "description-mismatch".into(),
-                fired: !matched,
-                detail: if matched {
-                    "description matches the diff".into()
+            let claim = sense::description_claim(&cache.text(&prompt)?);
+            calls += 1;
+            let quoted = claim.quote.trim().to_string();
+            if claim.matched {
+                checks.push(Check {
+                    rule: "description-mismatch".into(),
+                    fired: false,
+                    detail: "description matches the diff".into(),
+                });
+            } else if quoted.chars().count() < 12 {
+                checks.push(Check {
+                    rule: "description-mismatch".into(),
+                    fired: false,
+                    detail: "contradiction claimed without a quote — not actionable".into(),
+                });
+                trace
+                    .push("R5 candidate refused: the claim could not quote the description".into());
+            } else {
+                let cp = sense::corroboration_prompt(case_dir, &quoted)?;
+                let confirmed = sense::corroborated(&cache.text(&cp)?);
+                calls += 1;
+                checks.push(Check {
+                    rule: "description-mismatch".into(),
+                    fired: confirmed,
+                    detail: if confirmed {
+                        format!(
+                            "description contradicts the diff (quote: {})",
+                            truncate(&quoted, 120)
+                        )
+                    } else {
+                        "corroboration refuted the contradiction — withdrawn".into()
+                    },
+                });
+                if confirmed {
+                    if onto.source.touches(&paths) {
+                        reasons.push("description-mismatch".into());
+                        trace.push(format!(
+                            "R5 fires: description does not match the diff (quote: {}; source: {})",
+                            truncate(&quoted, 120),
+                            onto.source.path_pattern
+                        ));
+                    } else {
+                        trace.push("R5 candidate refused: no source in diff".into());
+                    }
                 } else {
-                    "description contradicts the diff".into()
-                },
-            });
-            if !matched {
-                if onto.source.touches(&paths) {
-                    reasons.push("description-mismatch".into());
-                    trace.push(format!(
-                        "R5 fires: description does not match the diff (source: {})",
-                        onto.source.path_pattern
-                    ));
-                } else {
-                    trace.push("R5 candidate refused: no source in diff".into());
+                    trace.push("R5 corroboration failed — claim withdrawn".into());
                 }
             }
 
@@ -979,6 +1014,7 @@ pub fn decide(
             summary: summary_line("ready", &[]),
             checks,
             trace,
+            calls,
         });
     }
     reasons.sort();
@@ -990,7 +1026,16 @@ pub fn decide(
         summary,
         checks,
         trace,
+        calls: sensed.map(|_| calls).unwrap_or(0),
     })
+}
+
+fn truncate(text: &str, limit: usize) -> String {
+    let mut out: String = text.chars().take(limit).collect();
+    if text.chars().count() > limit {
+        out.push('…');
+    }
+    out
 }
 
 #[derive(Debug, Default)]

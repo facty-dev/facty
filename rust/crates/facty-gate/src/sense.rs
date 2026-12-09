@@ -153,15 +153,54 @@ fn take_chars(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-/// Does the description match the diff? Tolerant parse, default true —
-/// the same rule as the Python regex.
-pub fn description_matches(text: &str) -> bool {
+#[derive(Debug, Clone, PartialEq)]
+pub struct DescriptionClaim {
+    pub matched: bool,
+    pub quote: String,
+}
+
+/// Parse the evidence-bearing description claim. A false verdict without a
+/// verbatim quote is not actionable (it fires nothing) — the Python gate
+/// accepted the bare boolean, which is how a false block could rest on a
+/// single uncheckable read.
+pub fn description_claim(text: &str) -> DescriptionClaim {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let re = RE
-        .get_or_init(|| Regex::new(r#"(?i)"descriptionMatchesDiff"\s*:\s*(true|false)"#).unwrap());
+        .get_or_init(|| Regex::new(r#"(?is)"descriptionMatchesDiff"\s*:\s*(true|false)"#).unwrap());
+    let matched = re
+        .captures(text)
+        .map(|c| c[1].eq_ignore_ascii_case("true"))
+        .unwrap_or(true);
+    static QUOTE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let qre =
+        QUOTE.get_or_init(|| Regex::new(r#"(?is)"quote"\s*:\s*"((?:[^"\\]|\\.)*)""#).unwrap());
+    let quote = qre
+        .captures(text)
+        .map(|c| c[1].replace("\\n", " ").replace("\\\"", "\""))
+        .unwrap_or_default();
+    DescriptionClaim { matched, quote }
+}
+
+/// A second, independent check of a proposed contradiction: the quote is put
+/// back against the body and the diff, and the model must confirm or refute it.
+pub fn corroboration_prompt(case_dir: &Path, quote: &str) -> Result<String, GateError> {
+    let diff = evidence_text(case_dir, "diff.patch")?;
+    let diff = take_chars(&diff, 8000);
+    Ok(format!(
+        "Answer ONE question about this pull request. A previous check claimed the PR description contradicts the diff, quoting:\n\n\
+\"{quote}\"\n\n\
+Diff:\n{diff}\n\n\
+Does that quoted text actually contradict what this diff does? If the quote is absent from the description, is a general statement the diff fulfils, or the diff is consistent with it, answer false.\n\n\
+Answer with exactly this JSON: {{\"confirmed\": true | false}}"
+    ))
+}
+
+pub fn corroborated(text: &str) -> bool {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"(?is)"confirmed"\s*:\s*(true|false)"#).unwrap());
     re.captures(text)
         .map(|c| c[1].eq_ignore_ascii_case("true"))
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 /// The coverage answer ANDed over the behavioral source files; a missing key
@@ -199,7 +238,8 @@ Does the PR description make any claim that the diff CONTRADICTS — does it say
 PR title: {title}\n\n\
 PR body:\n{body}\n\n\
 Diff:\n{diff}\n\n\
-Answer with exactly this JSON: {{\"descriptionMatchesDiff\": true | false}}"
+If (and only if) it contradicts, quote the exact sentence(s) from the body that the diff contradicts. A claim you cannot quote from the body is not a contradiction.\n\n\
+Answer with exactly this JSON: {{\"descriptionMatchesDiff\": true | false, \"quote\": \"<verbatim sentence(s) from the body, or empty>\"}}"
     ))
 }
 
@@ -343,4 +383,32 @@ PR body:\n{body}\n\n\
 Answer with exactly this JSON: {{\"coverage\": {{ \"<path>\": true | false, ... }} }} — one boolean per listed source file, keyed by path, no other keys.",
         src = python_json_list(src_files)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claims_are_evidence_bearing() {
+        let with_quote = description_claim(
+            r#"{"descriptionMatchesDiff": false, "quote": "This PR removes the cache layer."}"#,
+        );
+        assert!(!with_quote.matched);
+        assert!(with_quote.quote.contains("cache layer"));
+
+        let bare = description_claim(r#"{"descriptionMatchesDiff": false}"#);
+        assert!(!bare.matched);
+        assert!(bare.quote.is_empty());
+
+        let matched = description_claim(r#"{"descriptionMatchesDiff": true, "quote": ""}"#);
+        assert!(matched.matched);
+    }
+
+    #[test]
+    fn corroboration_is_parsed_strictly() {
+        assert!(corroborated(r#"{"confirmed": true}"#));
+        assert!(!corroborated(r#"{"confirmed": false}"#));
+        assert!(!corroborated("no json here"));
+    }
 }
