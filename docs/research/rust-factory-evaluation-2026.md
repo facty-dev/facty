@@ -133,8 +133,17 @@ architecture; it changes no decisions:
    orchestration code — the community's name for what facty ships as signed
    bundles (knowledge packs; ADR-0006). The marketplace-as-namespace-over-
    manifests line in AGENTS.md anticipated this shape.
-4. **Software factories went mainstream** (forward-deployed engineers,
-   keynote vocabulary) — the factory framing is no longer ours alone.
+4. **Software factories went mainstream, with a curriculum.** The Fair's
+   Software Factories track now has an AI Engineer knowledge-library entry
+   (`ai.engineer/topics/software-factories`): 82 matching talks, a curated
+   path through Reyes, Lloyd, Tížková, Horthy and Uber, and its own
+   definitions of *harness* and *gate* as the stage primitives. Two
+   practices are worth importing: assessment independence stated as a rule
+   (a reviewer sharing the implementer's assumptions is not a check), and
+   *holdout* discipline for process changes — once a score has influenced
+   the next prompt or rule choice, those cases are contaminated, so keep
+   fresh cases reserved for the next comparison. The second one applies
+   directly to calibrate.
 5. **The git debate is live, and facty sits on the measured side of it.**
    Zed's Fair talk "Git Isn't The Solution Anymore" and the Delta beta
    (file-system ops + keystrokes in a CRDT; PRs disabled on Zed's own
@@ -304,8 +313,9 @@ tokio.rs Topcoat announcement (full text), genai and mistral.rs READMEs
 (full text, provider namespaces), modelcontextprotocol/rust-sdk repo.
 
 Secondary, read for community pattern claims: ai.engineer World's Fair 2026
-schedule pages; daily.dev "5 Trends That Defined AI Engineering at World's
-Fair 2026"; WorkOS interview "Zed's Anant Goel on evals, agent context, and
-the limits of git" (at the Fair); encore.dev "Best Rust Framework for
-Building AI Agents (2026)"; rig.rs and rustify.rs ecosystem overviews;
-thenewstack.io on Zed Delta.
+schedule pages; the ai.engineer knowledge library's "Software factories"
+topic entry (read in full); daily.dev "5 Trends That Defined AI Engineering
+at World's Fair 2026"; WorkOS interview "Zed's Anant Goel on evals, agent
+context, and the limits of git" (at the Fair); encore.dev "Best Rust
+Framework for Building AI Agents (2026)"; rig.rs and rustify.rs ecosystem
+overviews; thenewstack.io on Zed Delta.
