@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use facty_author::{CommandProposer, Expectation, LoopConfig, run_loop};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
 use facty_gate::{Ontology, SenseCache, decide};
@@ -59,6 +60,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: TargetCmd,
     },
+    /// Bootstrap or repair a pack: propose → schema gate → replay → repeat
+    Author {
+        #[command(subcommand)]
+        cmd: AuthorCmd,
+    },
     /// Run the review gate (mechanical layer) on a case directory
     Gate {
         case: PathBuf,
@@ -107,6 +113,37 @@ enum TargetCmd {
         branch: String,
         #[arg(long)]
         no_ff: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AuthorCmd {
+    /// Loop a proposer against the engine until the pack reproduces the expectation
+    Loop {
+        /// Pack documents (JSON array)
+        #[arg(long)]
+        pack: PathBuf,
+        /// Facts fixture (JSON array of Fact docs)
+        #[arg(long)]
+        facts: PathBuf,
+        /// Expectation JSON {derived, pruned, ranking, rec, winner}
+        #[arg(long)]
+        expect: PathBuf,
+        /// Shell command: reads the loop state on stdin, writes {"pack": [...]} on stdout
+        #[arg(long)]
+        proposer: String,
+        /// Kill the proposer after this many seconds
+        #[arg(long, default_value_t = 180)]
+        proposer_timeout_secs: u64,
+        #[arg(long, default_value = "case")]
+        case: String,
+        #[arg(long, default_value_t = 6)]
+        max_attempts: usize,
+        /// Write the accepted pack here
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value = ".facty-author")]
+        log_dir: PathBuf,
     },
 }
 
@@ -189,6 +226,44 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Selftest { bundles } => selftest(&bundles),
+        Cmd::Author { cmd } => match cmd {
+            AuthorCmd::Loop {
+                pack,
+                facts,
+                expect,
+                proposer,
+                proposer_timeout_secs,
+                case,
+                max_attempts,
+                out,
+                log_dir,
+            } => {
+                let pack_docs: Vec<serde_json::Value> = read_json(&pack)?;
+                let facts_docs: Vec<serde_json::Value> = read_json(&facts)?;
+                let expectation: Expectation = read_json(&expect)?;
+                let config = LoopConfig {
+                    case,
+                    max_attempts,
+                    log_dir,
+                };
+                let mut proposer = CommandProposer {
+                    command: proposer,
+                    timeout_secs: proposer_timeout_secs,
+                };
+                let outcome =
+                    run_loop(pack_docs, facts_docs, &expectation, &config, &mut proposer)?;
+                println!(
+                    "accepted after {} attempt(s): {} document(s)",
+                    outcome.attempts,
+                    outcome.pack.len()
+                );
+                if let Some(out) = out {
+                    std::fs::write(&out, serde_json::to_string_pretty(&outcome.pack)?)?;
+                    println!("wrote {}", out.display());
+                }
+                Ok(())
+            }
+        },
         Cmd::Gate {
             case,
             ontology,
@@ -452,6 +527,11 @@ const CASES: &[Case] = &[
         p2: None,
     },
 ];
+
+fn read_json<T: for<'de> serde::Deserialize<'de>>(path: &Path) -> Result<T> {
+    let text = std::fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&text)?)
+}
 
 fn selftest(root: &Path) -> Result<()> {
     let mut failures = 0;

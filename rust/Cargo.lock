@@ -256,6 +256,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "facty-author"
+version = "0.1.0"
+dependencies = [
+ "facty-engine",
+ "facty-model",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "facty-bundle"
 version = "0.1.0"
 dependencies = [
@@ -274,11 +285,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "facty-author",
  "facty-bundle",
  "facty-engine",
  "facty-gate",
  "facty-git",
  "facty-store",
+ "serde",
  "serde_json",
 ]
 

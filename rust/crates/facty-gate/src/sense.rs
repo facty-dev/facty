@@ -108,7 +108,7 @@ Answer with exactly this JSON: {{\"descriptionMatchesDiff\": true | false}}"
     ))
 }
 
-fn diff_blocks<'a>(diff: &'a str) -> Vec<&'a str> {
+fn diff_blocks(diff: &str) -> Vec<&str> {
     static BLOCK: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let re = BLOCK.get_or_init(|| Regex::new(r"(?m)^diff --git a/\S+ b").unwrap());
     let starts: Vec<usize> = re.find_iter(diff).map(|m| m.start()).collect();

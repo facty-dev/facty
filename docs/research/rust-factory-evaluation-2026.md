@@ -564,6 +564,32 @@ auto-merge on facty itself: repeat the head-to-head on the other corpora
 and calibrate over facty's own merged PRs — zero false rejections is the
 precondition.
 
+**Cold start is the product bar (PO, 2026-12-09).** A developer who has never
+used facty installs it and applies it to their own repo; there is no
+pre-existing ruleset, so it must self-construct and work out of the box. The
+pipeline that follows: sense the repo (tree, tests, config, CONTRIBUTING,
+history) into an ontology → seed rules from the quoted conventions → build
+the corpus from the repo's own merged PRs (presumptively ready) plus
+construction-true mutants → run the author loop until zero false rejections →
+freeze and sign the bundle → gate new PRs with the same engine. The author
+loop has landed (`facty author loop`): proposer command, schema gate,
+deterministic engine replay, structured failures per axis (schema, derived,
+pruned, ranking, rec, winner), attempt logs, proposer timeout. The comparison
+it enables is the honest one: **F_author** (blind init on a repo, then
+steady-state ≤2 calls per case) against a naive same-model agent with
+standard tools (pays every case), measured on the same corpus — bootstrap
+cost and steady-state cost reported separately.
+
+First live bootstrap attempt (2026-12-09): a real pack with one rule removed,
+four attempts, `zai-glm-5-3`. It did not converge, and the failures are
+instructive: the model authored `cmp: "<="` (SQL habit; now rejected at the
+schema gate instead of silently matching nothing), added a premise no fact
+supports, and the engine's failure ("missing d3, d4") could not say *which*
+condition of the near-miss rule never matched. Near-miss diagnostics — per
+condition, how many facts matched — are the next engine feature; the loop
+itself behaved exactly as designed (structured failures each round, proposer
+timeout enforced, every attempt on disk).
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to

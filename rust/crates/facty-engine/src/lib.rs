@@ -50,6 +50,31 @@ impl Pack {
                 _ => {}
             }
         }
+        // The comparison DSL is a closed vocabulary (rules.py's CMP_OPS):
+        // reject anything else at the schema gate instead of silently
+        // treating an unknown operator as no-match.
+        const CMP_OPS: [&str; 4] = ["lt", "le", "gt", "ge"];
+        let mut check = |owner: &str, conditions: &[Condition]| -> Result<(), String> {
+            for c in conditions {
+                if let Some(op) = &c.cmp {
+                    if !CMP_OPS.contains(&op.as_str()) {
+                        return Err(format!(
+                            "{owner}: unknown cmp operator {op:?} — use lt|le|gt|ge"
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        };
+        for rule in &pack.rules {
+            check(&format!("Rule {}", rule.id), &rule.when)?;
+        }
+        for hypothesis in &pack.hypotheses {
+            check(&format!("Hypothesis {}", hypothesis.id), &hypothesis.claims)?;
+        }
+        for constraint in &pack.constraints {
+            check(&format!("Constraint {}", constraint.id), &constraint.when)?;
+        }
         pack.rules.sort_by(|a, b| a.id.cmp(&b.id));
         pack.hypotheses.sort_by(|a, b| a.id.cmp(&b.id));
         pack.constraints.sort_by(|a, b| a.id.cmp(&b.id));
@@ -638,6 +663,19 @@ mod tests {
         let result = run_phase(&pack, &mut state, "case", "1");
         assert!(result.derived.contains(&"d-small".to_string()));
         assert!(!result.derived.contains(&"d-above".to_string()));
+    }
+
+    #[test]
+    fn unknown_cmp_operators_are_schema_errors() {
+        let pack = json!([{
+            "@type": "Rule", "id": "r",
+            "when": [{"subject": "a", "predicate": "p", "cmp": "<=",
+                      "compareToSubject": "b", "compareToPredicate": "q"}],
+            "then": []
+        }]);
+        let error =
+            Pack::from_docs(&serde_json::from_value::<Vec<Value>>(pack).unwrap()).unwrap_err();
+        assert!(error.contains("unknown cmp operator"), "{error}");
     }
 
     #[test]
