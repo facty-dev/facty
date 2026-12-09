@@ -611,6 +611,22 @@ the premise shape. The next move is the one the PO's guidance implies — more
 structured sensing calls per loop (a per-rule repair call that sees the
 observed facts and the near-miss counts), not a bigger single prompt.
 
+**Cold start converged (2026-12-09, `deepseek-v4-1-flash-1017`, max
+thinking).** The author loop accepted on attempt 2 of 5: attempt 1's feedback
+("missing d3, d4" plus `cond[2] matter/smallClaimsOK matched 0 facts`)
+produced the missing rule; the engine validated it and the pack replayed to
+the expected verdict. One diagnostics bug fell out and is fixed: rules whose
+actions are only `raise`/`open` were counted as "never fired" because they
+produce no derivation — the loop now uses whether the conditions matched.
+The honest caveat: the authored rule **overfits the single fixture** (it pins
+`valueNum: 18500` instead of comparing the invoice against the jurisdiction
+limit), and the engine accepted it because the expectation has only one
+observation. Acceptance must therefore require generalization — several
+fixtures spanning different values, plus the held-out calibration split —
+before a pack is frozen. The sensing cache is also model-agnostic (its key is
+`backend|text|prompt`), so the model switch needs a deliberate cache bust
+rather than silent reuse.
+
 **Discovery rungs landed (2026-12-09).** The base layer is committed — the
 artifact shapes, the generic gate rules (R9, the config exemption, R1, R4,
 R5), the glob semantics — and the project layer is discovered.

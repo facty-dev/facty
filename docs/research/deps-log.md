@@ -739,3 +739,13 @@ subscription token:
 - Raw chat completions: `"thinking": "max"` → **422 extra_forbidden**;
   `"reasoning_effort": "max"` → 200. The bench's stdlib client sends
   `reasoning_effort`; pydantic-ai maps `thinking` itself.
+
+## Sensing cache is model-agnostic — bust it on a model switch (2026-12-09)
+
+`sensing.py` hashes the cache key as `<backend>|text|<prompt>` — the model id
+is not in the key. The 2026-12-09 switch to `deepseek-v4-1-flash-1017`
+therefore reuses claims produced by `zai-glm-5-3` unless the cache is
+cleared. Rule recorded: after any model change, move `.cache/sensing` aside
+before a measured run (the earlier express re-sense did exactly this). A
+future fix could add the model id to the key; that invalidates existing
+caches, so it is a deliberate migration, not a drive-by change.

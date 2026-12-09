@@ -369,8 +369,7 @@ pub fn diagnose(pack: &Pack, state: &State) -> Vec<RuleDiagnosis> {
     pack.rules
         .iter()
         .map(|rule| {
-            let fired = state.derivations.values().any(|d| d.rule == rule.id);
-            let conditions = rule
+            let conditions: Vec<ConditionDiagnosis> = rule
                 .when
                 .iter()
                 .enumerate()
@@ -381,6 +380,10 @@ pub fn diagnose(pack: &Pack, state: &State) -> Vec<RuleDiagnosis> {
                     matched: candidate_ids(cond, &state.facts).len(),
                 })
                 .collect();
+            // A rule fires when its conditions all match at least one fact —
+            // including rules whose actions are only `raise`/`open`, which
+            // produce no derivation to look for.
+            let fired = conditions.iter().all(|c| c.matched > 0);
             RuleDiagnosis {
                 rule: rule.id.clone(),
                 fired,
@@ -706,6 +709,23 @@ mod tests {
         let result = run_phase(&pack, &mut state, "case", "1");
         assert!(result.derived.contains(&"d-small".to_string()));
         assert!(!result.derived.contains(&"d-above".to_string()));
+    }
+
+    #[test]
+    fn raise_only_rules_count_as_fired_when_their_conditions_match() {
+        let pack = pack_from(json!([{
+            "@type": "Rule", "id": "r-open",
+            "when": [{"subject": "matter", "predicate": "intake", "valueBool": true}],
+            "then": [{"op": "raise", "hypotheses": ["H1"]}]
+        }]));
+        let mut state = state_from(json!([
+            {"id": "f1", "subject": "matter", "predicate": "intake", "valueBool": true,
+             "confidence": 1.0}
+        ]));
+        run_phase(&pack, &mut state, "case", "1");
+        let diagnosis = diagnose(&pack, &state);
+        assert!(diagnosis[0].fired, "{diagnosis:?}");
+        assert_eq!(diagnosis[0].conditions[0].matched, 1);
     }
 
     #[test]
