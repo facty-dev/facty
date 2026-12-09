@@ -51,7 +51,7 @@ impl SenseCache {
 
 fn evidence_text(case_dir: &Path, file: &str) -> Result<String, GateError> {
     let path = case_dir.join("evidence").join(file);
-    std::fs::read_to_string(&path).map_err(|e| GateError::Io(path.clone(), e))
+    crate::read_normalized(&path)
 }
 
 fn take_chars(text: &str, limit: usize) -> String {

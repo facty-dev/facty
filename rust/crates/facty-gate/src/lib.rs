@@ -14,7 +14,7 @@
 //! Python's quirks on purpose (the delimiter scanner's triple-quote handling
 //! included).
 
-mod sense;
+pub mod sense;
 pub use sense::SenseCache;
 
 use std::path::Path;
@@ -508,7 +508,15 @@ fn summary_line(verdict: &str, reasons: &[String]) -> String {
     }
 }
 
-fn diff_paths(diff: &str) -> Vec<String> {
+/// Read a text file with Python's universal-newline translation
+/// (`read_text()` maps CRLF and lone CR to LF; the prompts are hashed, so the
+/// bytes must match).
+pub fn read_normalized(path: &Path) -> Result<String, GateError> {
+    let text = std::fs::read_to_string(path).map_err(|e| GateError::Io(path.to_path_buf(), e))?;
+    Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
+pub fn diff_paths(diff: &str) -> Vec<String> {
     diff.lines()
         .filter(|line| line.starts_with("diff --git"))
         .map(|line| line.split(" b/").last().unwrap_or(line).to_string())
@@ -525,8 +533,7 @@ pub fn decide(
 ) -> Result<Decision, GateError> {
     let ev = case_dir.join("evidence");
     let diff_path = ev.join("diff.patch");
-    let diff =
-        std::fs::read_to_string(&diff_path).map_err(|e| GateError::Io(diff_path.clone(), e))?;
+    let diff = read_normalized(&diff_path)?;
     let paths = diff_paths(&diff);
 
     let mut reasons: Vec<String> = Vec::new();

@@ -69,6 +69,9 @@ enum Cmd {
         cache: Option<PathBuf>,
         #[arg(long)]
         mechanical_only: bool,
+        /// Print the description and coverage prompts (parity debugging)
+        #[arg(long)]
+        print_prompts: bool,
     },
 }
 
@@ -191,8 +194,32 @@ fn main() -> Result<()> {
             ontology,
             cache,
             mechanical_only,
+            print_prompts,
         } => {
             let onto = Ontology::load(&ontology)?;
+            if print_prompts {
+                let diff = std::fs::read_to_string(case.join("evidence/diff.patch"))?;
+                let paths = facty_gate::diff_paths(&diff);
+                let src: Vec<String> = paths
+                    .iter()
+                    .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
+                    .cloned()
+                    .collect();
+                let tests: Vec<String> = paths
+                    .iter()
+                    .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
+                    .cloned()
+                    .collect();
+                let behavioral = facty_gate::sense::behavioral_src_files(&diff, &src);
+                println!("===DESC===");
+                println!("{}", facty_gate::sense::description_prompt(&case)?);
+                println!("===COV===");
+                println!(
+                    "{}",
+                    facty_gate::sense::coverage_prompt(&case, &diff, &src, &tests, &behavioral)?
+                );
+                return Ok(());
+            }
             let sensed = if mechanical_only {
                 None
             } else {
