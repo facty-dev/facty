@@ -590,6 +590,27 @@ condition, how many facts matched — are the next engine feature; the loop
 itself behaved exactly as designed (structured failures each round, proposer
 timeout enforced, every attempt on disk).
 
+**Observation first, packs later (PO, 2026-12-09).** During cold start the
+pack is downstream of observation: the system reads the repo (tree, history,
+PR evidence, tests, conventions) and lets the sensed observations drive the
+ontology and rules, because there is nothing accurate to freeze yet. Packs
+govern steady state, once a repo is running on the factory.
+
+The first observation rung has landed: `facty-rs ontology induce` walks the
+repo tree and derives the ontology mechanically — source roots (brace-joined
+when a repo has several, e.g. `{rust,src,web}/**`), the test tree, the
+dominant language, the assertion vocabulary, and the config set including
+root-level files the matcher needs named literally. The cold-start test
+asserts the induced ontology reproduces the hand-authored gate decisions on
+the repo's own corpus, 6/6, with no `.facty/ontologies` file and no research
+step (`rust/crates/facty-gate/tests/cold_start.rs`). Near-miss diagnostics
+also landed: the loop now says `cond[2] matter/smallClaimsOK matched 0
+fact(s)`, not just "missing d3". The live author demo still has not
+converged: proposer calls hit the 120 s timeout and the model keeps missing
+the premise shape. The next move is the one the PO's guidance implies — more
+structured sensing calls per loop (a per-rule repair call that sees the
+observed facts and the near-miss counts), not a bigger single prompt.
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to
