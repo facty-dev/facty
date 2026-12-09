@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use facty_author::{CommandProposer, Expectation, LoopConfig, run_loop};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
-use facty_gate::{Ontology, SenseCache, decide, induce_ontology};
+use facty_gate::{Ontology, SenseCache, decide, drift, induce_ontology, observe};
 use facty_git::TargetRepo;
 use facty_store::Store;
 
@@ -128,6 +128,22 @@ enum OntologyCmd {
         #[arg(long)]
         repo: PathBuf,
         /// Write the ontology here (default: stdout)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Structured observations of a repo — the harness data discovery reads
+    Observe {
+        #[arg(long)]
+        repo: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Report how a committed ontology diverges from the tree (continuous discovery)
+    Drift {
+        #[arg(long)]
+        repo: PathBuf,
+        #[arg(long)]
+        ontology: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -247,6 +263,35 @@ fn main() -> Result<()> {
             OntologyCmd::Induce { repo, out } => {
                 let ontology = induce_ontology(&repo)?;
                 let text = serde_json::to_string_pretty(&ontology)?;
+                match out {
+                    Some(path) => {
+                        std::fs::write(&path, text + "\n")?;
+                        println!("wrote {}", path.display());
+                    }
+                    None => println!("{text}"),
+                }
+                Ok(())
+            }
+            OntologyCmd::Observe { repo, out } => {
+                let observation = observe(&repo)?;
+                let text = serde_json::to_string_pretty(&observation)?;
+                match out {
+                    Some(path) => {
+                        std::fs::write(&path, text + "\n")?;
+                        println!("wrote {}", path.display());
+                    }
+                    None => println!("{text}"),
+                }
+                Ok(())
+            }
+            OntologyCmd::Drift {
+                repo,
+                ontology,
+                out,
+            } => {
+                let onto = Ontology::load(&ontology)?;
+                let report = drift(&onto, &repo)?;
+                let text = serde_json::to_string_pretty(&report)?;
                 match out {
                     Some(path) => {
                         std::fs::write(&path, text + "\n")?;

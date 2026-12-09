@@ -14,7 +14,9 @@
 //! Python's quirks on purpose (the delimiter scanner's triple-quote handling
 //! included).
 
+pub mod observe;
 pub mod sense;
+pub use observe::{Drift, Observation, drift, observe};
 pub use sense::SenseCache;
 
 use std::path::Path;
@@ -368,7 +370,7 @@ impl Ontology {
 
 // ── cold-start induction: an ontology from the repo tree alone ─────────────
 
-const CODE_EXTENSIONS: &[&str] = &[
+pub(crate) const CODE_EXTENSIONS: &[&str] = &[
     "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "go", "rs", "java", "rb", "php", "cs", "kt",
     "swift", "c", "cc", "cpp", "h", "hpp",
 ];
@@ -389,7 +391,7 @@ const SKIP_DIRS: &[&str] = &[
 ];
 const TEST_SEGMENTS: &[&str] = &["test", "tests", "spec", "__tests__", "js_tests"];
 
-fn walk_paths(root: &Path, dir: &Path, out: &mut Vec<String>) {
+pub(crate) fn walk_paths(root: &Path, dir: &Path, out: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -409,7 +411,7 @@ fn walk_paths(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-fn is_test_path(path: &str) -> bool {
+pub(crate) fn is_test_path(path: &str) -> bool {
     let segments: Vec<&str> = path.split('/').collect();
     if segments
         .iter()
@@ -428,26 +430,31 @@ fn is_test_path(path: &str) -> bool {
         || name.contains(".spec.")
 }
 
-fn extension(path: &str) -> Option<&str> {
+pub(crate) fn extension(path: &str) -> Option<&str> {
     path.rsplit_once('.')
         .map(|(_, ext)| ext)
         .filter(|e| CODE_EXTENSIONS.contains(e))
 }
 
-fn common_top_dir(paths: &[String]) -> Option<String> {
-    let mut top: Option<&str> = None;
+/// A pattern covering the given paths: `dir/**` for one root, a
+/// brace-joined `{a,b}/**` for several, `**` when files sit at the root.
+fn pattern_for(paths: &[String]) -> String {
+    if paths.iter().any(|p| !p.contains('/')) {
+        return "**".to_string();
+    }
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for path in paths {
-        let first = path.split('/').next()?;
-        if !path.contains('/') {
-            return None;
-        }
-        match top {
-            None => top = Some(first),
-            Some(existing) if existing != first => return None,
-            _ => {}
+        if let Some(top) = path.split('/').next() {
+            *counts.entry(top).or_insert(0) += 1;
         }
     }
-    top.map(str::to_string)
+    let mut dirs: Vec<&str> = counts.keys().copied().collect();
+    dirs.sort();
+    match dirs.as_slice() {
+        [] => "**".to_string(),
+        [one] => format!("{one}/**"),
+        many => format!("{{{}}}/**", many.join(",")),
+    }
 }
 
 /// Induce an ontology from the repo tree: where source, tests and config
@@ -483,26 +490,14 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     // Multiple source roots are legal (src/ + rust/ + web/): brace-expand
     // them, `glob_match` understands `{a,b}/**`. Files at the repo root mean
     // the pattern has to be `**`.
-    let source_pattern = if source.iter().any(|p| !p.contains('/')) {
-        "**".to_string()
+    // Multiple roots are legal (src/ + rust/ + web/; tests/ plus each
+    // crate's tests/): brace-expand the covered roots.
+    let source_pattern = pattern_for(&source);
+    let tests_pattern = if tests.is_empty() {
+        "tests/**".to_string()
     } else {
-        let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-        for path in &source {
-            if let Some(top) = path.split('/').next() {
-                *counts.entry(top).or_insert(0) += 1;
-            }
-        }
-        let mut dirs: Vec<&str> = counts.keys().copied().collect();
-        dirs.sort();
-        match dirs.as_slice() {
-            [] => "**".to_string(),
-            [one] => format!("{one}/**"),
-            many => format!("{{{}}}/**", many.join(",")),
-        }
+        pattern_for(&tests)
     };
-    let tests_pattern = common_top_dir(&tests)
-        .map(|dir| format!("{dir}/**"))
-        .unwrap_or_else(|| "tests/**".to_string());
 
     let assertion_tokens: Vec<String> = match language {
         "py" => vec!["assert ", "assert(", "pytest.raises", "self.assert"],

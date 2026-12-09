@@ -611,6 +611,20 @@ the premise shape. The next move is the one the PO's guidance implies — more
 structured sensing calls per loop (a per-rule repair call that sees the
 observed facts and the near-miss counts), not a bigger single prompt.
 
+**Discovery rungs landed (2026-12-09).** The base layer is committed — the
+artifact shapes, the generic gate rules (R9, the config exemption, R1, R4,
+R5), the glob semantics — and the project layer is discovered.
+`facty-rs ontology observe` emits the structured scan a sensing loop reads:
+languages, top-level roots with code/test counts, detected test frameworks,
+build markers, and the files that carry the repo's own written conventions.
+`facty-rs ontology drift` compares a committed ontology with the current
+tree. The demo is the argument for continuous discovery: the hand-authored
+facty ontology already misses **39 Rust files and 4 Rust tests**, with `rust`
+and `web` as new source roots — the repo outgrew its ontology during this
+very session. Re-induced from the tree, drift is empty. Induction also grew
+multi-root test patterns (`{rust,tests}/**`) and case-insensitive convention
+matching, both caught by the drift report itself.
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to
