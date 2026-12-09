@@ -14,7 +14,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use facty_engine::{Pack, State, run_phase};
+use facty_engine::{Pack, State, diagnose, run_phase};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -234,6 +234,28 @@ pub fn validate(
         failures.push(Failure {
             code: "winner".into(),
             detail: format!("winner {:?}, expected {:?}", result.winner, expect.winner),
+        });
+    }
+    // Near-miss feedback: an unfired rule is the most likely cause of a
+    // missing derivation, so name each condition's match count.
+    for diagnosis in diagnose(&pack, &state) {
+        if diagnosis.fired {
+            continue;
+        }
+        let detail = diagnosis
+            .conditions
+            .iter()
+            .map(|c| {
+                format!(
+                    "cond[{}] {}/{} matched {} fact(s)",
+                    c.index, c.subject, c.predicate, c.matched
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        failures.push(Failure {
+            code: "near-miss".into(),
+            detail: format!("rule {} never fired: {detail}", diagnosis.rule),
         });
     }
     failures

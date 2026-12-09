@@ -300,6 +300,7 @@ name = "facty-engine"
 version = "0.1.0"
 dependencies = [
  "facty-model",
+ "serde",
  "serde_json",
  "sha1",
 ]

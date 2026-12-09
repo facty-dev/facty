@@ -366,6 +366,230 @@ impl Ontology {
     }
 }
 
+// ── cold-start induction: an ontology from the repo tree alone ─────────────
+
+const CODE_EXTENSIONS: &[&str] = &[
+    "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "go", "rs", "java", "rb", "php", "cs", "kt",
+    "swift", "c", "cc", "cpp", "h", "hpp",
+];
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".cache",
+    ".agentic",
+    ".facty",
+    "__pycache__",
+    ".pytest_cache",
+    "coverage",
+];
+const TEST_SEGMENTS: &[&str] = &["test", "tests", "spec", "__tests__", "js_tests"];
+
+fn walk_paths(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            walk_paths(root, &path, out);
+        } else if path.is_file()
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            out.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+fn is_test_path(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    if segments
+        .iter()
+        .rev()
+        .skip(1)
+        .any(|seg| TEST_SEGMENTS.contains(seg))
+    {
+        return true;
+    }
+    let name = segments.last().copied().unwrap_or("");
+    name.starts_with("test_")
+        || name.ends_with("_test.py")
+        || name.ends_with("_test.go")
+        || name.ends_with("_test.rs")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+}
+
+fn extension(path: &str) -> Option<&str> {
+    path.rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .filter(|e| CODE_EXTENSIONS.contains(e))
+}
+
+fn common_top_dir(paths: &[String]) -> Option<String> {
+    let mut top: Option<&str> = None;
+    for path in paths {
+        let first = path.split('/').next()?;
+        if !path.contains('/') {
+            return None;
+        }
+        match top {
+            None => top = Some(first),
+            Some(existing) if existing != first => return None,
+            _ => {}
+        }
+    }
+    top.map(str::to_string)
+}
+
+/// Induce an ontology from the repo tree: where source, tests and config
+/// live, the language, and the assertion vocabulary. Mechanical and
+/// deterministic — the cold-start bootstrap's first observation.
+pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
+    let root = &root
+        .canonicalize()
+        .map_err(|e| GateError::Io(root.to_path_buf(), e))?;
+    let mut paths = Vec::new();
+    walk_paths(root, root, &mut paths);
+    let code: Vec<String> = paths
+        .iter()
+        .filter(|p| extension(p).is_some())
+        .cloned()
+        .collect();
+    let tests: Vec<String> = code.iter().filter(|p| is_test_path(p)).cloned().collect();
+    let source: Vec<String> = code.iter().filter(|p| !is_test_path(p)).cloned().collect();
+
+    let mut language_counts: std::collections::BTreeMap<&str, usize> =
+        std::collections::BTreeMap::new();
+    for path in &code {
+        if let Some(ext) = extension(path) {
+            *language_counts.entry(ext).or_insert(0) += 1;
+        }
+    }
+    let language = language_counts
+        .iter()
+        .max_by_key(|(_, count)| **count)
+        .map(|(ext, _)| *ext)
+        .unwrap_or("js");
+
+    // Multiple source roots are legal (src/ + rust/ + web/): brace-expand
+    // them, `glob_match` understands `{a,b}/**`. Files at the repo root mean
+    // the pattern has to be `**`.
+    let source_pattern = if source.iter().any(|p| !p.contains('/')) {
+        "**".to_string()
+    } else {
+        let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+        for path in &source {
+            if let Some(top) = path.split('/').next() {
+                *counts.entry(top).or_insert(0) += 1;
+            }
+        }
+        let mut dirs: Vec<&str> = counts.keys().copied().collect();
+        dirs.sort();
+        match dirs.as_slice() {
+            [] => "**".to_string(),
+            [one] => format!("{one}/**"),
+            many => format!("{{{}}}/**", many.join(",")),
+        }
+    };
+    let tests_pattern = common_top_dir(&tests)
+        .map(|dir| format!("{dir}/**"))
+        .unwrap_or_else(|| "tests/**".to_string());
+
+    let assertion_tokens: Vec<String> = match language {
+        "py" => vec!["assert ", "assert(", "pytest.raises", "self.assert"],
+        "go" => vec!["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
+        "rs" => vec!["assert!", "assert_eq!", "assert_ne!", "#[test]"],
+        _ => vec!["assert", "expect(", "===", "!==", "ok("],
+    }
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+
+    let mut config = ConfigTree::default().path_patterns;
+    config.extend(
+        [
+            "Dockerfile*",
+            "docker-compose*",
+            "compose.yaml",
+            ".python-version",
+            ".gitignore",
+            ".dockerignore",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    // Root-level config files observed in the tree: the matcher only handles
+    // prefix globs, so a root file has to be named literally (this is why the
+    // hand-authored ontologies list `pyproject.toml`, `uv.lock`, ...).
+    for path in &paths {
+        if path.contains('/') {
+            continue;
+        }
+        let lower = path.to_lowercase();
+        let config_like = [
+            ".toml", ".lock", ".yml", ".yaml", ".md", ".rst", ".txt", ".json", ".cfg", ".ini",
+        ]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+            || [
+                "makefile",
+                "dockerfile",
+                "license",
+                "changelog",
+                ".gitignore",
+                ".dockerignore",
+                ".editorconfig",
+                "authors",
+                "manifest.in",
+            ]
+            .iter()
+            .any(|name| lower.starts_with(name));
+        if config_like && !config.contains(path) {
+            config.push(path.clone());
+        }
+    }
+
+    Ok(Ontology {
+        repo: root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        source: SourceTree {
+            path_pattern: source_pattern,
+            language: match language {
+                "py" => "python",
+                "go" => "go",
+                "rs" => "rust",
+                _ => "javascript",
+            }
+            .into(),
+        },
+        tests: TestTree {
+            path_pattern: tests_pattern,
+            framework: match language {
+                "py" => "pytest",
+                "go" => "go test",
+                "rs" => "cargo test",
+                _ => "mocha",
+            }
+            .into(),
+            assertion_tokens,
+        },
+        config: ConfigTree {
+            path_patterns: config,
+        },
+    })
+}
+
 pub fn glob_match(pattern: &str, path: &str) -> bool {
     expand_braces(pattern)
         .iter()

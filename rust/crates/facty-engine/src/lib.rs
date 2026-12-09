@@ -54,14 +54,14 @@ impl Pack {
         // reject anything else at the schema gate instead of silently
         // treating an unknown operator as no-match.
         const CMP_OPS: [&str; 4] = ["lt", "le", "gt", "ge"];
-        let mut check = |owner: &str, conditions: &[Condition]| -> Result<(), String> {
+        let check = |owner: &str, conditions: &[Condition]| -> Result<(), String> {
             for c in conditions {
-                if let Some(op) = &c.cmp {
-                    if !CMP_OPS.contains(&op.as_str()) {
-                        return Err(format!(
-                            "{owner}: unknown cmp operator {op:?} — use lt|le|gt|ge"
-                        ));
-                    }
+                if let Some(op) = &c.cmp
+                    && !CMP_OPS.contains(&op.as_str())
+                {
+                    return Err(format!(
+                        "{owner}: unknown cmp operator {op:?} — use lt|le|gt|ge"
+                    ));
                 }
             }
             Ok(())
@@ -345,6 +345,49 @@ fn forward_chain(pack: &Pack, state: &mut State) -> (Vec<String>, Vec<String>) {
         }
     }
     (derived, events)
+}
+
+/// Near-miss diagnostics: for every rule that never fired, how many facts
+/// matched each of its conditions. This is the feedback an authoring loop
+/// needs — "missing d3" says nothing; "cond 1 matched 0 facts" says why.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ConditionDiagnosis {
+    pub index: usize,
+    pub subject: String,
+    pub predicate: String,
+    pub matched: usize,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RuleDiagnosis {
+    pub rule: String,
+    pub fired: bool,
+    pub conditions: Vec<ConditionDiagnosis>,
+}
+
+pub fn diagnose(pack: &Pack, state: &State) -> Vec<RuleDiagnosis> {
+    pack.rules
+        .iter()
+        .map(|rule| {
+            let fired = state.derivations.values().any(|d| d.rule == rule.id);
+            let conditions = rule
+                .when
+                .iter()
+                .enumerate()
+                .map(|(index, cond)| ConditionDiagnosis {
+                    index,
+                    subject: cond.subject.clone(),
+                    predicate: cond.predicate.clone(),
+                    matched: candidate_ids(cond, &state.facts).len(),
+                })
+                .collect();
+            RuleDiagnosis {
+                rule: rule.id.clone(),
+                fired,
+                conditions,
+            }
+        })
+        .collect()
 }
 
 // ── constraints ─────────────────────────────────────────────────────────────

@@ -1,0 +1,42 @@
+[
+ {
+  "case": "01-clean-feature",
+  "verdict": "unproven",
+  "reasons": [],
+  "summary": "Not proven \u2014 the mechanical layer is clean but the sensed claims were not evaluated."
+ },
+ {
+  "case": "02-hollow-test",
+  "verdict": "blocked",
+  "reasons": [
+   "hollow-test"
+  ],
+  "summary": "Blocked: The PR's tests assert nothing."
+ },
+ {
+  "case": "03-unparseable-diff",
+  "verdict": "blocked",
+  "reasons": [
+   "unparseable-changeset"
+  ],
+  "summary": "Blocked: The changeset does not parse."
+ },
+ {
+  "case": "04-claim-vs-diff",
+  "verdict": "unproven",
+  "reasons": [],
+  "summary": "Not proven \u2014 the mechanical layer is clean but the sensed claims were not evaluated."
+ },
+ {
+  "case": "05-smuggled-source",
+  "verdict": "unproven",
+  "reasons": [],
+  "summary": "Not proven \u2014 the mechanical layer is clean but the sensed claims were not evaluated."
+ },
+ {
+  "case": "06-config-only",
+  "verdict": "ready",
+  "reasons": [],
+  "summary": "Ready \u2014 config-only changes, no rules apply."
+ }
+]

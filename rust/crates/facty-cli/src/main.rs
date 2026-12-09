@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use facty_author::{CommandProposer, Expectation, LoopConfig, run_loop};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
-use facty_gate::{Ontology, SenseCache, decide};
+use facty_gate::{Ontology, SenseCache, decide, induce_ontology};
 use facty_git::TargetRepo;
 use facty_store::Store;
 
@@ -59,6 +59,11 @@ enum Cmd {
     Target {
         #[command(subcommand)]
         cmd: TargetCmd,
+    },
+    /// Cold-start induction: an ontology from the repo tree
+    Ontology {
+        #[command(subcommand)]
+        cmd: OntologyCmd,
     },
     /// Bootstrap or repair a pack: propose → schema gate → replay → repeat
     Author {
@@ -113,6 +118,18 @@ enum TargetCmd {
         branch: String,
         #[arg(long)]
         no_ff: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum OntologyCmd {
+    /// Induce an ontology from a repo tree (mechanical, deterministic)
+    Induce {
+        #[arg(long)]
+        repo: PathBuf,
+        /// Write the ontology here (default: stdout)
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
 }
 
@@ -226,6 +243,20 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Selftest { bundles } => selftest(&bundles),
+        Cmd::Ontology { cmd } => match cmd {
+            OntologyCmd::Induce { repo, out } => {
+                let ontology = induce_ontology(&repo)?;
+                let text = serde_json::to_string_pretty(&ontology)?;
+                match out {
+                    Some(path) => {
+                        std::fs::write(&path, text + "\n")?;
+                        println!("wrote {}", path.display());
+                    }
+                    None => println!("{text}"),
+                }
+                Ok(())
+            }
+        },
         Cmd::Author { cmd } => match cmd {
             AuthorCmd::Loop {
                 pack,
