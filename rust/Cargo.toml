@@ -5,6 +5,7 @@ members = [
     "crates/facty-engine",
     "crates/facty-bundle",
     "crates/facty-store",
+    "crates/facty-git",
     "crates/facty-cli",
 ]
 

@@ -12,6 +12,7 @@ path = "src/main.rs"
 facty-bundle = { path = "../facty-bundle" }
 facty-engine = { path = "../facty-engine" }
 facty-store = { path = "../facty-store" }
+facty-git = { path = "../facty-git" }
 serde_json = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }

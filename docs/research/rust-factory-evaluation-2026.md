@@ -518,6 +518,18 @@ state lives where ADR-0019 says it does:
 `cases/<id>/{case,facts,derivations,questions}.json`, `pack/*.json`,
 `verdicts/<phase>.json`, on the branch.
 
+**Target repos are first-class (2026-12-09).** The factory also manipulates
+git on repos it does not own: `facty-rs target worktree|branch|changed|merge`
+resolves refs, opens detached worktrees per analysis, creates branches for
+arms, lists the merge-base changeset, and simulates merges locally. The
+safety boundary: nothing in the engine pushes, fetches or writes tracked
+files in a target; factory state lives under `<repo>/.facty/`, excluded
+through the clone-local `.git/info/exclude`, so the target's `git status`
+stays clean; merges run on a clean tree and only move local refs — the real
+auto-merge remains the GitHub API path (ADR-0018's harness hook). This is
+also the benchmark's arm mechanism: each arm is a branch plus worktree on
+the target clone, and the merge decision is a git operation the gate judges.
+
 ## The harness loop: compiler errors as the corrective channel
 
 The direction once the stack is up: lean on the engine and the compiler to

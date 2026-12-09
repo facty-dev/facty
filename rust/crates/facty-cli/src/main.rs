@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use facty_bundle::{Bundle, load_facts};
 use facty_engine::{Pack, State, run_phase};
+use facty_git::TargetRepo;
 use facty_store::Store;
 
 #[derive(Parser)]
@@ -51,6 +52,46 @@ enum Cmd {
     Case {
         #[command(subcommand)]
         cmd: CaseCmd,
+    },
+    /// Target-repo operations (repos the factory runs on)
+    Target {
+        #[command(subcommand)]
+        cmd: TargetCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum TargetCmd {
+    /// Open a worktree in a target repo: detached at --rev, or attached to --branch
+    Worktree {
+        repo: PathBuf,
+        name: String,
+        #[arg(long, default_value = "HEAD")]
+        rev: String,
+        #[arg(long)]
+        branch: Option<String>,
+    },
+    /// List the changeset between two revisions (merge-base diff)
+    Changed {
+        repo: PathBuf,
+        #[arg(long)]
+        base: String,
+        #[arg(long)]
+        head: String,
+    },
+    /// Create a branch at a revision (an arm, a candidate)
+    Branch {
+        repo: PathBuf,
+        name: String,
+        #[arg(long, default_value = "HEAD")]
+        rev: String,
+    },
+    /// Merge a branch locally (fast-forward by default)
+    Merge {
+        repo: PathBuf,
+        branch: String,
+        #[arg(long)]
+        no_ff: bool,
     },
 }
 
@@ -178,6 +219,48 @@ fn main() -> Result<()> {
                 let store = Store::open(&store)?;
                 let verdict = store.read_verdict(&id, &phase)?;
                 println!("{}", serde_json::to_string_pretty(&verdict)?);
+                Ok(())
+            }
+        },
+        Cmd::Target { cmd } => match cmd {
+            TargetCmd::Worktree {
+                repo,
+                name,
+                rev,
+                branch,
+            } => {
+                let target = TargetRepo::open(&repo)?;
+                let path = match branch {
+                    Some(branch) => target.worktree_branch(&name, &branch)?,
+                    None => target.worktree_detached(&name, &rev)?,
+                };
+                println!("{}", path.display());
+                Ok(())
+            }
+            TargetCmd::Changed { repo, base, head } => {
+                let target = TargetRepo::open(&repo)?;
+                let changes = target.changed(&base, &head)?;
+                let json: Vec<serde_json::Value> = changes
+                    .iter()
+                    .map(|c| serde_json::json!({"status": c.status, "path": c.path}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&json)?);
+                Ok(())
+            }
+            TargetCmd::Branch { repo, name, rev } => {
+                let target = TargetRepo::open(&repo)?;
+                target.branch_from(&name, &rev)?;
+                println!("branch {name} at {rev}");
+                Ok(())
+            }
+            TargetCmd::Merge {
+                repo,
+                branch,
+                no_ff,
+            } => {
+                let target = TargetRepo::open(&repo)?;
+                target.merge(&branch, no_ff)?;
+                println!("merged {branch}");
                 Ok(())
             }
         },
