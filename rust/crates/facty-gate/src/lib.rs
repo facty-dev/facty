@@ -464,6 +464,21 @@ const NON_SOURCE_DIRS: &[&str] = &[
     "third_party",
     "demo",
     "demos",
+    "integration",
+];
+
+/// Trees that hold tests-shaped code but are not test roots (sample apps).
+const NON_TEST_DIRS: &[&str] = &[
+    "examples",
+    "example",
+    "samples",
+    "sample",
+    "benchmark",
+    "benchmarks",
+    "bench",
+    "docs",
+    "demo",
+    "demos",
 ];
 
 fn pattern_for(paths: &[String], exclude_non_source: bool) -> String {
@@ -471,10 +486,16 @@ fn pattern_for(paths: &[String], exclude_non_source: bool) -> String {
     let mut root_files: Vec<&str> = Vec::new();
     for path in paths {
         match path.split_once('/') {
-            Some((top, _)) if !(exclude_non_source && NON_SOURCE_DIRS.contains(&top)) => {
-                *dir_counts.entry(top).or_insert(0) += 1;
+            Some((top, _)) => {
+                let skip = if exclude_non_source {
+                    NON_SOURCE_DIRS.contains(&top)
+                } else {
+                    NON_TEST_DIRS.contains(&top)
+                };
+                if !skip {
+                    *dir_counts.entry(top).or_insert(0) += 1;
+                }
             }
-            Some(_) => {}
             None => root_files.push(path.as_str()),
         }
     }
@@ -482,11 +503,81 @@ fn pattern_for(paths: &[String], exclude_non_source: bool) -> String {
     dirs.sort();
     root_files.sort();
     let mut parts: Vec<String> = dirs.iter().map(|d| format!("{d}/**")).collect();
-    parts.extend(root_files.iter().map(|f| f.to_string()));
+    // Root-level entry points are source; build tooling at the root is not.
+    let is_entry = |name: &str| {
+        let lower = name.to_lowercase();
+        ["index.", "main.", "app.", "server.", "cli.", "bin."]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+    };
+    parts.extend(
+        root_files
+            .iter()
+            .filter(|f| is_entry(f) || dirs.is_empty())
+            .map(|f| f.to_string()),
+    );
     match parts.len() {
         0 => "**".to_string(),
         1 => parts.remove(0),
         _ => format!("{{{}}}", parts.join(",")),
+    }
+}
+
+/// Tests usually share a filename shape (`*.spec.ts`, `*_test.go`,
+/// `test_*.py`). With path-aware globbing the ontology can say so instead of
+/// claiming a whole tree is tests — this is what keeps the discovered layer
+/// faithful on any repo layout.
+fn test_pattern_for(paths: &[String]) -> String {
+    if paths.is_empty() {
+        return "tests/**".to_string();
+    }
+    let mut dir_counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut names: Vec<&str> = Vec::new();
+    for path in paths {
+        if let Some((top, _)) = path.split_once('/') {
+            if !NON_TEST_DIRS.contains(&top) {
+                *dir_counts.entry(top).or_insert(0) += 1;
+            }
+        }
+        names.push(path.rsplit('/').next().unwrap_or(path));
+    }
+    // Longest common suffix, anchored at a filename boundary character.
+    let suffix = {
+        let first = names[0];
+        let mut best = String::new();
+        for i in 1..=first.len() {
+            let candidate = &first[first.len() - i..];
+            if names.iter().all(|n| n.ends_with(candidate)) {
+                best = candidate.to_string();
+            } else {
+                break;
+            }
+        }
+        if best.len() > 2 && best.contains('.') && !best.starts_with('.') {
+            // e.g. "spec.ts" from "foo.spec.ts" → ".spec.ts"
+            match best.find('.') {
+                Some(dot) => best[dot..].to_string(),
+                None => String::new(),
+            }
+        } else if best.starts_with('.') && best.len() > 1 {
+            best
+        } else {
+            String::new()
+        }
+    };
+    let mut dirs: Vec<&str> = dir_counts.keys().copied().collect();
+    dirs.sort();
+    let stem = if dirs.is_empty() {
+        "**".to_string()
+    } else if dirs.len() == 1 {
+        format!("{}/**", dirs[0])
+    } else {
+        format!("{{{}}}/**", dirs.join(","))
+    };
+    if suffix.is_empty() {
+        stem
+    } else {
+        format!("{stem}/*{suffix}")
     }
 }
 
@@ -526,16 +617,22 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     // Multiple roots are legal (src/ + rust/ + web/; tests/ plus each
     // crate's tests/): brace-expand the covered roots.
     let source_pattern = pattern_for(&source, true);
-    let tests_pattern = if tests.is_empty() {
-        "tests/**".to_string()
-    } else {
-        pattern_for(&tests, false)
-    };
+    let tests_pattern = test_pattern_for(&tests);
 
     let assertion_tokens: Vec<String> = match language {
         "py" => vec!["assert ", "assert(", "pytest.raises", "self.assert"],
         "go" => vec!["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
         "rs" => vec!["assert!", "assert_eq!", "assert_ne!", "#[test]"],
+        "ts" | "tsx" => vec![
+            "expect(",
+            "toBe(",
+            "toEqual(",
+            "toContain(",
+            "assert",
+            "===",
+            "!==",
+            "vi.fn(",
+        ],
         _ => vec!["assert", "expect(", "===", "!==", "ok("],
     }
     .into_iter()
@@ -607,6 +704,7 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
                 "py" => "pytest",
                 "go" => "go test",
                 "rs" => "cargo test",
+                "ts" | "tsx" => "jest/vitest",
                 _ => "mocha",
             }
             .into(),
@@ -669,30 +767,36 @@ fn glob_match_one(pattern: &str, path: &str) -> bool {
     if pat.is_empty() || pat.ends_with('(') {
         return false;
     }
-    if let Some(rest) = pat.strip_prefix("**") {
-        // leading **: fnmatch with * crossing separators (never match-all)
-        let mut translated = String::from("*");
-        translated.push_str(rest);
-        return fnmatch_subset(&translated, path);
+    // Path-aware globbing: `**` crosses separators (zero or more segments),
+    // `*` and `?` stay inside one segment. This is what lets a discovered
+    // ontology say `{packages,integration}/**/*.spec.ts` — prefix matching
+    // could only approximate it.
+    let pattern_segments: Vec<&str> = pat.split('/').collect();
+    let path_segments: Vec<&str> = path.split('/').collect();
+    fn match_segments(p: &[&str], t: &[&str]) -> bool {
+        match p.split_first() {
+            None => t.is_empty(),
+            Some((&"**", rest)) => {
+                if match_segments(rest, t) {
+                    return true;
+                }
+                !t.is_empty() && match_segments(p, &t[1..])
+            }
+            Some((seg, rest)) => match t.split_first() {
+                Some((target, trem)) if segment_match(seg, target) => match_segments(rest, trem),
+                _ => false,
+            },
+        }
     }
-    if let Some(pos) = pat.find("**") {
-        let prefix = &pat[..pos];
-        return path.starts_with(prefix);
-    }
-    path.starts_with(&pat) || path == pat.trim_end_matches('/')
+    match_segments(&pattern_segments, &path_segments)
 }
 
-/// The `*`/`?` subset of fnmatch (`*` crosses separators, like Python's).
-fn fnmatch_subset(pattern: &str, text: &str) -> bool {
+/// `*` and `?` within one path segment.
+fn segment_match(pattern: &str, text: &str) -> bool {
     fn go(p: &[char], t: &[char]) -> bool {
         match p.first() {
             None => t.is_empty(),
-            Some('*') => {
-                if go(&p[1..], t) {
-                    return true;
-                }
-                !t.is_empty() && go(p, &t[1..])
-            }
+            Some('*') => go(&p[1..], t) || (!t.is_empty() && go(p, &t[1..])),
             Some('?') => !t.is_empty() && go(&p[1..], &t[1..]),
             Some(c) => !t.is_empty() && t[0] == *c && go(&p[1..], &t[1..]),
         }
