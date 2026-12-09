@@ -1,0 +1,311 @@
+# The Rust factory evaluation — the engine as a stateless compiler, ontology and rules as data
+
+**Date:** 2026-12-09 · **Status:** research evaluation (PO question, pre-ADR) ·
+**Companion:** [ADR-0019](../adr/0019-git-system-of-record-ladybug-query-view.md)
+(the substrate decision), the
+[persistence bake-off](persistence-bakeoff-2026.md) (the method),
+[ADR-0003](../adr/0003-detective-dss-neurosymbolic-core.md) (the invariants).
+
+Everything below follows rule 12: substrate and language claims are measured,
+not assumed. Nothing here is adopted; the last section is the decision
+procedure.
+
+## The question
+
+The PO's words: *"ladybugdb and our custom Python reasoning layer form an
+excellent POC stack — evaluate writing the whole factory in Rust, keeping all
+ontology and logic rules as data in code rather than keeping the engine in
+memory. Better fit for CI/CD environments, and everything more inspectable."*
+
+Scope read (correct it if wrong): the **engine and its immediate surfaces**
+port — everything in `src/facty/` (store, engine, rules, query, sensing, CLI,
+serve, MCP; 6,710 lines across 32 modules, measured). The **factory machinery
+around the engine does not move**: the SDLC scripts, the Vibe profiles, the
+skills, SmolVM isolation, the dashboard contract, and the signed bundles
+themselves are already language-independent artifacts (JSON + Ed25519).
+
+"Ontology and rules as data" is already true: the artifact model is JSON in
+git, PR-reviewed and signed. What changes in a Rust port:
+
+1. **The engine language** — Python (interpreter + venv baked in the image)
+   becomes one static binary.
+2. **The last stateful substrate dissolves** — the LadybugDB embedded view
+   (session-scoped, rebuilt at open, per ADR-0019) becomes per-run, in-process
+   indexes built from the committed JSON. Nothing persists between runs except
+   git.
+3. **The schema-ontology gets compile-time teeth** — the same Rust types that
+   deserialize the artifacts generate the JSON Schema (`schemars`), so the
+   ontology and the engine code cannot drift; today they meet at the pydantic
+   runtime check in `schema.py`, which is the same idea with no compiler
+   behind it.
+
+## The target shape
+
+The compiler analogy from [ONTOLOGY-LAYERS.md](../ONTOLOGY-LAYERS.md), made
+literal — the engine becomes `rustc` for evidence:
+
+```
+evidence + signed pack          facty-rs (ONE static binary)        verdict + trace
+(JSON files, git branch)  ──▶   schema gate → chain → prune   ──▶  (JSON, committed
+facts carry confidence          → rank → verdict                      back to the branch)
+source spans, never re-scored   (rules = data; engine = pure         + Turn doc = the
+                                function over a directory)           replay handle
+```
+
+Every run is a cold compile: load the branch's JSON, build indexes in memory,
+chain, prune, rank, commit. No resident process, no database to boot or
+migrate, no interpreter. Replay is `facty-rs run` on the same commit — same
+binary, same input, byte-identical output.
+
+## What the Rust-AI community has settled on (live-verified 2026-12-09)
+
+Method: every version below was read from the crates.io API and GitHub API on
+2026-12-09 (the numbers are primary-source). None of these crates has been
+read end-to-end yet — rule 8's documentation obligation applies per crate at
+adoption time, into the deps-log. Downloads are cumulative; the point is
+adoption, not ranking.
+
+| Layer | Today (Python) | Rust, settled | Live facts (2026-12-09) |
+|---|---|---|---|
+| LLM client / sensing | pydantic-ai 2.63 (typed output, `mistral:` provider, disk cache) | **genai** — thin multi-provider client; **rig** if a fuller framework is ever needed | genai 0.8.0-alpha.1, 748k dl, 967★; providers include `mistral::` (its README maps `mistral::mistral-large-4`, our exact model) and `zai::`; Gemini/OpenAI structured output via JSON schema; OpenTelemetry GenAI conventions behind a feature flag. rig-core 0.47.2, 5.3M dl, 9,417★, pushed today — "the most complete Rust agent framework" (Encore's phrase) with structured extraction |
+| MCP server | hand-rolled stdlib JSON-RPC (deps-log, spec 2025-06-18) | **rmcp** — the official Rust SDK | rmcp 3.13.0, **62M downloads**, modelcontextprotocol/rust-sdk, 4,212★, updated today. Our stdlib server exists because nothing depended on us; in Rust the official SDK removes that code |
+| Local open-weight inference | planned (rule 11: BYO weights first-class) | **mistral.rs** — Rust inference engine, Mistral-model-aligned | mistralrs 0.8.1 (SDK crate); project 7,923★, pushed this week; OpenAI-compatible server, GGUF/ISQ quantization, multimodal. The natural in-VM serving path for rule 11 |
+| Git store | git CLI via subprocess in store.py (ADR-0019) + LadybugDB view | **gitoxide** (pure Rust) or **git2** (libgit2) | gix 0.91.0, 61.5M dl, 12,212★, Apache-2.0, active; git2 0.22.0-rc.1, 133.6M dl. Watch item: Jujutsu (colocated, Rust) if the branching model ever wants first-class conflicts |
+| Rules / derivation chaining | rules.py → forward/backward chaining in Python | hand-rolled typed indexes first; **ascent** / **crepe** (Datalog) if packs want recursive rules; **scryer-prolog** reopens the ADR-0012 dialect question | ascent 0.8.1 (Aug 2026), active; crepe 0.2.0 (Dec 2025) — stable but quiet; scryer-prolog 0.10.0, 2,484★, active, a modern Prolog written in Rust: the ADR-0012 dialect would no longer need an external `swipl` |
+| Constraint solving | constraint layer in engine.py | plain Rust guards first; **z3** (SMT) / **egg** (e-graphs) only where packs demand them | z3 0.25.0, 2.8M dl; egg 0.11.0, 4.5M dl. Same rule as today: adopt only where a pack needs them |
+| Artifact schema / ontology | pydantic models in schema.py, enforced at ops boundary | **serde** + **schemars** (JSON Schema generated from the engine's own types) | schemars 1.2.3, 752M dl. Single source of truth compiles into the binary |
+| Byte-identical replay | sorted-key JSON discipline in engine.py | **serde_jcs** (RFC 8785 canonical JSON) + `BTreeMap` | serde_jcs 0.4.0, 7.9M dl, updated Nov 2026. Determinism stops being a discipline and becomes the serializer's contract |
+| Signatures / trust spine | Ed25519 via `cryptography` (ADR-0006) | **ed25519-dalek** | 3.0.0, 313M dl. Signature format unchanged — bundles verify identically |
+| Export encryption | Fernet via `cryptography` | **age** (or RustCrypto AES-GCM); the `fernet` crate exists but is stale (0.2.2, 2024) | age 0.13.0, 9.7M dl, updated this month. Migration needs a one-time re-encrypt or a compat read — open question below |
+| HTTP gateway + SSE | serve.py (stdlib, SSE watch) | **axum** | 0.8.9, 662M dl — the default choice across the Rust community |
+| CLI | typer | **clap** (derive) | 4.6.10, 1.45B dl. `reasons.py` (slugs + plain-language titles) ports as data, unchanged |
+| Terminal UI (optional) | none | **ratatui** | 0.30.2, 81M dl, 23.5k★ — if the CLI ever grows a live dashboard |
+| Tests / verdict replay | pytest + selftest asserts | **cargo-nextest** + **insta** (snapshot = PR-visible verdict diff) | nextest 0.9.152, 14.6M dl; insta 1.49.0, 146M dl |
+| Supply chain | uv lock + gate | **cargo-deny**, **cargo-vet**, **cargo-audit**, **cargo-zigbuild** (static musl binary) | all active Nov–Dec 2026. cargo-vet (Mozilla's audit format) matches the signed-bundle posture: provenance is a first-class artifact |
+| Observability | stderr + JSONL metrics; opt-in Logfire/OTel | **tracing** + **opentelemetry** (GenAI conventions) | tracing 0.1.44, 1.17B dl; opentelemetry 0.33.1. genai and rig both speak the OTel GenAI conventions |
+| Calibration / metrics | calibrate.py, plain Python | **polars** (Rust-native DataFrames) | 0.55.2, 18.8M dl — false-positive-rate math over merged-PR history, no pandas |
+| Document evidence parsing | pypdf, python-docx, openpyxl, extract-msg | **calamine** (xlsx/ods), pdf-extract, zip+quick-xml for .docx | calamine 0.40.0, 22.5M dl — solid and active. pdf-extract 0.12.1 active, quality vs pypdf unmeasured. **.msg (OLE) has no established Rust reader** — the least mature corner of the port, see risks |
+
+## The frontend question
+
+The PO asked what the community has settled on for frontend stack. The Rust
+community itself is split between two poles, and neither pole decides this
+question:
+
+- **Server-rendered, no WASM** — the 2026 trend. **Topcoat** (announced by the
+  Tokio team, 2026-07-22): entirely server-rendered, reactivity via "reactive
+  instructions" metadata "similar in idea to HTMX". Plus the long-standing
+  consensus pattern: askama/maud templates + htmx ("less code, faster, easier
+  to debug" — the recurring r/rust advice).
+- **WASM SPA** — **Leptos** (0.9.0-rc2, 21.6k★), **Dioxus** (0.8.0-alpha.4,
+  40.1k★), **Yew** (0.23.0, 32.9k★). All three are active; none is a
+  consensus winner.
+
+**Recommendation: change nothing.** ADR-0022's React SPA stands, for the same
+reasons it was accepted: agent-buildability (the best-covered frontend surface
+in model training data), the mature dashboard libraries, and ADR-0020's
+rule that the ops registry is the contract and the UI is a thin client of
+the gateway. The UI cannot see the engine's language,
+so the port costs it nothing. The Rust-native options are recorded for the
+next dashboard rebuild; Topcoat in particular matches the dashboard's shape
+(read-mostly, server-rendered, zero runtime egress, no node in the runtime
+image).
+
+## The AI Engineer community read (ai.engineer, World's Fair 2026)
+
+The World's Fair ran June 29 – July 2 at Moscone West (568 sessions; the
+Code Summit followed Nov 10–12). The pattern set the Fair settled on is the
+one facty was built against. Recorded here as external validation of the
+architecture; it changes no decisions:
+
+1. **Harness engineering over agent autonomy.** The recap trend: "building
+   agents" gave way to "engineering the harnesses and loops around them";
+   "loop engineering" is the human control layer; complete autonomy is
+   "unreliable and undesirable." That is ADR-0003's separation, stated by a
+   conference program.
+2. **Verification is the open problem.** From the Zed interview (WorkOS, at
+   the Fair): *"What would change his mind is better verification"* — tools
+   for whether a change performs well after merge, whether it is correct,
+   whether it causes regressions. That sentence is facty's review gate;
+   hearing it from an editor maker that ships its own agent is the demand
+   signal.
+3. **"Skills" as portable, declarative knowledge units** that reduce
+   orchestration code — the community's name for what facty ships as signed
+   bundles (knowledge packs; ADR-0006). The marketplace-as-namespace-over-
+   manifests line in AGENTS.md anticipated this shape.
+4. **Software factories went mainstream** (forward-deployed engineers,
+   keynote vocabulary) — the factory framing is no longer ours alone.
+5. **The git debate is live, and facty sits on the measured side of it.**
+   Zed's Fair talk "Git Isn't The Solution Anymore" and the Delta beta
+   (file-system ops + keystrokes in a CRDT; PRs disabled on Zed's own
+   codebase, shared threads instead) argue that agent work happens upstream
+   of the commit and git never sees it. But note what Goel actually said:
+   *"You still need to track how a file changed over time, and you still
+   need a place to say this is the version I'm shipping. The problem is
+   what happens upstream of that."* And OpenAI's Pando (cited in ADR-0019)
+   chose git-native at the largest agent scale. The two positions agree
+   more than the talk title suggests: capture the journey *and* keep
+   verifiable shipped state. Facty already does the first half with Turn
+   docs (every agent step commits) and bet on the second half with
+   ADR-0019. If the industry's review unit shifts from PR to thread, the
+   gate follows the ops registry contract: the verdict function is
+   substrate-agnostic by the bake-off's parity proof.
+
+One more signal for the port itself, from the Topcoat announcement (Tokio
+blog): *"AI erases learning barriers and productivity gaps. The difference in
+time it takes a modern coding AI tool to build something is primarily a
+factor of the available set of libraries and not the programming language."*
+That is ADR-0022's agent-buildability argument, generalized to the backend.
+Rust's library set for our layers (table above) is now complete enough that
+the port is a normal coding-agent task, not a research project. Encore's
+survey adds the honest counterweight: "the ecosystem is smaller than
+Python's, so expect to write more glue code," and 38% of Rust survey
+respondents already use it for most of their work coding.
+
+## CI/CD fit — the PO's first hypothesis, examined
+
+What the static binary buys in CI:
+
+- **No services in the job.** Today's gate boots git + the embedded view;
+  the Rust arm is a process over a directory. No database migration, no
+  virtualenv sync, no interpreter warm-up. Cold start is the bake-off's
+  headline metric.
+- **Hermetic and cacheable by content.** `cargo build` with a lockfile is
+  reproducible; crates.io is needed at image-build time only, never at
+  runtime. The SmolVM runtime image shrinks to: one musl-static binary,
+  `web/dist`, git. The egress allow-list does not grow.
+- **Verdict diffs become PR artifacts.** insta snapshots turn a verdict
+  change into a reviewable diff — a pack or ontology edit shows exactly
+  which verdict lines moved, the way compiler output reviews a semantic
+  change. This is the "behaviour diff" idea from
+  [landscape-2026.md](landscape-2026.md), nearly free under replay.
+- **Supply chain matches the trust spine.** cargo-vet records audits as
+  first-class artifacts; cargo-deny enforces license/advisory policy in CI.
+  The repo already runs an append-only audit trail; this extends the same
+  posture to dependencies.
+
+The determinism invariant survives unchanged and gets simpler to enforce:
+serde_jcs + `BTreeMap` make canonical output the serializer's default, and
+the no-LLM/no-clock/no-randomness rule ports as code review plus the same
+selftest assertion. One honest caveat: byte-identical replay is guaranteed
+*within* one engine build; during migration, Python and Rust engines are
+compared semantically (winner, scores, pruned set, trace shape), not
+byte-for-byte — floats and map ordering differ across runtimes.
+
+## Inspectability — the second hypothesis, examined
+
+- Everything a human inspects is a file diff plus a compiler's output. The
+  engine has no state to ask about: `facty-rs explain <case>` reads the
+  branch and prints the trace; there is no second place state could hide.
+- The artifact model becomes types the compiler proves: every artifact
+  shape is checked at deserialize time, and schemars emits the JSON Schema
+  from the same definitions — the ontology cannot drift from the code that
+  enforces it.
+- `rustc` replaces a class of runtime errors with build failures; the
+  selftest keeps asserting the semantic guarantees that types cannot express
+  (byte-identical replay, verdict correctness vs `expected.md`).
+- The audit trail does not move: git commits + Turn docs + `.agentic/
+  audit.jsonl` are all language-independent already.
+
+## Costs and risks (the honest list)
+
+1. **A real port.** 6,710 lines / 33 modules, but not all of it is ported:
+   the WOQL/Cypher glue (`woql.py`, `woql_eval.py`, `woql2cypher.py`,
+   `client.py`, ~550 lines) dissolves with the substrate rather than
+   translating. The core port is the engine loop, the artifact model, the
+   store ops, and the surfaces.
+2. **Evidence parsing is the least mature corner.** calamine covers
+   spreadsheets well; PDF text extraction needs measuring against pypdf on
+   real fixtures; .docx is zip + XML (small, ownable); Outlook `.msg` (OLE
+   compound files) has no established Rust reader — either a deliberate
+   format-support decision or a small parsing sidecar for rare formats.
+3. **Pre-1.0 churn at the LLM edge.** genai 0.8-alpha, rig 0.47, swiftide
+   0.34 — all pre-1.0 and moving. Same mitigation as pydantic-ai today:
+   pin versions, keep the client behind the sensing trait, replay from the
+   disk cache in CI.
+4. **The LLM query surface must re-earn its keep.** ADR-0019's pilot found
+   Cypher beat WOQL for LLM reads (1/5 vs 0/5, small n). Dropping the
+   embedded graph DB removes Cypher; the replacement read surface (a typed
+   JSON query dialect, Datalog-shaped or jq-shaped, over the ops gateway)
+   must rerun the affordance experiment before we believe it.
+5. **Dual-engine maintenance during migration.** Both engines stay green on
+   `selftest` until the last bundle cutover — the same ratchet ADR-0019 used
+   for the substrate.
+6. **More glue code, faster-moving crates** (Encore's caveat, quoted
+   above). Mitigated by the table: every layer has a settled crate; none
+   of them is exotic.
+
+## The measured path (arm E of the bake-off)
+
+In the bake-off tradition: same corpora, same expected verdicts, vary the
+engine. The Rust arm changes two things at once (language, and the removal of
+the query view) — the view removal rests on the earlier bake-off's own
+numbers (the 10-fact pilot: 0.16s embedded view, 0.03s Postgres; the 10k-fact
+bulk load: ~8s into LadybugDB). An in-process Rust index over committed JSON
+should land well under both; measured, not assumed.
+
+| Corpus (unchanged) | What it proves for arm E |
+|---|---|
+| epli canonical case (10 facts, 5 rules, the chained derivation) | chain fidelity vs the reference, adapter LOC |
+| 10k-fact big case | index build + verdict wall-clock at scale |
+| 147-case slim gate corpus + 4-case experiment pilot | gate parity: identical verdicts on every labeled case |
+
+Metrics: cold-start wall-clock (hermetic, no services), peak memory, verdict
+parity (semantic during migration; byte-identical within-engine after
+cutover), sensing parity under `FACTY_SENSE=cache` (same prompts, same JSON
+schema, same committed facts), LOC, static binary size, `selftest` green.
+
+**Decision rule:** adopt only if verdict parity holds across all three
+corpora *and* CI cold start measurably improves *and* no capability regresses
+(sign/verify, export encryption, MCP parity registry, SSE watch, schema-gated
+writes, feedback channel). Otherwise the honest output of this evaluation is
+a recorded negative result and the Python engine stays.
+
+**If adopted, the migration is a program of PRs** (ADR-0019's shape):
+artifact model (serde + schemars) → engine core → store ops on gitoxide/git2
+→ selftest parity per bundle with both engines green → surfaces (CLI, serve,
+MCP on rmcp) → sensing (genai) → per-bundle cutover → delete the Python
+engine when every bundle replays. Each crate used gets its rule-8 deps-log
+entry before the first line builds on it.
+
+## What stays untouched
+
+The signed bundle format and signatures (language-independent JSON +
+Ed25519; `bundle sign|verify|load` ports, the artifacts do not). The React
+SPA and the ops registry contract (ADR-0020, ADR-0022). The Postgres
+orchestration schema (ADR-0021) — the orchestration tier is above the engine.
+SmolVM isolation, the egress allow-list, the Vibe profiles, the skills, the
+SDLC scripts, the pack-factory loop. ADR-0013's run spectrum and ADR-0003's
+invariants move with the code, unchanged.
+
+## Open questions for the PO
+
+1. **Sensing crate:** genai (thin, `mistral::` verified, structured output,
+   OTel) as the pydantic-ai analogue — agreed? rig stays the fallback if the
+   exploratory profile ever wants tool loops.
+2. **Query surface for LLM reads:** which dialect replaces Cypher over the
+   gateway — a typed JSON query dialect, or Datalog-shaped? The affordance
+   experiment reruns on the winner.
+3. **Fernet exports:** one-time re-encryption to age/AES-GCM at migration,
+   or a compat-read path? (Ed25519 bundle signatures are unaffected either
+   way.)
+4. **`.msg` evidence:** accept a small parser sidecar for rare formats, or
+   drop the format from the port's first cut? What does the real evidence
+   mix in our bundles actually contain?
+5. **Scryer angle:** does the ADR-0012 Prolog dialect revive in-process
+   (scryer-prolog in Rust) now that the TerminusDB image (and its `swipl`)
+   is gone — or does it stay retired until a pack needs it?
+
+## Sources
+
+Primary, live-verified 2026-12-09: crates.io API (every version, date, and
+download count in the table), GitHub API (stars, push dates, licenses),
+tokio.rs Topcoat announcement (full text), genai and mistral.rs READMEs
+(full text, provider namespaces), modelcontextprotocol/rust-sdk repo.
+
+Secondary, read for community pattern claims: ai.engineer World's Fair 2026
+schedule pages; daily.dev "5 Trends That Defined AI Engineering at World's
+Fair 2026"; WorkOS interview "Zed's Anant Goel on evals, agent context, and
+the limits of git" (at the Fair); encore.dev "Best Rust Framework for
+Building AI Agents (2026)"; rig.rs and rustify.rs ecosystem overviews;
+thenewstack.io on Zed Delta.
