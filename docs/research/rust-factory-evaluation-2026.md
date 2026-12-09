@@ -658,6 +658,27 @@ the human-review lane: `blocked` and `unproven` route to a person with the
 trace, the override commits as a `Turn`, and calibrate over the repo's merged
 history decides whether R4-only blocks should demote to `unproven`.
 
+**Second target repo, blind (2026-12-09): nestjs/nest.** A fresh clone
+(41d2d06) with no ontology file; induction now handles any layout — a
+path-aware glob matcher (`**` across segments, `*`/`?` inside one) plus
+filename-shape inference gives `packages/**` and
+`{integration,packages}/**/*.ts`, with the TS/jest assertion vocabulary.
+The harness default is now blind + live: `--repo-dir` induces at run time,
+uncached claims are fetched unless `--replay`. Same 68 scored cases:
+
+| Arm (Rust, deepseek max) | Correct | False blocks | Over-block | Catch | Reason exact | Tokens | Avg ms |
+|---|---|---|---|---|---|---|---|
+| **F_rs blind** (induced) | **57/68 (0.838)** | **1** | **0.067** | 14/24 | 12/14 | narrow; replay 0 | 19* |
+| A_one_shot | 30/67 (0.448) | 37 | 0.607 | 24/24 | 0/24 | 490,602 | 28,916 |
+
+The gate wins accuracy, false blocks, reason naming and cost again. It loses
+one axis here: **catch rate** — all ten misses are the `M3` smuggled-source
+family, the gate's known sensing-leniency gap from the earlier bake-off. The
+naive judge catches them only by blocking 37 of 43 good changesets. The next
+ratchet item is a mechanical coverage pre-check (source changed, no changed
+test, no path mention in the description → R5 candidate before sensing) plus
+stricter coverage evidence, the same pattern as R4's quote requirement.
+
 *one case hit the reasoning budget and needed a 64k retry (155 s); the rest
 replay from cache in tens of milliseconds.
 
