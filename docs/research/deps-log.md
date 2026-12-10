@@ -759,3 +759,53 @@ the auth header as `Authorization: Bearer …`. Live-verified from both crates
 (the gate's `--live` sensing and the bench's `one_shot` arm) — requests and
 responses succeed against `api.mistral.ai`. The wire field for max thinking is
 `reasoning_effort` (not `thinking`, 422) as logged above.
+
+## Rust dependency review — current practice, versions verified on crates.io (2026-12-10)
+
+A pass over every direct dependency, checked against the crate index and the
+2026 community guidance (rmcp, axum vs actix, ureq 3, the chrono advisory,
+supply-chain tooling). Latest versions read from `cargo search` on
+2026-12-10; API facts read from the installed crate source, not blog posts.
+
+| Crate | Was | Now | Why |
+|---|---|---|---|
+| `ureq` | 2.12 | **3.6** | 3.x is the current line; 2.x is maintenance. API changed: `RequestBuilder::header` (was `.set`), `send_json`, `Response::body_mut().read_to_string()`, and `Error::StatusCode(u16)` carries no body — so the client sets `http_status_as_error(false)` and reads the status itself to keep the API's message in our errors. Live-verified: two cache-miss calls, verdict unchanged. |
+| `sha2` | 0.10 | **0.11** | Current RustCrypto release. `Sha256::digest` and the `Digest` trait are unchanged for our calls; bundle fingerprints and signature verification still pass, which is the check that matters (the manifest hash is a wire format). |
+| `sha1` | 0.10 | **0.11** | Same family, one call site (derivation ids). |
+| `base64` | 0.22 | **0.23** | Current; `STANDARD` engine and the `Engine` trait are stable across it. |
+| `clap` | 4 | **4.6** | 4.x is still the current major; no 5.x exists. Pinned to the minor we build against. |
+| `serde` / `serde_json` / `schemars` / `anyhow` / `thiserror` | 1 / 1 / 1 / 1 / 2 | 1.0.228 / 1.0.157 / 1.2 / 1.0 / 2.0 | Already current majors; pinned to exact minors for reproducible builds. |
+| `ed25519-dalek` | 3 | 3.0 | Current major. Signing still needs `rand_core` (keygen) and `pkcs8` + `pem` (the key file format Python writes) — that is the next slice, not a version question. |
+| `regex` | 1 | 1.13 | Current; unchanged. |
+
+Adopted for the slices that need them, not added early (an unused dependency is
+noise a reviewer has to check):
+
+- **`jiff` 1.1** for timestamps when `bundle sign` lands. **`chrono` is out**:
+  RUSTSEC-2026-0543 (2026-09-14) marks every chrono version unmaintained with
+  no patch and recommends jiff or time. Nothing in the workspace uses a date
+  crate today; the rule is now written down before the code needs it.
+- **`rmcp` 3.13** for `facty mcp`, the official Rust MCP SDK (MCP spec
+  2026-07-28, tokio async, `default-features = false` plus the features we use —
+  its default `chrono` feature would pull the unmaintained crate in).
+- **`axum` 0.8** + tokio for `facty serve`. The 2026 consensus is axum as the
+  default and actix-web only where thread-per-core determinism pays for the
+  actor model; a JSON gateway with SSE is squarely axum territory.
+
+Adopted now:
+
+- **`insta` 1.49** — the gate's decisions are documents, so they are
+  snapshot-tested (`rust/crates/facty-gate/tests/decision_snapshots.rs`). A
+  change to a check detail or a trace line is a reviewable diff instead of a
+  silent pass because the verdict still matched.
+- **`rust-toolchain.toml`** pins 1.100.1 with rustfmt and clippy, so CI compiles
+  what a contributor compiles. `Cargo.lock` is committed (binary workspace).
+
+Considered and deliberately not adopted:
+
+- **`cargo-nextest`**: the recommended CI runner, but the suite is 60 tests in
+  ~1.4 s warm — nothing to schedule around. Revisit when the suite gets slow.
+  (Note for later: 0.9.125–0.9.149 carry GHSA-vc25-qg58-w57c; use ≥ 0.9.150.)
+- **`cargo-deny`**: the advisory + licence policy gate is worth having, but the
+  simpler `rustsec/audit-check` action covers advisories with no policy file to
+  maintain, and that is what CI runs today.

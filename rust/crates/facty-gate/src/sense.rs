@@ -76,6 +76,16 @@ impl SenseCache {
         self.dir.join(format!("{}.json", &hex[..16]))
     }
 
+    /// The shared HTTP agent: one connection pool, a 240 s budget per call,
+    /// and 4xx/5xx left as responses so the caller can quote the API's message.
+    fn agent() -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(240)))
+            .http_status_as_error(false)
+            .build()
+            .into()
+    }
+
     /// One narrow, typed chat call on the Mistral API, retrying with a larger
     /// budget when reasoning consumes the completion (deepseek reasons first).
     fn fetch(&self, prompt: &str) -> Result<String, GateError> {
@@ -95,27 +105,32 @@ impl SenseCache {
                     "max_tokens": max_tokens,
                     "reasoning_effort": "max",
                 });
-                let response = ureq::post("https://api.mistral.ai/v1/chat/completions")
-                    .set("Authorization", &format!("Bearer {key}"))
-                    .set("Content-Type", "application/json")
-                    .timeout(std::time::Duration::from_secs(240))
-                    .send_string(&body.to_string());
-                let payload: serde_json::Value = match response {
-                    Ok(resp) => serde_json::from_str(
-                        &resp
-                            .into_string()
-                            .map_err(|e| GateError::Sense(e.to_string()))?,
-                    )
-                    .map_err(|e| GateError::Sense(e.to_string()))?,
-                    Err(ureq::Error::Status(code, resp)) => {
-                        let text = resp.into_string().unwrap_or_default();
-                        return Err(GateError::Sense(format!(
-                            "HTTP {code}: {}",
-                            &text[..text.len().min(300)]
-                        )));
-                    }
+                // Status codes are read below rather than turned into errors, so
+                // the API's own message survives into ours (ureq 3's
+                // `Error::StatusCode` carries the code only).
+                let agent = Self::agent();
+                let mut response = match agent
+                    .post("https://api.mistral.ai/v1/chat/completions")
+                    .header("Authorization", &format!("Bearer {key}"))
+                    .header("Content-Type", "application/json")
+                    .send_json(&body)
+                {
+                    Ok(response) => response,
                     Err(e) => return Err(GateError::Sense(e.to_string())),
                 };
+                let status = response.status().as_u16();
+                let text = response
+                    .body_mut()
+                    .read_to_string()
+                    .map_err(|e| GateError::Sense(e.to_string()))?;
+                if status >= 300 {
+                    return Err(GateError::Sense(format!(
+                        "HTTP {status}: {}",
+                        &text[..text.len().min(300)]
+                    )));
+                }
+                let payload: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|e| GateError::Sense(e.to_string()))?;
                 let content = &payload["choices"][0]["message"]["content"];
                 let text = match content {
                     serde_json::Value::String(s) => s.clone(),

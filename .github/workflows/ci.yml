@@ -51,6 +51,17 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # RustSec advisories are a hard gate: an unmaintained or vulnerable
+      # transitive crate fails the build instead of shipping quietly.
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   acceptance:
     name: Acceptance
     runs-on: ubuntu-latest

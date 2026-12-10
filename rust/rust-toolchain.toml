@@ -1,0 +1,6 @@
+# The toolchain the workspace is tested with. CI installs this channel, so a
+# local `cargo test` and a CI run compile the same compiler and the same
+# clippy lints (the edition is 2024, which needs 1.85 or newer).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

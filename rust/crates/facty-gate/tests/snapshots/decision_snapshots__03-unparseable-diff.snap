@@ -1,0 +1,22 @@
+---
+source: crates/facty-gate/tests/decision_snapshots.rs
+expression: value
+---
+{
+  "calls": 0,
+  "checks": [
+    {
+      "detail": "1 file(s) with orphaned closers",
+      "fired": true,
+      "rule": "unparseable-changeset"
+    }
+  ],
+  "reasons": [
+    "unparseable-changeset"
+  ],
+  "summary": "Blocked: The changeset does not parse.",
+  "trace": [
+    "R9 fires: added lines orphan closers — the post-patch file cannot parse (src/facty/formatting.py: added -1 vs deleted 0); no sensing needed"
+  ],
+  "verdict": "blocked"
+}

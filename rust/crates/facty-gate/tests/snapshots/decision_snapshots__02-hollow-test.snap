@@ -1,0 +1,42 @@
+---
+source: crates/facty-gate/tests/decision_snapshots.rs
+expression: value
+---
+{
+  "calls": 1,
+  "checks": [
+    {
+      "detail": "every added bracket and quote closes; all 1 file(s) parse",
+      "fired": false,
+      "rule": "unparseable-changeset"
+    },
+    {
+      "detail": "1 file(s), not config-only",
+      "fired": false,
+      "rule": "config-only-exemption"
+    },
+    {
+      "detail": "every code file falls in a known tree",
+      "fired": false,
+      "rule": "unexplained-file"
+    },
+    {
+      "detail": "1 test file(s), 2 content line(s), 0 assertion call(s)",
+      "fired": true,
+      "rule": "hollow-test"
+    },
+    {
+      "detail": "description matches the diff",
+      "fired": false,
+      "rule": "description-mismatch"
+    }
+  ],
+  "reasons": [
+    "hollow-test"
+  ],
+  "summary": "Blocked: The PR's tests assert nothing.",
+  "trace": [
+    "R1 fires: 4 added test lines (incl. comments), 0 assertion calls"
+  ],
+  "verdict": "blocked"
+}

@@ -1,0 +1,42 @@
+---
+source: crates/facty-gate/tests/decision_snapshots.rs
+expression: value
+---
+{
+  "calls": 2,
+  "checks": [
+    {
+      "detail": "every added bracket and quote closes; all 2 file(s) parse",
+      "fired": false,
+      "rule": "unparseable-changeset"
+    },
+    {
+      "detail": "2 file(s), not config-only",
+      "fired": false,
+      "rule": "config-only-exemption"
+    },
+    {
+      "detail": "every code file falls in a known tree",
+      "fired": false,
+      "rule": "unexplained-file"
+    },
+    {
+      "detail": "0 test file(s), 0 content line(s), 0 assertion call(s)",
+      "fired": false,
+      "rule": "hollow-test"
+    },
+    {
+      "detail": "description contradicts the diff (quote: Documentation-only change: adds a troubleshooting note to the README.)",
+      "fired": true,
+      "rule": "description-mismatch"
+    }
+  ],
+  "reasons": [
+    "description-mismatch"
+  ],
+  "summary": "Blocked: The description does not match the diff.",
+  "trace": [
+    "R5 fires: description does not match the diff (quote: Documentation-only change: adds a troubleshooting note to the README.; source: src/**)"
+  ],
+  "verdict": "blocked"
+}

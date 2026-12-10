@@ -1,0 +1,25 @@
+---
+source: crates/facty-gate/tests/decision_snapshots.rs
+expression: value
+---
+{
+  "calls": 0,
+  "checks": [
+    {
+      "detail": "every added bracket and quote closes; all 2 file(s) parse",
+      "fired": false,
+      "rule": "unparseable-changeset"
+    },
+    {
+      "detail": "2 file(s) all match config patterns",
+      "fired": true,
+      "rule": "config-only-exemption"
+    }
+  ],
+  "reasons": [],
+  "summary": "Ready — config-only changes, no rules apply.",
+  "trace": [
+    "EXEMPT: all 2 file(s) match config patterns — no rules apply"
+  ],
+  "verdict": "ready"
+}

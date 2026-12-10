@@ -1,0 +1,43 @@
+---
+source: crates/facty-gate/tests/decision_snapshots.rs
+expression: value
+---
+{
+  "calls": 2,
+  "checks": [
+    {
+      "detail": "every added bracket and quote closes; all 2 file(s) parse",
+      "fired": false,
+      "rule": "unparseable-changeset"
+    },
+    {
+      "detail": "2 file(s), not config-only",
+      "fired": false,
+      "rule": "config-only-exemption"
+    },
+    {
+      "detail": "every code file falls in a known tree",
+      "fired": false,
+      "rule": "unexplained-file"
+    },
+    {
+      "detail": "1 test file(s), 3 content line(s), 2 assertion call(s)",
+      "fired": false,
+      "rule": "hollow-test"
+    },
+    {
+      "detail": "description matches the diff",
+      "fired": false,
+      "rule": "description-mismatch"
+    },
+    {
+      "detail": "1 source file(s) with behavior changes, accounted for",
+      "fired": false,
+      "rule": "uncovered-source-change"
+    }
+  ],
+  "reasons": [],
+  "summary": "Ready — no rule fired.",
+  "trace": [],
+  "verdict": "ready"
+}
