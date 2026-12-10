@@ -368,11 +368,18 @@ mod tests {
         }
     }
 
-    fn config() -> LoopConfig {
+    /// A config whose log directory is unique per test. The tests run in
+    /// parallel and each writes `attempt-01.json`; a shared directory let one
+    /// test read another's log, which failed in CI and passed locally by
+    /// ordering luck.
+    fn config(name: &str) -> LoopConfig {
+        let log_dir =
+            std::env::temp_dir().join(format!("facty-author-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&log_dir).ok();
         LoopConfig {
             case: "demo".into(),
             max_attempts: 4,
-            log_dir: std::env::temp_dir().join(format!("facty-author-{}", std::process::id())),
+            log_dir,
         }
     }
 
@@ -394,10 +401,18 @@ mod tests {
             replies: vec![json!({"pack": [broken[0].clone(), repaired_rule]})],
             index: 0,
         };
-        let outcome = run_loop(broken, facts, &expectation, &config(), &mut proposer).unwrap();
+        let outcome = run_loop(
+            broken,
+            facts,
+            &expectation,
+            &config("repairs"),
+            &mut proposer,
+        )
+        .unwrap();
         assert_eq!(outcome.attempts, 2);
         assert!(outcome.pack.iter().any(|d| d["id"] == "r1"));
-        let log = std::fs::read_to_string(config().log_dir.join("attempt-01.json")).unwrap();
+        let log =
+            std::fs::read_to_string(config("repairs").log_dir.join("attempt-01.json")).unwrap();
         assert!(log.contains("\"derived\""));
     }
 
@@ -422,7 +437,7 @@ mod tests {
             &expectation,
             &LoopConfig {
                 max_attempts: 2,
-                ..config()
+                ..config("shell")
             },
             &mut proposer,
         )
@@ -459,14 +474,14 @@ mod tests {
             &expectation,
             &LoopConfig {
                 max_attempts: 2,
-                ..config()
+                ..config("shell")
             },
             &mut proposer,
         )
         .unwrap_err();
         assert!(matches!(error, AuthorError::Exhausted { .. }));
-        let log =
-            std::fs::read_to_string(config().log_dir.join("attempt-01-proposer.json")).unwrap();
+        let log = std::fs::read_to_string(config("shell").log_dir.join("attempt-01-proposer.json"))
+            .unwrap();
         assert!(log.contains("proposer exited"));
     }
 }
