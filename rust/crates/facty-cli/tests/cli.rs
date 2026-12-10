@@ -10,7 +10,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn facty(args: &[&str]) -> (i32, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_facty-rs"))
+    let output = Command::new(env!("CARGO_BIN_EXE_facty"))
         .args(args)
         .current_dir(repo_root())
         .output()

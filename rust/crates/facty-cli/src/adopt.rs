@@ -110,13 +110,13 @@ pub fn render_report(adopted: &Adopted) -> String {
     out.push(String::new());
     out.push("   ```".to_string());
     out.push(format!(
-        "   facty-rs gate-pr <owner/repo> <number> --ontology {}/.facty/ontology.json --cache {}/.facty/claims --comment",
+        "   facty gate-pr <owner/repo> <number> --ontology {}/.facty/ontology.json --cache {}/.facty/claims --comment",
         adopted.dir, adopted.dir
     ));
     out.push("   ```".to_string());
     out.push(String::new());
     out.push(
-        "2. Leave it in that mode long enough to see the comments on real work. The gate writes `decision.json` beside the evidence it read, so any verdict can be replayed with `facty-rs explain`."
+        "2. Leave it in that mode long enough to see the comments on real work. The gate writes `decision.json` beside the evidence it read, so any verdict can be replayed with `facty explain`."
             .to_string(),
     );
     out.push(String::new());

@@ -19,7 +19,7 @@
 # See docs/IMPLEMENTATION.md and docs/CLEANROOM-METHOD.md.
 
 # ── Help ─────────────────────────────────────────────────────────────────────
-.PHONY: help info cases selftest e2e e2e-live demo-ui
+.PHONY: help info cases selftest e2e e2e-live e2e-rust demo-ui
 
 help:
 	@echo "Facty — the detective DSS"
@@ -52,6 +52,10 @@ cases:
 
 selftest:
 	./facty selftest
+
+# The Rust factory end to end, no network: adopt, gate, abstain, explain, sign.
+e2e-rust:
+	bash scripts/e2e-rust.sh
 
 e2e:
 	TERMINUSDB_DB=facty-e2e bash scripts/e2e.sh

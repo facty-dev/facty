@@ -1,4 +1,4 @@
-//! `facty-rs` — the cleanroom engine CLI.
+//! `facty` — the cleanroom engine CLI.
 //!
 //! The first slice of the Rust port: signed-bundle verification, fixture
 //! replay, the deterministic engine, and the acceptance contract
@@ -21,7 +21,7 @@ use facty_store::Store;
 
 #[derive(Parser)]
 #[command(
-    name = "facty-rs",
+    name = "facty",
     about = "Facty cleanroom engine (Rust) — evidence in, verdict out"
 )]
 struct Cli {
@@ -735,7 +735,7 @@ fn main() -> Result<()> {
             println!("{}", adopted.summary());
             println!("report: {}", report.display());
             println!(
-                "next:   facty-rs gate-pr <owner/repo> <number> --ontology {} --cache {} --comment",
+                "next:   facty gate-pr <owner/repo> <number> --ontology {} --cache {} --comment",
                 dir.join(".facty/ontology.json").display(),
                 dir.join(".facty/claims").display()
             );
@@ -790,7 +790,7 @@ fn main() -> Result<()> {
                 KeysCmd::List { .. } => {
                     let keys = facty_bundle::keys::list(&dir)?;
                     if keys.is_empty() {
-                        println!("no keys in {} — run `facty-rs keys init`", dir.display());
+                        println!("no keys in {} — run `facty keys init`", dir.display());
                     }
                     for (fp, label) in keys {
                         let has_private = dir.join(format!("{fp}.key")).exists();

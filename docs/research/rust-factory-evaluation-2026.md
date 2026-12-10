@@ -48,7 +48,7 @@ The compiler analogy from [ONTOLOGY-LAYERS.md](../ONTOLOGY-LAYERS.md), made
 literal — the engine becomes `rustc` for evidence:
 
 ```
-evidence + signed pack          facty-rs (ONE static binary)        verdict + trace
+evidence + signed pack          facty (ONE static binary)        verdict + trace
 (JSON files, git branch)  ──▶   schema gate → chain → prune   ──▶  (JSON, committed
 facts carry confidence          → rank → verdict                      back to the branch)
 source spans, never re-scored   (rules = data; engine = pure         + Turn doc = the
@@ -57,7 +57,7 @@ source spans, never re-scored   (rules = data; engine = pure         + Turn doc 
 
 Every run is a cold compile: load the branch's JSON, build indexes in memory,
 chain, prune, rank, commit. No resident process, no database to boot or
-migrate, no interpreter. Replay is `facty-rs run` on the same commit — same
+migrate, no interpreter. Replay is `facty run` on the same commit — same
 binary, same input, byte-identical output.
 
 ## What the Rust-AI community has settled on (live-verified 2026-12-09)
@@ -207,7 +207,7 @@ byte-for-byte — floats and map ordering differ across runtimes.
 ## Inspectability — the second hypothesis, examined
 
 - Everything a human inspects is a file diff plus a compiler's output. The
-  engine has no state to ask about: `facty-rs explain <case>` reads the
+  engine has no state to ask about: `facty explain <case>` reads the
   branch and prints the trace; there is no second place state could hide.
 - The artifact model becomes types the compiler proves: every artifact
   shape is checked at deserialize time, and schemars emits the JSON Schema
@@ -508,7 +508,7 @@ the ops registry; the signed-bundle gate, the artifact model, the engine and
 the acceptance contract are the slice that proves the shape.
 
 **Slice 2 landed (2026-12-09).** The store layer now runs on git in Rust:
-`facty-rs store init` creates the repository, `case create` verifies a signed
+`facty store init` creates the repository, `case create` verifies a signed
 bundle and opens a `case/<id>` branch with a worktree, `case add-facts`
 commits evidence, and `case run` commits facts, derivations, open questions
 and the verdict — replay is checkout, a re-run of the same phase is
@@ -519,7 +519,7 @@ state lives where ADR-0019 says it does:
 `verdicts/<phase>.json`, on the branch.
 
 **Target repos are first-class (2026-12-09).** The factory also manipulates
-git on repos it does not own: `facty-rs target worktree|branch|changed|merge`
+git on repos it does not own: `facty target worktree|branch|changed|merge`
 resolves refs, opens detached worktrees per analysis, creates branches for
 arms, lists the merge-base changeset, and simulates merges locally. The
 safety boundary: nothing in the engine pushes, fetches or writes tracked
@@ -533,7 +533,7 @@ the target clone, and the merge decision is a git operation the gate judges.
 **Slice 3 landed (2026-12-09).** The review gate's mechanical core is ported
 to Rust (`facty-gate`): R9 changeset well-formedness, the config-only
 exemption, R1 hollow-test detection, the checks list and the verdict
-envelope, behind `facty-rs gate <case> --ontology <file> --mechanical-only`.
+envelope, behind `facty gate <case> --ontology <file> --mechanical-only`.
 Parity with `gate_decision(..., mechanical_only=True)` is exact on two
 corpora: 30/30 cases on the bench's express repo and 6/6 on the repo's own
 gate corpus (same verdict, reasons and summary; key order aside). The Rust
@@ -596,7 +596,7 @@ PR evidence, tests, conventions) and lets the sensed observations drive the
 ontology and rules, because there is nothing accurate to freeze yet. Packs
 govern steady state, once a repo is running on the factory.
 
-The first observation rung has landed: `facty-rs ontology induce` walks the
+The first observation rung has landed: `facty ontology induce` walks the
 repo tree and derives the ontology mechanically — source roots (brace-joined
 when a repo has several, e.g. `{rust,src,web}/**`), the test tree, the
 dominant language, the assertion vocabulary, and the config set including
@@ -702,7 +702,7 @@ on test directories (`tests/**`, `crates/**/tests/**`), carried as
 `Ontology.other`. The gate's new check is `unexplained-file`; a description that
 names the file withdraws it, so a PR that introduces a new tree still passes.
 
-Measured with `facty-rs calibrate` over labelled corpora, no sensing: nest
+Measured with `facty calibrate` over labelled corpora, no sensing: nest
 catches all 12 `M3` cases with 0 flags on 30 clean and 15 exempt cases; express
 flags nothing. Full blind runs, same arms as before:
 
@@ -718,7 +718,7 @@ the diff, and the model read it wrong.
 
 The dense check — source changed, no changed test, and the file unnamed in the
 description — was calibrated too and ships as a *candidate* measurement only
-(`facty-rs calibrate`), not as a blocking rule: on nest its short-circuit on any
+(`facty calibrate`), not as a blocking rule: on nest its short-circuit on any
 changed test file leaves it able to fire only on single-file PRs. The structural
 check subsumes it on this evidence.
 
@@ -736,10 +736,10 @@ model byte-stable, so the cache is what makes a verdict reproducible.
 **Discovery rungs landed (2026-12-09).** The base layer is committed — the
 artifact shapes, the generic gate rules (R9, the config exemption, R1, R4,
 R5), the glob semantics — and the project layer is discovered.
-`facty-rs ontology observe` emits the structured scan a sensing loop reads:
+`facty ontology observe` emits the structured scan a sensing loop reads:
 languages, top-level roots with code/test counts, detected test frameworks,
 build markers, and the files that carry the repo's own written conventions.
-`facty-rs ontology drift` compares a committed ontology with the current
+`facty ontology drift` compares a committed ontology with the current
 tree. The demo is the argument for continuous discovery: the hand-authored
 facty ontology already misses **39 Rust files and 4 Rust tests**, with `rust`
 and `web` as new source roots — the repo outgrew its ontology during this

@@ -19,6 +19,21 @@ Two halves do the thinking, and they never swap jobs:
   Chains facts to conclusions, prunes impossible explanations, delivers the
   verdict. Rules always beat vibes.
 
+## Run it
+
+The product is one Rust binary:
+
+```bash
+cargo build --release --manifest-path rust/Cargo.toml
+rust/target/release/facty adopt /path/to/your/repo --remote your-org/your-repo
+```
+
+`adopt` induces the repository's ontology, measures the gate against its own
+merged pull requests, and writes `.facty/adopt-report.md` with the next
+command. From there the loop is `gate-pr` on each pull request, comments in
+shadow mode, then `.facty/auto-merge.json` when you trust it. Step by step:
+[docs/QUICKSTART.md](docs/QUICKSTART.md).
+
 ```mermaid
 flowchart LR
     A[Messy evidence] --> B[LLM senses<br/>reads & proposes]

@@ -7,7 +7,7 @@ use std::process::Command;
 #[test]
 fn every_signed_bundle_replays_to_its_expected_verdict() {
     let bundles = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../bundles");
-    let output = Command::new(env!("CARGO_BIN_EXE_facty-rs"))
+    let output = Command::new(env!("CARGO_BIN_EXE_facty"))
         .arg("selftest")
         .arg("--bundles")
         .arg(&bundles)

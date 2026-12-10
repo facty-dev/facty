@@ -16,12 +16,7 @@ use std::process::Command;
 
 use thiserror::Error;
 
-const IDENTITY: [&str; 4] = [
-    "-c",
-    "user.name=facty-rs",
-    "-c",
-    "user.email=facty-rs@localhost",
-];
+const IDENTITY: [&str; 4] = ["-c", "user.name=facty", "-c", "user.email=facty@localhost"];
 
 #[derive(Debug, Error)]
 pub enum GitError {

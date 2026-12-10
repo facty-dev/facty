@@ -66,7 +66,7 @@ Ordered by dependency. Status is the state on
 | S9 | Hook handler (pre-tool, post-agent) | OPP-4 control (SOL-4-A) | an edit that orphans a closer is denied before it lands | not started |
 | S10 | HTTP gateway with a status feed | OPP-2 visibility | the binary serves verdicts and a live feed; UI reads only this | not started |
 | S11 | MCP server | OPP-3 (SOL-3-C) | an agent harness drives a case through tools | not started |
-| S12 | Install, docs, end-to-end on a fresh clone | OPP-3 (SOL-3-A) | a person who has never seen facty completes the journey | not started |
+| S12 | Install, docs, end-to-end on a fresh clone | OPP-3 (SOL-3-A) | a person who has never seen facty completes the journey | **in progress**: binary is `facty`, quickstart written, `scripts/e2e-rust.sh` runs the keyless path in CI; no fresh-machine test yet |
 
 Dependencies worth naming: S1 gates S3 and S7 (nothing ships unsigned); S2 and
 S4 both gate S8 (shadow mode without evidence is theater); S5 gates S6 (a

@@ -31,12 +31,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 pub const WORKTREES: &str = ".facty/worktrees";
-const IDENTITY: [&str; 4] = [
-    "-c",
-    "user.name=facty-rs",
-    "-c",
-    "user.email=facty-rs@localhost",
-];
+const IDENTITY: [&str; 4] = ["-c", "user.name=facty", "-c", "user.email=facty@localhost"];
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -240,7 +235,7 @@ impl Store {
             bundle: bundle.manifest.id.clone(),
             bundle_version: bundle.manifest.version.clone(),
             fingerprint: Some(bundle.manifest.fingerprint.clone()),
-            engine_version: format!("facty-rs {}", env!("CARGO_PKG_VERSION")),
+            engine_version: format!("facty {}", env!("CARGO_PKG_VERSION")),
             created: bundle.manifest.created.clone(),
         };
         write_json(&case_dir.join("case.json"), &info)?;

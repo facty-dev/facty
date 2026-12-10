@@ -3,7 +3,7 @@
 # Two jobs, one language, one cache:
 #   "Lint and test" — cargo fmt --check, clippy (warnings are errors),
 #                     cargo test --workspace (includes the gate corpus replay)
-#   "Acceptance"    — facty-rs selftest: every signed bundle replays to its
+#   "Acceptance"    — facty selftest: every signed bundle replays to its
 #                     expected verdict, deterministically
 #
 # All of it is keyless: sensing replays from the committed caches, so a prompt
@@ -75,4 +75,9 @@ jobs:
         run: cargo build --release --manifest-path rust/Cargo.toml
 
       - name: Replay every signed bundle
-        run: ./rust/target/release/facty-rs selftest
+        run: ./rust/target/release/facty selftest
+
+      # The launch path, keyless: adopt a checkout, gate a diff, abstain on
+      # unpinned claims, explain the decision, sign and verify a bundle.
+      - name: End to end, no network
+        run: bash scripts/e2e-rust.sh --binary ./rust/target/release/facty

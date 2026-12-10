@@ -1,0 +1,117 @@
+# Quickstart — run facty on your repository
+
+Facty reviews pull requests. It reads the description and the diff, decides
+`ready`, `blocked` or `unproven` with a rule engine, and shows what it checked.
+The model only reads evidence; the rules decide.
+
+## 1. Build it
+
+```bash
+cargo build --release --manifest-path rust/Cargo.toml
+install -m 0755 rust/target/release/facty /usr/local/bin/facty
+```
+
+One binary. No database, no server, no Python.
+
+## 2. Adopt your repository
+
+Point it at a checkout:
+
+```bash
+cd /path/to/your/repo
+facty adopt . --remote your-org/your-repo
+```
+
+`--remote` measures the gate against your own merged pull requests: every one
+of those shipped, so any `blocked` verdict on them is a false rejection. The
+command writes three files:
+
+- `.facty/ontology.json` — what facty found: where the source, tests and side
+  trees live.
+- `.facty/calibration.json` — the sample and the verdicts, machine-readable.
+- `.facty/adopt-report.md` — the same in prose, with the next commands.
+
+Leave `--remote` off when you have no network or no token. Adopt still induces
+the ontology and writes the report; it just cannot calibrate.
+
+Reading structured claims is the only thing that costs model calls, and those
+are cached on disk. A replay costs nothing.
+
+## 3. Watch it without letting it merge
+
+```bash
+facty gate-pr your-org/your-repo 123 \
+  --ontology .facty/ontology.json \
+  --cache .facty/claims \
+  --comment
+```
+
+This fetches the pull request, gates it, prints the checklist, and posts the
+same thing as a comment. `--live` fetches missing claims from the model; leave
+it off in CI and let a nightly run warm the cache instead.
+
+Exit codes: `0` ready, `2` blocked or unproven, `1` something went wrong. CI
+treats a non-zero exit as a failed check, which is what you want while you are
+still watching.
+
+## 4. Enable merging
+
+After enough comments that you trust the verdicts:
+
+```bash
+echo '{"enabled": true}' > .facty/auto-merge.json
+```
+
+Merging needs two independent things to agree: this file says yes, and the
+verdict is `ready`. `blocked` and `unproven` always go to a person.
+
+## 5. Stop merging
+
+```bash
+rm .facty/auto-merge.json
+```
+
+The next `gate-pr --merge` refuses. Setting `enabled` to false does the same,
+and so does leaving invalid JSON — the switch fails closed.
+
+## What a verdict looks like
+
+```
+Blocked: A code file sits outside every tree the repository has.
+
+### What the review checked
+
+- [x] **Changeset parses** — every added bracket and quote closes; all 3 file(s) parse
+- [x] **Genuine code changes (not just config)** — 3 file(s), not config-only
+- [ ] **Every changed file belongs to a known tree** — src/ajax.js
+```
+
+`--workdir` keeps the evidence and the decision it produced:
+
+```bash
+facty gate-pr your-org/your-repo 123 \
+  --ontology .facty/ontology.json --cache .facty/claims \
+  --workdir .facty/decisions/123
+facty explain .facty/decisions/123/decision.json
+```
+
+## Signing packs
+
+Bundles are signed with Ed25519. Keys live outside the repository, in
+`~/.facty/keys` (or `$FACTY_KEYS_DIR`):
+
+```bash
+facty keys init --name laptop
+facty bundle sign bundles/my-pack
+facty bundle verify bundles/my-pack
+```
+
+The private key is written mode 0600 and never leaves that directory.
+
+## What it will not do
+
+- It will not merge without `.facty/auto-merge.json`.
+- It will not call a model at merge time. A claim that is not pinned makes the
+  verdict `unproven`, which goes to a person.
+- It will not decide anything by reading its own prose. The verdict comes from
+  rules over the diff, the description and the pinned claims.

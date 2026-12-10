@@ -42,7 +42,7 @@ fn copy_dir(from: &Path, to: &Path) {
 
 #[test]
 fn case_lifecycle_commits_and_replays() {
-    let bin = env!("CARGO_BIN_EXE_facty-rs");
+    let bin = env!("CARGO_BIN_EXE_facty");
     let bundles = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../bundles");
     let store = std::env::temp_dir().join(format!("facty-case-it-{}", std::process::id()));
     let _ = fs::remove_dir_all(&store);
