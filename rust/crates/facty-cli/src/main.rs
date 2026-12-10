@@ -1,8 +1,8 @@
-//! `facty` — the cleanroom engine CLI.
+//! `facty` — the review gate and the factory around it.
 //!
-//! The first slice of the Rust port: signed-bundle verification, fixture
-//! replay, the deterministic engine, and the acceptance contract
-//! (`selftest`) that mirrors `./facty selftest` case for case.
+//! One binary: adopt a repository, gate its pull requests, calibrate on its
+//! merged history, sign packs, replay any decision. The engine never calls a
+//! model; sensing is pinned to a cache so a verdict replays byte for byte.
 
 mod adopt;
 mod calibrate;
@@ -23,7 +23,8 @@ use facty_store::Store;
 #[derive(Parser)]
 #[command(
     name = "facty",
-    about = "Facty cleanroom engine (Rust) — evidence in, verdict out"
+    version,
+    about = "Facty — review pull requests with a deterministic verdict and a trace"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -514,7 +515,56 @@ enum CaseCmd {
     },
 }
 
+/// Commands the Rust port has not reached: they live in `./facty-legacy`
+/// (the Python implementation) until their slice lands. Naming them beats a
+/// bare "unrecognized subcommand" for the person who just installed this.
+const LEGACY_COMMANDS: &[&str] = &[
+    "answer",
+    "assemble",
+    "compile-rules",
+    "explore",
+    "extract",
+    "feedback",
+    "ingest",
+    "init-db",
+    "interview",
+    "load-facts",
+    "log",
+    "mcp",
+    "metrics",
+    "prove",
+    "query",
+    "research",
+    "search",
+    "sense",
+    "serve",
+    "turn",
+    "verdict",
+    "vm",
+];
+
+fn explain_unported(arg: &str) -> Option<String> {
+    match arg {
+        "gate-selftest" => Some("`selftest` is the Rust equivalent: facty selftest".into()),
+        "gate-calibrate" => Some(
+            "`calibrate-prs` is the Rust equivalent: facty calibrate-prs <owner/repo> --ontology <file>"
+                .into(),
+        ),
+        other if LEGACY_COMMANDS.contains(&other) => Some(format!(
+            "`{other}` is not ported to the Rust CLI yet; it lives in ./facty-legacy (Python) until its slice lands."
+        )),
+        _ => None,
+    }
+}
+
 fn main() -> Result<()> {
+    // Before clap rejects the verb: say where the unported ones live.
+    if let Some(arg) = std::env::args().nth(1)
+        && let Some(advice) = explain_unported(&arg)
+    {
+        eprintln!("facty: {advice}");
+        std::process::exit(2);
+    }
     match Cli::parse().cmd {
         Cmd::Verify { bundle } => {
             let bundle = Bundle::load(&bundle)?;

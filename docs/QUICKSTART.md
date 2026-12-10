@@ -4,6 +4,18 @@ Facty reviews pull requests. It reads the description and the diff, decides
 `ready`, `blocked` or `unproven` with a rule engine, and shows what it checked.
 The model only reads evidence; the rules decide.
 
+## What you need
+
+- Rust 1.85 or newer (edition 2024), or a release binary for Linux x86_64 or
+  macOS arm64 from the releases page.
+- A GitHub token with `repo` scope if you want comments, labels or merging.
+  `gh auth token` prints one; set it as `GITHUB_TOKEN`. Reading a public
+  repository's pull requests works without a token but is rate limited to 60
+  requests an hour, which is about 15 pull requests of calibration.
+- On Windows, use WSL. The released binaries are Linux and macOS only.
+
+No database, no server, no Python.
+
 ## 1. Build it
 
 ```bash
@@ -49,6 +61,10 @@ facty gate-pr your-org/your-repo 123 \
 This fetches the pull request, gates it, prints the checklist, and posts the
 same thing as a comment. `--live` fetches missing claims from the model; leave
 it off in CI and let a nightly run warm the cache instead.
+
+The token is what lets facty post the comment, set the `facty:<verdict>` label,
+and merge. `gate-pr` checks it before writing: with no token you get a clear
+"no token" error rather than a silent failure.
 
 Exit codes: `0` ready, `2` blocked or unproven, `1` something went wrong. CI
 treats a non-zero exit as a failed check, which is what you want while you are

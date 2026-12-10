@@ -303,3 +303,15 @@ fn adopt_induces_the_tree_and_writes_a_report() {
     assert!(dir.join(".facty/ontology.json").exists());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn an_unported_command_says_where_it_lives() {
+    let (code, text) = facty(&["sense"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("not ported"), "{text}");
+    assert!(text.contains("facty-legacy"), "{text}");
+
+    let (code, text) = facty(&["gate-calibrate"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("calibrate-prs"), "{text}");
+}

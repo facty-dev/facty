@@ -6,6 +6,15 @@ Instructions for AI agents working in this repo. Read the
 architecture — this file covers how to *operate* in the repo without
 breaking it.
 
+> **The product entry point is the Rust binary.** `./facty` execs
+> `rust/target/{release,debug}/facty`; `src/facty/` is the Python
+> implementation, kept as `./facty-legacy` only for the commands the port has
+> not reached (sense, ingest, turn, interview, serve, mcp, hooks beyond the
+> mechanical layer). The roadmap is
+> [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) and
+> the way in is [docs/QUICKSTART.md](docs/QUICKSTART.md). Statements below
+> about `./facty` meaning the Python CLI describe the legacy path.
+
 ## What this repo is
 
 **Facty** (`facty.dev`) — a domain-agnostic abductive decision-support
