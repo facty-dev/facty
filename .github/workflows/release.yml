@@ -4,9 +4,11 @@
 #   facty-<version>-<target>.tar.gz   the binary + licence + quickstart
 #   checksums.txt                     sha256 of every archive
 #
-# Linux x86_64 and Windows x86_64 ship binaries. macOS builds from source:
-# the hosted macOS runner was cancelled twice on this repository, and a release
-# that half-publishes is worse than one that names what it covers.
+# One prebuilt target: Linux x86_64, for people without a Rust toolchain.
+# Everyone else installs with `cargo install --git`, which covers macOS and
+# Windows and is the path the README leads with. The hosted macOS runner was
+# cancelled twice on this repository, and a release that half-publishes is worse
+# than one that names what it covers.
 name: Release
 
 on:
@@ -28,9 +30,6 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             ext: ""
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            ext: ".exe"
     steps:
       - uses: actions/checkout@v4
 

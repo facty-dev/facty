@@ -66,7 +66,7 @@ Ordered by dependency. Status is the state on
 | S9 | Hook handler (pre-tool, post-agent) | OPP-4 control (SOL-4-A) | an edit that orphans a closer is denied before it lands | **shipped**: `facty hook` handles pre_tool edit/write, post_agent diff, session_start context; fails open; `FACTY_HOOK_GATE` full-gate path not ported |
 | S10 | HTTP gateway with a status feed | OPP-2 visibility | the binary serves verdicts and a live feed; UI reads only this | not started |
 | S11 | MCP server | OPP-3 (SOL-3-C) | an agent harness drives a case through tools | not started |
-| S12 | Install, docs, end-to-end on a fresh clone | OPP-3 (SOL-3-A) | a person who has never seen facty completes the journey | **in progress**: binary is `facty`, quickstart written, `scripts/e2e-rust.sh` runs the keyless path in CI; no fresh-machine test yet |
+| S12 | Install, docs, end-to-end on a fresh clone | OPP-3 (SOL-3-A) | a person who has never seen facty completes the journey | **in progress**: `cargo install --git` verified on a clean root, Linux binary released, quickstart written, keyless e2e in CI. **Next: publish the nine crates so `cargo install facty-cli` needs no git**, and a fresh-machine run |
 
 Dependencies worth naming: S1 gates S3 and S7 (nothing ships unsigned); S2 and
 S4 both gate S8 (shadow mode without evidence is theater); S5 gates S6 (a

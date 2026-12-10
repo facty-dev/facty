@@ -6,9 +6,10 @@ The model only reads evidence; the rules decide.
 
 ## What you need
 
-- Rust 1.85 or newer (edition 2024), or a release binary for Linux x86_64 or
-  Windows x86_64 from the releases page. macOS builds from source with the
-  same one command.
+- Rust 1.85 or newer (edition 2024): install with
+  `cargo install --git https://github.com/facty-dev/facty facty-cli --locked`.
+  A prebuilt Linux x86_64 binary is on the releases page for machines without a
+  toolchain. macOS and Windows use the `cargo install` command.
 - A GitHub token with `repo` scope if you want comments, labels or merging.
   `gh auth token` prints one; set it as `GITHUB_TOKEN`. Reading a public
   repository's pull requests works without a token but is rate limited to 60
@@ -20,11 +21,12 @@ No database, no server, no Python.
 ## 1. Build it
 
 ```bash
-cargo build --release --manifest-path rust/Cargo.toml
-install -m 0755 rust/target/release/facty /usr/local/bin/facty
+cargo install --git https://github.com/facty-dev/facty facty-cli --locked
 ```
 
-One binary. No database, no server, no Python.
+One binary. No database, no server, no Python. From a clone of this repository,
+`cargo build --release --manifest-path rust/Cargo.toml` produces the same binary
+at `rust/target/release/facty`.
 
 ## 2. Adopt your repository
 
