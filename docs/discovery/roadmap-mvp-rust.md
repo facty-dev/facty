@@ -63,7 +63,7 @@ Ordered by dependency. Status is the state on
 | S6 | Decision records + `facty explain` | OPP-1 (SOL-1-C) | one merge produces a record that replays without the model | **shipped**: `gate-pr` writes `decision.json`, `explain` reads it back with remedies and trace |
 | S7 | `facty adopt` packaging | OPP-3 adoption (SOL-3-B) | unseen repo, no manual ontology edits, report written | **shipped**: induces, calibrates, writes ontology + calibration + report; never opts in by itself |
 | S8 | Shadow mode and the per-repo enable flag | OPP-1 (SOL-1-B) | two weeks of comments, zero merges, measured over-block; then flag on | **flag shipped** (`.facty/auto-merge.json`, fails closed); shadow period not run |
-| S9 | Hook handler (pre-tool, post-agent) | OPP-4 control (SOL-4-A) | an edit that orphans a closer is denied before it lands | not started |
+| S9 | Hook handler (pre-tool, post-agent) | OPP-4 control (SOL-4-A) | an edit that orphans a closer is denied before it lands | **shipped**: `facty hook` handles pre_tool edit/write, post_agent diff, session_start context; fails open; `FACTY_HOOK_GATE` full-gate path not ported |
 | S10 | HTTP gateway with a status feed | OPP-2 visibility | the binary serves verdicts and a live feed; UI reads only this | not started |
 | S11 | MCP server | OPP-3 (SOL-3-C) | an agent harness drives a case through tools | not started |
 | S12 | Install, docs, end-to-end on a fresh clone | OPP-3 (SOL-3-A) | a person who has never seen facty completes the journey | **in progress**: binary is `facty`, quickstart written, `scripts/e2e-rust.sh` runs the keyless path in CI; no fresh-machine test yet |

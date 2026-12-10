@@ -6,6 +6,7 @@
 
 mod adopt;
 mod calibrate;
+mod hook;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -150,6 +151,8 @@ enum Cmd {
         #[arg(long, default_value = "20")]
         limit: u64,
     },
+    /// The harness hook handler: JSON on stdin, a decision on stdout
+    Hook,
     /// Explain a recorded decision: the verdict, why, what was checked, and the trace
     Explain { decision: PathBuf },
     /// Signing keys (Ed25519) for bundle signatures
@@ -764,6 +767,18 @@ fn main() -> Result<()> {
                 std::process::exit(2);
             }
             Ok(())
+        }
+        Cmd::Hook => {
+            // Fail open, always: an unreadable payload or a hook-side bug must
+            // never block the agent. Nothing here may panic.
+            use std::io::Read as _;
+            let mut input = String::new();
+            let _ = std::io::stdin().read_to_string(&mut input);
+            let (code, response) = hook::run(&input);
+            if response != serde_json::json!({}) {
+                println!("{response}");
+            }
+            std::process::exit(code);
         }
         Cmd::Explain { decision } => {
             let text = std::fs::read_to_string(&decision)?;

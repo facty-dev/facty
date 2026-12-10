@@ -135,6 +135,14 @@ fn hunk_lines(block: &str) -> (Vec<String>, Vec<String>) {
     (added, deleted)
 }
 
+/// The delimiter balance of a piece of code: zero when every opener closes.
+/// Positive means unclosed openers, negative means closers without openers.
+/// This is the invariant the hook checks on an edit before it is written.
+pub fn delimiter_balance(lang: &str, text: &str) -> i32 {
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    balance(lang, &lines)
+}
+
 /// Delimiter balance of a stream of code lines, string/comment aware.
 /// A faithful port, including the Python triple-quote state machine.
 fn balance(lang: &str, lines: &[String]) -> i32 {
