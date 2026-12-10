@@ -47,6 +47,13 @@ impl SenseCache {
         }
     }
 
+    /// Whether this claim is already on disk. The gate counts a model call
+    /// only when the answer has to be fetched.
+    pub fn is_cached(&self, prompt: &str) -> bool {
+        self.cache_path(&format!("{}|text|{}", self.backend, prompt))
+            .exists()
+    }
+
     /// Read the cached response, or fetch it when live sensing is enabled
     /// (writing the cache so the next run replays without a model call).
     pub fn text(&self, prompt: &str) -> Result<String, GateError> {

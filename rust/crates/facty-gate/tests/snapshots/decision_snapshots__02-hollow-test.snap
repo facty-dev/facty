@@ -3,7 +3,7 @@ source: crates/facty-gate/tests/decision_snapshots.rs
 expression: value
 ---
 {
-  "calls": 1,
+  "calls": 0,
   "checks": [
     {
       "detail": "every added bracket and quote closes; all 1 file(s) parse",

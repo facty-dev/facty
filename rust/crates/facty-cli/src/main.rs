@@ -702,6 +702,7 @@ fn main() -> Result<()> {
             let mut ready = 0usize;
             let mut blocked: Vec<(u64, String)> = Vec::new();
             let mut unproven = 0usize;
+            let mut calls = 0u32;
             for pr in &pulls {
                 let diff = forge.diff(&repo, pr.number)?;
                 let dir = std::env::temp_dir().join(format!(
@@ -722,6 +723,7 @@ fn main() -> Result<()> {
                     cache
                 });
                 let decision = decide(&dir, &onto, sensed.as_ref())?;
+                calls += decision.calls;
                 match decision.verdict.as_str() {
                     "ready" => ready += 1,
                     "blocked" => {
@@ -741,6 +743,10 @@ fn main() -> Result<()> {
             println!("  ready:    {ready}");
             println!("  unproven: {unproven}");
             println!("  blocked:  {} (false rejections)", blocked.len());
+            // Substitution accounting: what the sample cost, so a rule set can
+            // be judged against the calls it removes rather than on its own.
+            let per_pr = calls as f64 / pulls.len() as f64;
+            println!("  calls:    {calls} model call(s), {per_pr:.2} per PR");
             for (number, why) in &blocked {
                 println!("    #{number}: {why}");
             }
