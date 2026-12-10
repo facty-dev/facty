@@ -56,11 +56,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # RustSec advisories are a hard gate: an unmaintained or vulnerable
-      # transitive crate fails the build instead of shipping quietly.
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # The workspace keeps its lockfile in rust/, so the audit has to be
+      # pointed at it; the packaged action assumed a root Cargo.lock.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Audit the lockfile
+        run: cargo audit --file rust/Cargo.lock
 
   acceptance:
     name: Acceptance
