@@ -275,3 +275,31 @@ fn explain_reads_a_blocked_decision_back_in_plain_language() {
     assert!(text.contains("R5 fires"), "{text}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn adopt_induces_the_tree_and_writes_a_report() {
+    let dir = scratch("adopt");
+    write(&dir.join("src/app.py"), "def f():\n    return 1\n");
+    write(
+        &dir.join("tests/test_app.py"),
+        "def test_f():\n    assert f()\n",
+    );
+    write(&dir.join("README.md"), "# demo\n");
+
+    let (code, text) = facty(&["adopt", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("adopted"), "{text}");
+    assert!(text.contains("ontology induced"), "{text}");
+
+    let report = dir.join(".facty/adopt-report.md");
+    assert!(report.exists());
+    let body = std::fs::read_to_string(&report).expect("report");
+    assert!(body.contains("src/**"), "{body}");
+    // the induced test pattern is the naming shape here, not the directory
+    assert!(body.contains("test_*.py"), "{body}");
+    assert!(body.contains("auto-merge.json"), "{body}");
+    // adopt never opts the repo in on its own
+    assert!(!dir.join(".facty/auto-merge.json").exists());
+    assert!(dir.join(".facty/ontology.json").exists());
+    std::fs::remove_dir_all(&dir).ok();
+}

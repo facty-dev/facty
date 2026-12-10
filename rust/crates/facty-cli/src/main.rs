@@ -4,6 +4,9 @@
 //! replay, the deterministic engine, and the acceptance contract
 //! (`selftest`) that mirrors `./facty selftest` case for case.
 
+mod adopt;
+mod calibrate;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -116,6 +119,21 @@ enum Cmd {
         /// The target checkout, read for `.facty/auto-merge.json`
         #[arg(long)]
         repo_dir: Option<PathBuf>,
+    },
+    /// Adopt a checkout: induce its ontology, calibrate on its merged PRs, write a report
+    Adopt {
+        /// Local checkout of the repository to adopt
+        dir: PathBuf,
+        /// owner/repo, to measure the gate against merged pull requests
+        #[arg(long)]
+        remote: Option<String>,
+        /// Pinned claims used by the calibration
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        #[arg(long)]
+        live: bool,
+        #[arg(long, default_value = "20")]
+        limit: u64,
     },
     /// Calibrate the gate on a repo's own merged PRs: every block is a false rejection
     CalibratePrs {
@@ -686,6 +704,50 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Adopt {
+            dir,
+            remote,
+            cache,
+            live,
+            limit,
+        } => {
+            let ontology = induce_ontology(&dir)?;
+            let calibration = match &remote {
+                Some(repo) => {
+                    let forge = facty_forge::Forge::from_env();
+                    Some(calibrate::calibrate_repo(
+                        &forge,
+                        repo,
+                        &ontology,
+                        cache.as_deref(),
+                        live,
+                        limit,
+                    )?)
+                }
+                None => None,
+            };
+            let adopted = adopt::Adopted {
+                dir: dir.display().to_string(),
+                ontology,
+                calibration,
+            };
+            let report = adopt::write_outputs(&adopted, &dir)?;
+            println!("{}", adopted.summary());
+            println!("report: {}", report.display());
+            println!(
+                "next:   facty-rs gate-pr <owner/repo> <number> --ontology {} --cache {} --comment",
+                dir.join(".facty/ontology.json").display(),
+                dir.join(".facty/claims").display()
+            );
+            if adopted
+                .calibration
+                .as_ref()
+                .is_some_and(|cal| !cal.is_clean())
+            {
+                std::process::exit(2);
+            }
+            Ok(())
+        }
         Cmd::CalibratePrs {
             repo,
             ontology,
@@ -695,62 +757,10 @@ fn main() -> Result<()> {
         } => {
             let onto = Ontology::load(&ontology)?;
             let forge = facty_forge::Forge::from_env();
-            let pulls = forge.merged_pulls(&repo, limit)?;
-            if pulls.is_empty() {
-                anyhow::bail!("{repo}: no merged PRs in the sample");
-            }
-            let mut ready = 0usize;
-            let mut blocked: Vec<(u64, String)> = Vec::new();
-            let mut unproven = 0usize;
-            let mut calls = 0u32;
-            for pr in &pulls {
-                let diff = forge.diff(&repo, pr.number)?;
-                let dir = std::env::temp_dir().join(format!(
-                    "facty-cal-{}-{}",
-                    repo.replace('/', "-"),
-                    pr.number
-                ));
-                std::fs::create_dir_all(dir.join("evidence"))?;
-                std::fs::write(dir.join("evidence/title.txt"), format!("{}\n", pr.title))?;
-                std::fs::write(
-                    dir.join("evidence/body.md"),
-                    pr.body.clone().unwrap_or_default(),
-                )?;
-                std::fs::write(dir.join("evidence/diff.patch"), &diff)?;
-                let sensed = cache.as_ref().map(|dir| {
-                    let mut cache = SenseCache::new(dir);
-                    cache.live = live;
-                    cache
-                });
-                let decision = decide(&dir, &onto, sensed.as_ref())?;
-                calls += decision.calls;
-                match decision.verdict.as_str() {
-                    "ready" => ready += 1,
-                    "blocked" => {
-                        let why = decision
-                            .trace
-                            .iter()
-                            .find(|t| t.contains("fires"))
-                            .cloned()
-                            .unwrap_or_default();
-                        blocked.push((pr.number, why));
-                    }
-                    _ => unproven += 1,
-                }
-                std::fs::remove_dir_all(&dir).ok();
-            }
-            println!("calibration: {repo} — {} merged PRs", pulls.len());
-            println!("  ready:    {ready}");
-            println!("  unproven: {unproven}");
-            println!("  blocked:  {} (false rejections)", blocked.len());
-            // Substitution accounting: what the sample cost, so a rule set can
-            // be judged against the calls it removes rather than on its own.
-            let per_pr = calls as f64 / pulls.len() as f64;
-            println!("  calls:    {calls} model call(s), {per_pr:.2} per PR");
-            for (number, why) in &blocked {
-                println!("    #{number}: {why}");
-            }
-            if !blocked.is_empty() {
+            let cal =
+                calibrate::calibrate_repo(&forge, &repo, &onto, cache.as_deref(), live, limit)?;
+            println!("{}", calibrate::render(&cal));
+            if !cal.is_clean() {
                 std::process::exit(2);
             }
             Ok(())
