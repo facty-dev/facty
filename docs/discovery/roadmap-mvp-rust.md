@@ -34,7 +34,7 @@ artifact is a claim.
 | Criterion | Target | Artifact |
 |---|---|---|
 | Install to first verdict on an unseen repo | under 10 minutes, no hand-edited ontology | adopt run record + the induced ontology file |
-| False rejections on the pilot repo's merged PRs | 0 over at least 50 PRs | calibration report, committed |
+| False rejections on the pilot repo's merged PRs | 0 over at least 50 PRs (21 measured so far) | calibration report, committed |
 | Seeded-defect catch rate on the same repo | at least 80% | per-repo defect corpus result |
 | Determinism | every merge decision replays byte-identically | committed claim cache + replay test |
 | Audit | every merge names the rule that allowed it | decision record in the case branch |
@@ -58,11 +58,11 @@ Ordered by dependency. Status is the state on
 | S1 | Bundle signing and `keys init/list` | OPP-1 trust spine (SOL-1-C) | sign a fresh pack with a new key; the seven existing bundles still verify; old keys keep working | **shipped** — cross-verified: Python verifies Rust-signed, Rust verifies Python-signed |
 | S2 | `sense`, `ingest`, `load-facts` in Rust | OPP-1 evidence (SOL-1-A) | ingest a directory, sense it live, load facts, verdict replays from cache | not started |
 | S3 | Forge adapter + `gate-pr` | OPP-1 (SOL-1-A) | one real PR: evidence in, comment out, merge refused on `blocked`/`unproven` | **shipped** (read path live; writes need a token) |
-| S4 | Calibration over real merged PRs | OPP-1 (SOL-1-B) | zero false rejections over 50 merged PRs, report committed | rule-level `calibrate` shipped; PR-level not started |
+| S4 | Calibration over real merged PRs | OPP-1 (SOL-1-B) | zero false rejections over 50 merged PRs, report committed | **shipped, sample short of target**: nest 12/12 ready, express 9/9 ready, 0 false rejections, identical on replay |
 | S5 | Determinism under re-sense | OPP-1 (SOL-1-C) | two replays byte-identical; a cache miss in production mode yields `unproven` | **shipped** |
-| S6 | Decision records + `facty explain` | OPP-1 (SOL-1-C) | one merge produces a record that replays without the model | not started |
+| S6 | Decision records + `facty explain` | OPP-1 (SOL-1-C) | one merge produces a record that replays without the model | **shipped**: `gate-pr` writes `decision.json`, `explain` reads it back with remedies and trace |
 | S7 | `facty adopt` packaging | OPP-3 adoption (SOL-3-B) | unseen repo, no manual ontology edits, report written | induction + calibrate shipped; packaging not started |
-| S8 | Shadow mode and the per-repo enable flag | OPP-1 (SOL-1-B) | two weeks of comments, zero merges, measured over-block; then flag on | not started |
+| S8 | Shadow mode and the per-repo enable flag | OPP-1 (SOL-1-B) | two weeks of comments, zero merges, measured over-block; then flag on | **flag shipped** (`.facty/auto-merge.json`, fails closed); shadow period not run |
 | S9 | Hook handler (pre-tool, post-agent) | OPP-4 control (SOL-4-A) | an edit that orphans a closer is denied before it lands | not started |
 | S10 | HTTP gateway with a status feed | OPP-2 visibility | the binary serves verdicts and a live feed; UI reads only this | not started |
 | S11 | MCP server | OPP-3 (SOL-3-C) | an agent harness drives a case through tools | not started |

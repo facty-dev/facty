@@ -255,3 +255,23 @@ fn a_bundle_signed_by_the_cli_verifies() {
     assert!(text.contains("signature valid"), "{text}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn explain_reads_a_blocked_decision_back_in_plain_language() {
+    let dir = scratch("explain");
+    let path = dir.join("decision.json");
+    write(
+        &path,
+        r#"{"verdict":"blocked","reasons":["unexplained-file"],
+            "summary":"Blocked: A code file sits outside every tree the repository has.",
+            "checks":[{"rule":"unexplained-file","fired":true,"detail":"src/ajax.js"}],
+            "trace":["R5 fires (unexplained file): 1 source(s): src/ajax.js"]}"#,
+    );
+    let (code, text) = facty(&["explain", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("Blocked:"), "{text}");
+    assert!(text.contains("Why"), "{text}");
+    assert!(text.contains("Move it under a known tree"), "{text}");
+    assert!(text.contains("R5 fires"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}

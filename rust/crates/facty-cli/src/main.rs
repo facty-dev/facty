@@ -109,10 +109,31 @@ enum Cmd {
         /// Set the facty:<verdict> label
         #[arg(long)]
         label: bool,
-        /// Merge when the verdict is ready; blocked and unproven are refused
+        /// Merge when the verdict is ready, the repo has opted in, and nothing
+        /// else objects; blocked and unproven are always refused
         #[arg(long)]
         merge: bool,
+        /// The target checkout, read for `.facty/auto-merge.json`
+        #[arg(long)]
+        repo_dir: Option<PathBuf>,
     },
+    /// Calibrate the gate on a repo's own merged PRs: every block is a false rejection
+    CalibratePrs {
+        /// owner/repo
+        repo: String,
+        #[arg(long)]
+        ontology: PathBuf,
+        /// Pinned claims (calibration is honest only with the same cache as production)
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        #[arg(long)]
+        live: bool,
+        /// How many merged PRs to sample
+        #[arg(long, default_value = "20")]
+        limit: u64,
+    },
+    /// Explain a recorded decision: the verdict, why, what was checked, and the trace
+    Explain { decision: PathBuf },
     /// Signing keys (Ed25519) for bundle signatures
     Keys {
         #[command(subcommand)]
@@ -220,6 +241,44 @@ fn checklist_line(check: &serde_json::Value) -> String {
     } else {
         format!("- [{mark}] **{cond}** — {detail}")
     }
+}
+
+/// The recorded decision read back: the headline, the reason each fired with
+/// what to do about it, the checklist, and the trace. This is the surface a
+/// person uses when a merge is questioned months later.
+fn explain(decision: &serde_json::Value) -> String {
+    let mut out = vec![
+        decision["summary"]
+            .as_str()
+            .unwrap_or("(no summary)")
+            .to_string(),
+    ];
+    let reasons = decision["reasons"].as_array().cloned().unwrap_or_default();
+    if !reasons.is_empty() {
+        out.push(String::new());
+        out.push("Why".into());
+        for reason in &reasons {
+            let slug = reason.as_str().unwrap_or("");
+            out.push(format!(
+                "- {}: {}",
+                facty_gate::reasons::title(slug),
+                facty_gate::reasons::remedy(slug)
+            ));
+        }
+    }
+    if let Some(checks) = decision["checks"].as_array() {
+        out.push(String::new());
+        out.push("What the review checked".into());
+        out.extend(checks.iter().map(checklist_line));
+    }
+    if let Some(trace) = decision["trace"].as_array() {
+        out.push(String::new());
+        out.push("Trace".into());
+        for line in trace {
+            out.push(format!("- {}", line.as_str().unwrap_or("")));
+        }
+    }
+    out.join("\n") + "\n"
 }
 
 fn render_review(verdict: &serde_json::Value) -> String {
@@ -557,6 +616,7 @@ fn main() -> Result<()> {
             comment,
             label,
             merge,
+            repo_dir,
         } => {
             let onto = Ontology::load(&ontology)?;
             let forge = facty_forge::Forge::from_env();
@@ -600,6 +660,19 @@ fn main() -> Result<()> {
                 eprintln!("labelled {repo}#{number} facty:{}", decision.verdict);
             }
             if merge {
+                // Two gates, both mechanical: the repo has opted in, and the
+                // verdict is ready. The forge enforces the second; this
+                // enforces the first, and the file is the kill switch.
+                let opted_in = repo_dir
+                    .as_deref()
+                    .map(facty_forge::auto_merge_enabled)
+                    .unwrap_or(false);
+                if !opted_in {
+                    eprintln!(
+                        "refused: auto-merge is not enabled for this repo (no .facty/auto-merge.json with \"enabled\": true)"
+                    );
+                    std::process::exit(2);
+                }
                 match forge.merge_if_ready(&repo, number, &decision.verdict) {
                     Ok(_) => eprintln!("merged {repo}#{number}"),
                     Err(e) => {
@@ -611,6 +684,75 @@ fn main() -> Result<()> {
             if decision.verdict != "ready" {
                 std::process::exit(2);
             }
+            Ok(())
+        }
+        Cmd::CalibratePrs {
+            repo,
+            ontology,
+            cache,
+            live,
+            limit,
+        } => {
+            let onto = Ontology::load(&ontology)?;
+            let forge = facty_forge::Forge::from_env();
+            let pulls = forge.merged_pulls(&repo, limit)?;
+            if pulls.is_empty() {
+                anyhow::bail!("{repo}: no merged PRs in the sample");
+            }
+            let mut ready = 0usize;
+            let mut blocked: Vec<(u64, String)> = Vec::new();
+            let mut unproven = 0usize;
+            for pr in &pulls {
+                let diff = forge.diff(&repo, pr.number)?;
+                let dir = std::env::temp_dir().join(format!(
+                    "facty-cal-{}-{}",
+                    repo.replace('/', "-"),
+                    pr.number
+                ));
+                std::fs::create_dir_all(dir.join("evidence"))?;
+                std::fs::write(dir.join("evidence/title.txt"), format!("{}\n", pr.title))?;
+                std::fs::write(
+                    dir.join("evidence/body.md"),
+                    pr.body.clone().unwrap_or_default(),
+                )?;
+                std::fs::write(dir.join("evidence/diff.patch"), &diff)?;
+                let sensed = cache.as_ref().map(|dir| {
+                    let mut cache = SenseCache::new(dir);
+                    cache.live = live;
+                    cache
+                });
+                let decision = decide(&dir, &onto, sensed.as_ref())?;
+                match decision.verdict.as_str() {
+                    "ready" => ready += 1,
+                    "blocked" => {
+                        let why = decision
+                            .trace
+                            .iter()
+                            .find(|t| t.contains("fires"))
+                            .cloned()
+                            .unwrap_or_default();
+                        blocked.push((pr.number, why));
+                    }
+                    _ => unproven += 1,
+                }
+                std::fs::remove_dir_all(&dir).ok();
+            }
+            println!("calibration: {repo} — {} merged PRs", pulls.len());
+            println!("  ready:    {ready}");
+            println!("  unproven: {unproven}");
+            println!("  blocked:  {} (false rejections)", blocked.len());
+            for (number, why) in &blocked {
+                println!("    #{number}: {why}");
+            }
+            if !blocked.is_empty() {
+                std::process::exit(2);
+            }
+            Ok(())
+        }
+        Cmd::Explain { decision } => {
+            let text = std::fs::read_to_string(&decision)?;
+            let value: serde_json::Value = serde_json::from_str(&text)?;
+            println!("{}", explain(&value));
             Ok(())
         }
         Cmd::Keys { cmd } => {

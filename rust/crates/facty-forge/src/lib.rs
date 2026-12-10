@@ -24,15 +24,23 @@ pub struct PullRequest {
     #[serde(default)]
     pub draft: bool,
     pub state: String,
+    /// The list endpoint reports `merged_at`; the single-PR endpoint also has
+    /// a `merged` boolean. Either means merged.
     #[serde(default)]
     pub merged: bool,
+    #[serde(default)]
+    pub merged_at: Option<String>,
     #[serde(default)]
     pub html_url: Option<String>,
 }
 
 impl PullRequest {
+    pub fn is_merged(&self) -> bool {
+        self.merged || self.merged_at.is_some()
+    }
+
     pub fn is_open(&self) -> bool {
-        self.state == "open" && !self.merged
+        self.state == "open" && !self.is_merged()
     }
 
     /// The PR description as the gate reads it: title and body are separate
@@ -212,6 +220,35 @@ impl Forge {
         })
     }
 
+    /// Recently updated closed pull requests that were actually merged. The
+    /// gate's own calibration sample: every one of these shipped, so every
+    /// `blocked` on them is a false rejection.
+    pub fn merged_pulls(&self, repo: &str, limit: u64) -> Result<Vec<PullRequest>, ForgeError> {
+        // Closed PRs include ones abandoned without a merge, so a single page
+        // can be entirely unmerged. Page until the sample is full.
+        let mut out = Vec::new();
+        let mut page = 1u64;
+        while out.len() < limit as usize && page <= 5 {
+            let path = format!(
+                "/repos/{repo}/pulls?state=closed&sort=updated&per_page={}&page={page}",
+                limit.clamp(1, 100)
+            );
+            let text = self.get(&path, "application/vnd.github+json")?;
+            let pulls: Vec<PullRequest> =
+                serde_json::from_str(&text).map_err(|source| ForgeError::Json {
+                    url: self.url(&path),
+                    source,
+                })?;
+            if pulls.is_empty() {
+                break;
+            }
+            out.extend(pulls.into_iter().filter(PullRequest::is_merged));
+            page += 1;
+        }
+        out.truncate(limit as usize);
+        Ok(out)
+    }
+
     /// The unified diff, which is the evidence the gate reads.
     pub fn diff(&self, repo: &str, number: u64) -> Result<String, ForgeError> {
         self.get(
@@ -289,6 +326,23 @@ fn urlencode(name: &str) -> String {
         .replace('#', "%23")
 }
 
+/// The per-repo enable flag: `.facty/auto-merge.json` in the target checkout.
+///
+/// Merging is off unless this file exists and says `{"enabled": true}`. The
+/// kill switch is the same mechanism: delete the file, or set it to false, and
+/// the next `gate-pr --merge` refuses. A file that cannot be parsed is treated
+/// as disabled, because a safety switch fails closed.
+pub fn auto_merge_enabled(repo_dir: &std::path::Path) -> bool {
+    let path = repo_dir.join(".facty/auto-merge.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    value["enabled"].as_bool().unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +356,7 @@ mod tests {
             draft: false,
             state: "open".into(),
             merged: false,
+            merged_at: None,
             html_url: None,
         };
         assert!(base.is_open());
@@ -328,6 +383,7 @@ mod tests {
             draft: false,
             state: "open".into(),
             merged: false,
+            merged_at: None,
             html_url: None,
         };
         assert_eq!(pr.description().0, "fix(parser): handle empty input");
@@ -352,6 +408,24 @@ mod tests {
         let forge = Forge::new("http://127.0.0.1:1", None);
         let err = forge.comment("o/r", 1, "hi").expect_err("no token");
         assert!(matches!(err, ForgeError::NoToken), "{err}");
+    }
+
+    #[test]
+    fn auto_merge_is_off_unless_the_flag_says_yes() {
+        let dir = std::env::temp_dir().join(format!("facty-flag-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".facty")).unwrap();
+        // no file: off
+        assert!(!auto_merge_enabled(&dir));
+        // unparsable: off, because a safety switch fails closed
+        std::fs::write(dir.join(".facty/auto-merge.json"), "{not json").unwrap();
+        assert!(!auto_merge_enabled(&dir));
+        // present but false: off
+        std::fs::write(dir.join(".facty/auto-merge.json"), r#"{"enabled": false}"#).unwrap();
+        assert!(!auto_merge_enabled(&dir));
+        // present and true: on
+        std::fs::write(dir.join(".facty/auto-merge.json"), r#"{"enabled": true}"#).unwrap();
+        assert!(auto_merge_enabled(&dir));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

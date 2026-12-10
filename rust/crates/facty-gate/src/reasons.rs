@@ -18,9 +18,55 @@ pub fn condition(code_or_slug: &str) -> &str {
     }
 }
 
+/// What to do about a fired reason, in one sentence.
+pub fn remedy(code_or_slug: &str) -> &str {
+    match code_or_slug {
+        "unparseable-changeset" | "R9" => {
+            "Added lines orphan closers, so the post-patch file cannot be parsed. Fix the construct before review."
+        }
+        "hollow-test" | "R1" => {
+            "Test files are touched but no assertion is added. Add real assertions or drop the test changes."
+        }
+        "description-mismatch" | "R5-desc" => {
+            "The pull request says one thing and the diff does another. Align the description with what changes."
+        }
+        "uncovered-source-change" | "R5-coverage" => {
+            "A changed source file is exercised by no changed test and is not part of the described change. Cover it or take it out."
+        }
+        "unexplained-file" => "Move it under a known tree, or say in the description what it is.",
+        other => other,
+    }
+}
+
+/// One line a reviewer reads, keyed by slug or trace code.
+pub fn title(code_or_slug: &str) -> &str {
+    match code_or_slug {
+        "unparseable-changeset" | "R9" => "The changeset does not parse",
+        "hollow-test" | "R1" => "The pull request's tests assert nothing",
+        "description-mismatch" | "R5-desc" => "The description does not match the diff",
+        "uncovered-source-change" | "R5-coverage" => "A source change is not accounted for",
+        "unexplained-file" => "A code file sits outside every tree the repository has",
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_slug_has_a_title_and_a_remedy() {
+        for slug in [
+            "unparseable-changeset",
+            "hollow-test",
+            "description-mismatch",
+            "uncovered-source-change",
+            "unexplained-file",
+        ] {
+            assert!(!title(slug).is_empty());
+            assert!(remedy(slug).len() > 20, "{slug}");
+        }
+    }
 
     #[test]
     fn conditions_read_as_positive_statements() {
