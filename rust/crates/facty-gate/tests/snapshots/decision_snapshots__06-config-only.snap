@@ -18,6 +18,7 @@ expression: value
   ],
   "reasons": [],
   "summary": "Ready — config-only changes, no rules apply.",
+  "tokens": 0,
   "trace": [
     "EXEMPT: all 2 file(s) match config patterns — no rules apply"
   ],

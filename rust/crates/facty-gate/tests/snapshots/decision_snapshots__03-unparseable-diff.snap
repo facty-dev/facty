@@ -15,6 +15,7 @@ expression: value
     "unparseable-changeset"
   ],
   "summary": "Blocked: The changeset does not parse.",
+  "tokens": 0,
   "trace": [
     "R9 fires: added lines orphan closers — the post-patch file cannot parse (src/facty/formatting.py: added -1 vs deleted 0); no sensing needed"
   ],

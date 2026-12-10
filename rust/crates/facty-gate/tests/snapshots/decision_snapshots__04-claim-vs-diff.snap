@@ -35,6 +35,7 @@ expression: value
     "description-mismatch"
   ],
   "summary": "Blocked: The description does not match the diff.",
+  "tokens": 0,
   "trace": [
     "R5 fires: description does not match the diff (quote: Documentation-only change: adds a troubleshooting note to the README.; source: src/**)"
   ],

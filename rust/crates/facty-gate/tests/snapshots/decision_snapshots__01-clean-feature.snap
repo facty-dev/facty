@@ -38,6 +38,7 @@ expression: value
   ],
   "reasons": [],
   "summary": "Ready — no rule fired.",
+  "tokens": 0,
   "trace": [],
   "verdict": "ready"
 }

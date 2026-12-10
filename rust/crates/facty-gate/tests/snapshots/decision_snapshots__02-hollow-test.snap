@@ -35,6 +35,7 @@ expression: value
     "hollow-test"
   ],
   "summary": "Blocked: The PR's tests assert nothing.",
+  "tokens": 0,
   "trace": [
     "R1 fires: 4 added test lines (incl. comments), 0 assertion calls"
   ],

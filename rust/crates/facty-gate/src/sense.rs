@@ -30,6 +30,9 @@ pub struct SenseCache {
     pub model: String,
     pub live: bool,
     pub api_key: Option<String>,
+    /// Prompt + completion tokens paid by this process. A cache hit adds
+    /// nothing: the decision costs no model call, whatever it cost to pin.
+    tokens: std::sync::atomic::AtomicU64,
 }
 
 impl SenseCache {
@@ -44,7 +47,13 @@ impl SenseCache {
                 .map(|v| v == "live")
                 .unwrap_or(false),
             api_key: std::env::var("MISTRAL_API_KEY").ok(),
+            tokens: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// Tokens this cache has paid for, prompt plus completion.
+    pub fn tokens(&self) -> u64 {
+        self.tokens.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Whether this claim is already on disk. The gate counts a model call
@@ -143,6 +152,10 @@ impl SenseCache {
                 }
                 let payload: serde_json::Value =
                     serde_json::from_str(&text).map_err(|e| GateError::Sense(e.to_string()))?;
+                let used = payload["usage"]["prompt_tokens"].as_u64().unwrap_or(0)
+                    + payload["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+                self.tokens
+                    .fetch_add(used, std::sync::atomic::Ordering::Relaxed);
                 let content = &payload["choices"][0]["message"]["content"];
                 let text = match content {
                     serde_json::Value::String(s) => s.clone(),

@@ -937,6 +937,10 @@ pub struct Decision {
     /// Model calls this decision consumed (0 = pure mechanical / replay).
     #[serde(default)]
     pub calls: u32,
+    /// Prompt + completion tokens this decision paid for. A replayed verdict
+    /// reports 0 even though pinning the claims cost something once.
+    #[serde(default)]
+    pub tokens: u64,
 }
 
 const TITLES: &[(&str, &str)] = &[
@@ -1017,6 +1021,7 @@ fn unpinned_decision(checks: Vec<Check>, trace: Vec<String>, why: String) -> Dec
         checks,
         trace,
         calls: 0,
+        tokens: 0,
     }
 }
 
@@ -1149,6 +1154,7 @@ pub fn decide(
             checks,
             trace,
             calls: 0,
+            tokens: 0,
         });
     }
 
@@ -1174,6 +1180,7 @@ pub fn decide(
                 paths.len()
             )],
             calls: 0,
+            tokens: 0,
         });
     }
 
@@ -1255,6 +1262,7 @@ pub fn decide(
                     checks,
                     trace,
                     calls: 0,
+                    tokens: 0,
                 });
             }
         }
@@ -1375,6 +1383,7 @@ pub fn decide(
             checks,
             trace,
             calls,
+            tokens: sensed.map(|cache| cache.tokens()).unwrap_or(0),
         });
     }
     reasons.sort();
@@ -1387,6 +1396,7 @@ pub fn decide(
         checks,
         trace,
         calls: sensed.map(|_| calls).unwrap_or(0),
+        tokens: sensed.map(|cache| cache.tokens()).unwrap_or(0),
     })
 }
 
