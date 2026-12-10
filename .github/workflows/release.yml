@@ -77,7 +77,7 @@ jobs:
         run: |
           set -eu
           cd dist
-          sha256sum ./*.tar.gz | sort > checksums.txt
+          sha256sum *.tar.gz | sort > checksums.txt
           cat checksums.txt
 
       - uses: softprops/action-gh-release@v2
