@@ -566,10 +566,11 @@ fn test_shape(path: &str) -> Option<String> {
     if name.starts_with("test_") && !ext.is_empty() {
         return Some(format!("**/test_*.{ext}"));
     }
-    if let Some((stem, e)) = name.rsplit_once('_') {
-        if !stem.is_empty() && matches!(e, "test.py" | "test.go" | "test.rs") {
-            return Some(format!("**/*_{e}"));
-        }
+    if let Some((stem, e)) = name.rsplit_once('_')
+        && !stem.is_empty()
+        && matches!(e, "test.py" | "test.go" | "test.rs")
+    {
+        return Some(format!("**/*_{e}"));
     }
     None
 }

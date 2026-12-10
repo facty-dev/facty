@@ -420,7 +420,7 @@ fn main() -> Result<()> {
         Cmd::Calibrate { cases, ontology } => {
             let onto = Ontology::load(&ontology)?;
             calibrate(&cases, &onto)?;
-            return Ok(());
+            Ok(())
         }
         Cmd::Gate {
             case,
