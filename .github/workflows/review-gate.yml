@@ -19,6 +19,8 @@ permissions:
 
 jobs:
   review-the-pull-request:
+    env:
+      APP_ID: ${{ secrets.FACTY_APP_ID }}
     name: Review the pull request
     runs-on: ubuntu-latest
     steps:
@@ -39,6 +41,20 @@ jobs:
       - name: Build facty
         run: cargo build --release --manifest-path rust/Cargo.toml
 
+      # Optional named bot. A GitHub App installed on this repository makes the
+      # comment appear as `facty[bot]`; without these two secrets the step is
+      # skipped and the default Actions token is used (`github-actions[bot]`).
+      - name: Mint an installation token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ env.APP_ID }}
+          private-key: ${{ env.APP_PRIVATE_KEY }}
+        env:
+          APP_ID: ${{ secrets.FACTY_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.FACTY_APP_PRIVATE_KEY }}
+
       - name: Review the pull request
         # Advisory: a blocked verdict posts the comment and fails the check, so
         # the author sees it, but this job never merges and never blocks a merge
@@ -52,6 +68,10 @@ jobs:
             --workdir .facty/review \
             --comment
           echo "exit=$?" > .facty/review/exit-code.txt
+          if [ ! -f .facty/review/decision.json ]; then
+            echo "::error::the gate produced no decision — check the ontology, the token and MISTRAL_API_KEY"
+            exit 1
+          fi
 
           echo "## Review verdict" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -61,7 +81,7 @@ jobs:
           echo "The decision document is the \`review-decision\` artifact; \`facty explain\` reads it back." >> "$GITHUB_STEP_SUMMARY"
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
 
       - name: Save the decision

@@ -1,6 +1,6 @@
 # Facty — merge AI-written pull requests without reading them
 
-*the fact in software factory*
+*put the fact in software factory*
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 

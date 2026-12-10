@@ -20,6 +20,8 @@ permissions:
 
 jobs:
   merge-if-ready:
+    env:
+      APP_ID: ${{ secrets.FACTY_APP_ID }}
     name: Merge when the verdict is ready
     # Opt-in per pull request: the auto-merge label.
     if: contains(github.event.pull_request.labels.*.name, 'auto-merge')
@@ -52,6 +54,20 @@ jobs:
             exit 1
           fi
 
+      # Optional named bot. A GitHub App installed on this repository makes the
+      # comment appear as `facty[bot]`; without these two secrets the step is
+      # skipped and the default Actions token is used (`github-actions[bot]`).
+      - name: Mint an installation token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ env.APP_ID }}
+          private-key: ${{ env.APP_PRIVATE_KEY }}
+        env:
+          APP_ID: ${{ secrets.FACTY_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.FACTY_APP_PRIVATE_KEY }}
+
       - name: Gate and merge
         # gate-pr refuses to merge anything but `ready`, and exits 2 for
         # blocked/unproven, so this step failing is the safe outcome.
@@ -66,7 +82,7 @@ jobs:
             --merge
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
 
       - name: Save the decision
