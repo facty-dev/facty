@@ -12,9 +12,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub mod keys;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use facty_model::Fact;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,6 +48,8 @@ pub enum BundleError {
     BadSignature(PathBuf, String),
     #[error("{0}: signature verification FAILED")]
     SignatureInvalid(PathBuf),
+    #[error("key: {0}")]
+    Key(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,6 +179,62 @@ fn verify_signature(
         .map_err(|_| BundleError::SignatureInvalid(dir.to_path_buf()))
 }
 
+impl Bundle {
+    /// (Re)write the manifest's fingerprint, public key, content hashes and
+    /// creation time, then sign the canonical manifest. Fields the manifest
+    /// already carries are kept; `bundle.sig` is rewritten from scratch.
+    pub fn sign(dir: &Path, key: &keys::Key) -> Result<(), BundleError> {
+        let manifest_path = dir.join(MANIFEST);
+        let text = std::fs::read_to_string(&manifest_path)
+            .map_err(|e| BundleError::Io(manifest_path.clone(), e))?;
+        let mut manifest: Value =
+            serde_json::from_str(&text).map_err(|source| BundleError::Json {
+                path: dir.to_path_buf(),
+                file: MANIFEST,
+                source,
+            })?;
+        let contents = contents_map(dir)?;
+        let public_raw = key.public_raw();
+        let object = manifest
+            .as_object_mut()
+            .ok_or_else(|| BundleError::Key("manifest is not a JSON object".into()))?;
+        object.insert("fingerprint".into(), Value::String(key.fingerprint.clone()));
+        object.insert(
+            "publicKey".into(),
+            Value::String(STANDARD.encode(public_raw)),
+        );
+        object.insert(
+            "contents".into(),
+            serde_json::to_value(&contents).map_err(|e| BundleError::Key(e.to_string()))?,
+        );
+        object.insert(
+            "created".into(),
+            Value::String(jiff::Timestamp::now().to_string().replace('Z', "+00:00")),
+        );
+        object.entry("engine".to_string()).or_insert_with(
+            || serde_json::json!({"name": "facty", "version": env!("CARGO_PKG_VERSION")}),
+        );
+
+        let canonical =
+            serde_json::to_vec(&manifest).map_err(|e| BundleError::Key(e.to_string()))?;
+        let signature = key.signing.sign(&canonical);
+        let sig = Sig {
+            fingerprint: key.fingerprint.clone(),
+            signature: STANDARD.encode(signature.to_bytes()),
+        };
+        let pretty =
+            serde_json::to_string_pretty(&manifest).map_err(|e| BundleError::Key(e.to_string()))?;
+        std::fs::write(&manifest_path, format!("{pretty}\n"))
+            .map_err(|e| BundleError::Io(manifest_path.clone(), e))?;
+        let sig_path = dir.join(SIG);
+        let sig_text =
+            serde_json::to_string_pretty(&sig).map_err(|e| BundleError::Key(e.to_string()))?;
+        std::fs::write(&sig_path, format!("{sig_text}\n"))
+            .map_err(|e| BundleError::Io(sig_path, e))?;
+        Ok(())
+    }
+}
+
 /// SHA-256 of every file in the bundle except the manifest and the signature.
 fn contents_map(root: &Path) -> Result<BTreeMap<String, String>, BundleError> {
     let mut out = BTreeMap::new();
@@ -233,6 +293,67 @@ pub fn load_facts(path: &Path) -> Result<Vec<Fact>, BundleError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("facty-bundle-{}-{name}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_fresh_key_signs_and_the_bundle_verifies() {
+        let dir = scratch("sign");
+        let bundle = dir.join("bundle");
+        copy_tree(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../bundles/insurance-claim-fraud"),
+            &bundle,
+        );
+        let keys_dir = dir.join("keys");
+        let fp = keys::init_key("test", &keys_dir).expect("init");
+        let key = keys::load_private(Some(&fp), &keys_dir).expect("load");
+        Bundle::sign(&bundle, &key).expect("sign");
+        let loaded = Bundle::load(&bundle).expect("verify after signing");
+        assert_eq!(loaded.manifest.fingerprint, fp);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_tampered_file_after_signing_fails_verification() {
+        let dir = scratch("tamper");
+        let bundle = dir.join("bundle");
+        copy_tree(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../bundles/insurance-claim-fraud"),
+            &bundle,
+        );
+        let keys_dir = dir.join("keys");
+        let fp = keys::init_key("test", &keys_dir).expect("init");
+        let key = keys::load_private(Some(&fp), &keys_dir).expect("load");
+        Bundle::sign(&bundle, &key).expect("sign");
+        std::fs::write(
+            bundle.join("evidence/claim-form.txt"),
+            "edited after signing",
+        )
+        .unwrap();
+        let err = Bundle::load(&bundle).expect_err("tampering must fail");
+        assert!(matches!(err, BundleError::ContentMismatch(_)), "{err:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn rejects_unsigned_bundle() {

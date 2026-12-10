@@ -176,3 +176,82 @@ fn render_review_missing_file_exits_two() {
     assert!(text.contains("could not read"), "{text}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("mkdir");
+    for entry in std::fs::read_dir(from).expect("read dir") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy");
+        }
+    }
+}
+
+#[test]
+fn keys_init_then_list_shows_the_new_fingerprint() {
+    let dir = scratch("keys");
+    let (code, text) = facty(&["keys", "list", "--dir", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("no keys"), "{text}");
+
+    let (code, text) = facty(&[
+        "keys",
+        "init",
+        "--name",
+        "cli",
+        "--dir",
+        dir.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("new key"), "{text}");
+    let fingerprint = text
+        .split_whitespace()
+        .nth(2)
+        .expect("fingerprint in output")
+        .to_string();
+    assert_eq!(fingerprint.len(), 16, "{text}");
+
+    let (code, text) = facty(&["keys", "list", "--dir", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains(&fingerprint), "{text}");
+    assert!(text.contains("private=yes"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_bundle_signed_by_the_cli_verifies() {
+    let dir = scratch("sign");
+    let bundle = dir.join("bundle");
+    copy_tree(&repo_root().join("bundles/insurance-claim-fraud"), &bundle);
+    let keys = dir.join("keys");
+    let (code, text) = facty(&[
+        "keys",
+        "init",
+        "--name",
+        "cli",
+        "--dir",
+        keys.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{text}");
+
+    let (code, text) = facty(&[
+        "bundle",
+        "sign",
+        bundle.to_str().unwrap(),
+        "--dir",
+        keys.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("signed insurance-claim-fraud@2.0.0"),
+        "{text}"
+    );
+
+    let (code, text) = facty(&["bundle", "verify", bundle.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("signature valid"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}

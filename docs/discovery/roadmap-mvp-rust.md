@@ -55,7 +55,7 @@ Ordered by dependency. Status is the state on
 
 | # | Slice | Closes | Acceptance | Status |
 |---|---|---|---|---|
-| S1 | Bundle signing and `keys init/list` | OPP-1 trust spine (SOL-1-C) | sign a fresh pack with a new key; the seven existing bundles still verify; old keys keep working | next |
+| S1 | Bundle signing and `keys init/list` | OPP-1 trust spine (SOL-1-C) | sign a fresh pack with a new key; the seven existing bundles still verify; old keys keep working | **shipped** — cross-verified: Python verifies Rust-signed, Rust verifies Python-signed |
 | S2 | `sense`, `ingest`, `load-facts` in Rust | OPP-1 evidence (SOL-1-A) | ingest a directory, sense it live, load facts, verdict replays from cache | not started |
 | S3 | Forge adapter + `gate-pr` | OPP-1 (SOL-1-A) | one real PR: evidence in, comment out, merge refused on `blocked`/`unproven` | not started |
 | S4 | Calibration over real merged PRs | OPP-1 (SOL-1-B) | zero false rejections over 50 merged PRs, report committed | rule-level `calibrate` shipped; PR-level not started |

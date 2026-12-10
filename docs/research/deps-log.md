@@ -775,7 +775,7 @@ supply-chain tooling). Latest versions read from `cargo search` on
 | `base64` | 0.22 | **0.23** | Current; `STANDARD` engine and the `Engine` trait are stable across it. |
 | `clap` | 4 | **4.6** | 4.x is still the current major; no 5.x exists. Pinned to the minor we build against. |
 | `serde` / `serde_json` / `schemars` / `anyhow` / `thiserror` | 1 / 1 / 1 / 1 / 2 | 1.0.228 / 1.0.157 / 1.2 / 1.0 / 2.0 | Already current majors; pinned to exact minors for reproducible builds. |
-| `ed25519-dalek` | 3 | 3.0 | Current major. Signing still needs `rand_core` (keygen) and `pkcs8` + `pem` (the key file format Python writes) — that is the next slice, not a version question. |
+| `ed25519-dalek` | 3 | 3.0 | Current major. Signing landed with `pem` + `pkcs8` features and `getrandom` 0.3 (fill a 32-byte seed; `rand_core` is not needed for that), plus `jiff` for the manifest timestamp. The key file must be PKCS#8 **v1** (48-byte DER): encoding the `SigningKey` directly emits v2 with the public key attached, and Python's `cryptography` rejects it with "extra data". `KeypairBytes { public_key: None }` produces v1; a test pins the byte shape, and both directions were checked live. |
 | `regex` | 1 | 1.13 | Current; unchanged. |
 
 Adopted for the slices that need them, not added early (an unused dependency is

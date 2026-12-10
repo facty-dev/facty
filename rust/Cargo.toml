@@ -23,12 +23,15 @@ schemars = { version = "1.2", features = ["derive"] }
 sha1 = "0.11"
 sha2 = "0.11"
 base64 = "0.23"
-ed25519-dalek = "3.0"
+ed25519-dalek = { version = "3.0", features = ["pem", "pkcs8"] }
 clap = { version = "4.6", features = ["derive"] }
 anyhow = "1.0"
 thiserror = "2.0"
 ureq = { version = "3.6", features = ["json"] }
 insta = { version = "1.49", features = ["json"] }
+getrandom = "0.3"
+jiff = "1.1"
+pkcs8 = { version = "0.11", features = ["pem"] }
 
 [profile.release]
 lto = "thin"

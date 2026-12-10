@@ -87,6 +87,16 @@ enum Cmd {
         #[arg(long)]
         live: bool,
     },
+    /// Signing keys (Ed25519) for bundle signatures
+    Keys {
+        #[command(subcommand)]
+        cmd: KeysCmd,
+    },
+    /// Bundle operations: sign, verify
+    Bundle {
+        #[command(subcommand)]
+        cmd: BundleCmd,
+    },
     /// List the signed bundles: id, version, signature status, key fingerprint
     Cases {
         #[arg(long, default_value = "bundles")]
@@ -223,6 +233,38 @@ fn cases(dir: &Path) -> Result<()> {
         println!("bundle\t{id}\tv{version}\t{status}\tkey={fingerprint}");
     }
     Ok(())
+}
+
+#[derive(Subcommand)]
+enum KeysCmd {
+    /// Generate a keypair and print its fingerprint
+    Init {
+        #[arg(long, default_value = "default")]
+        name: String,
+        /// Key directory (default: FACTY_KEYS_DIR, else ~/.facty/keys)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// List key fingerprints and labels
+    List {
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BundleCmd {
+    /// (Re)write the manifest and sign it with a private key
+    Sign {
+        bundle: PathBuf,
+        /// Key fingerprint (default: the only private key present)
+        #[arg(long)]
+        key: Option<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Verify fingerprint, content hashes and signature
+    Verify { bundle: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -479,6 +521,67 @@ fn main() -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::Keys { cmd } => {
+            let dir = match &cmd {
+                KeysCmd::Init { dir, .. } | KeysCmd::List { dir } => {
+                    dir.clone().unwrap_or_else(facty_bundle::keys::keys_dir)
+                }
+            };
+            match cmd {
+                KeysCmd::Init { name, .. } => {
+                    let fp = facty_bundle::keys::init_key(&name, &dir)?;
+                    println!("new key {fp}  (label: {name})");
+                    println!(
+                        "  private: {}  (never commit this)",
+                        dir.join(format!("{fp}.key")).display()
+                    );
+                    println!("  public:  {}", dir.join(format!("{fp}.pub")).display());
+                }
+                KeysCmd::List { .. } => {
+                    let keys = facty_bundle::keys::list(&dir)?;
+                    if keys.is_empty() {
+                        println!("no keys in {} — run `facty-rs keys init`", dir.display());
+                    }
+                    for (fp, label) in keys {
+                        let has_private = dir.join(format!("{fp}.key")).exists();
+                        println!(
+                            "{fp}  {label:<12} private={}",
+                            if has_private { "yes" } else { "no" }
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        Cmd::Bundle { cmd } => {
+            match cmd {
+                BundleCmd::Sign { bundle, key, dir } => {
+                    let dir = dir.unwrap_or_else(facty_bundle::keys::keys_dir);
+                    let key = facty_bundle::keys::load_private(key.as_deref(), &dir)?;
+                    Bundle::sign(&bundle, &key)?;
+                    let manifest = std::fs::read_to_string(bundle.join("manifest.json"))?;
+                    let manifest: serde_json::Value = serde_json::from_str(&manifest)?;
+                    println!(
+                        "signed {}@{} with key {} → {}",
+                        manifest["id"].as_str().unwrap_or(""),
+                        manifest["version"].as_str().unwrap_or(""),
+                        key.fingerprint,
+                        bundle.join("bundle.sig").display()
+                    );
+                }
+                BundleCmd::Verify { bundle } => {
+                    let loaded = Bundle::load(&bundle)?;
+                    println!(
+                        "OK {}@{} — signature valid, key {}, {} content files verified",
+                        loaded.manifest.id,
+                        loaded.manifest.version,
+                        loaded.manifest.fingerprint,
+                        loaded.manifest.contents.len()
+                    );
+                }
+            }
+            Ok(())
+        }
         Cmd::Cases { bundles } => {
             cases(&bundles)?;
             Ok(())
