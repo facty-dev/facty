@@ -37,6 +37,10 @@ pub enum GateError {
     SensedNotPorted,
     #[error("sensing failed: {0}")]
     Sense(String),
+    /// A claim is not in the cache and live sensing is off: the verdict cannot
+    /// be replayed, so the gate cannot form one.
+    #[error("claim not pinned: {0}")]
+    Unpinned(String),
 }
 
 // ── syntax: per-file delimiter deltas (R9) ──────────────────────────────────
@@ -933,6 +937,40 @@ fn summary_line(verdict: &str, reasons: &[String]) -> String {
     }
 }
 
+/// Read a pinned claim. A miss (with live sensing off) is not an error the
+/// caller should crash on: it becomes an abstention, because a verdict that
+/// cannot be replayed must not merge.
+macro_rules! pinned {
+    ($cache:expr, $prompt:expr, $checks:expr, $trace:expr) => {
+        match $cache.text(&$prompt) {
+            Ok(text) => text,
+            Err(crate::GateError::Unpinned(what)) => {
+                return Ok(crate::unpinned_decision(
+                    $checks.clone(),
+                    $trace.clone(),
+                    format!("claim not pinned ({what})"),
+                ))
+            }
+            Err(e) => return Err(e),
+        }
+    };
+}
+
+/// The decision when the gate cannot form a claim: no live model call is
+/// allowed at merge time, and a claim that is not pinned cannot be replayed.
+fn unpinned_decision(checks: Vec<Check>, trace: Vec<String>, why: String) -> Decision {
+    let mut trace = trace;
+    trace.push(format!("not proven: {why}"));
+    Decision {
+        verdict: "unproven".into(),
+        reasons: Vec::new(),
+        summary: summary_line("unproven", &[]),
+        checks,
+        trace,
+        calls: 0,
+    }
+}
+
 /// Read a text file with Python's universal-newline translation
 /// (`read_text()` maps CRLF and lone CR to LF; the prompts are hashed, so the
 /// bytes must match).
@@ -1176,7 +1214,7 @@ pub fn decide(
             // contradiction must quote the description, and a second narrow
             // check must confirm it before it can block.
             let prompt = sense::description_prompt(case_dir)?;
-            let claim = sense::description_claim(&cache.text(&prompt)?);
+            let claim = sense::description_claim(&pinned!(cache, prompt, checks, trace));
             calls += 1;
             let quoted = claim.quote.trim().to_string();
             if claim.matched {
@@ -1195,7 +1233,7 @@ pub fn decide(
                     .push("R5 candidate refused: the claim could not quote the description".into());
             } else {
                 let cp = sense::corroboration_prompt(case_dir, &quoted)?;
-                let confirmed = sense::corroborated(&cache.text(&cp)?);
+                let confirmed = sense::corroborated(&pinned!(cache, cp, checks, trace));
                 calls += 1;
                 checks.push(Check {
                     rule: "description-mismatch".into(),
@@ -1252,7 +1290,8 @@ pub fn decide(
                         &test_files,
                         &behavioral,
                     )?;
-                    let covered = sense::coverage_all(&cache.text(&prompt)?, &behavioral);
+                    let covered =
+                        sense::coverage_all(&pinned!(cache, prompt, checks, trace), &behavioral);
                     calls += 1;
                     let detail = format!(
                         "{} source file(s) with behavior changes, {}",

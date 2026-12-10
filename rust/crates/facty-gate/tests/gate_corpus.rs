@@ -136,3 +136,29 @@ fn replay_is_byte_identical() {
         );
     }
 }
+
+#[test]
+fn a_cache_miss_abstains_instead_of_crashing() {
+    // Production mode: no live call at merge time. A claim that is not pinned
+    // means the verdict cannot be replayed, so the gate says so and the caller
+    // routes it to a person.
+    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.json"))
+        .expect("load ontology");
+    let empty = std::env::temp_dir().join(format!("facty-empty-cache-{}", std::process::id()));
+    std::fs::create_dir_all(&empty).expect("cache dir");
+    let cache = SenseCache::new(&empty);
+    let case = repo_root().join("tests/gate-corpus/04-claim-vs-diff");
+    let decision = decide(&case, &onto, Some(&cache)).expect("decide");
+    assert_eq!(decision.verdict, "unproven");
+    assert!(decision.reasons.is_empty());
+    assert_eq!(decision.calls, 0);
+    assert!(
+        decision
+            .trace
+            .iter()
+            .any(|t| t.contains("claim not pinned")),
+        "{:?}",
+        decision.trace
+    );
+    std::fs::remove_dir_all(&empty).ok();
+}

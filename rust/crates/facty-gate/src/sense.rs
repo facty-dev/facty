@@ -56,10 +56,15 @@ impl SenseCache {
             return read_cache(&path);
         }
         if !self.live {
-            return Err(GateError::Io(
-                path.clone(),
-                std::io::Error::new(std::io::ErrorKind::NotFound, "no cached response"),
-            ));
+            // Not an I/O accident: the claim is simply not pinned, and the
+            // caller turns that into an "unproven" verdict.
+            // The cache key names the claim without quoting case content.
+            let key = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown")
+                .to_string();
+            return Err(GateError::Unpinned(key));
         }
         let text = self.fetch(prompt)?;
         let payload = serde_json::json!({"key": key, "text": text});
