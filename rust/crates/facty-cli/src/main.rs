@@ -87,6 +87,80 @@ enum Cmd {
         #[arg(long)]
         live: bool,
     },
+    /// Measure a candidate gate rule over a corpus of labelled cases (no sensing)
+    Calibrate {
+        /// Directory of case directories (evidence/ + expected.json)
+        cases: PathBuf,
+        #[arg(long)]
+        ontology: PathBuf,
+    },
+}
+
+/// Apply the candidate mechanical rule to every labelled case and report
+/// flags by family. Measurement only: the rule is not wired into the gate.
+fn calibrate(cases_dir: &Path, onto: &facty_gate::Ontology) -> Result<()> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(cases_dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join("expected.json").exists() && p.join("evidence/diff.patch").exists())
+        .collect();
+    dirs.sort();
+    let mut by_family: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut flagged_good: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    let mut total = 0;
+    for dir in &dirs {
+        let id = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let expected: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("expected.json"))?)?;
+        let family = expected
+            .get("family")
+            .and_then(|v| v.as_str())
+            .unwrap_or("clean")
+            .to_string();
+        let verdict = expected
+            .get("verdict")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let diff = std::fs::read_to_string(dir.join("evidence/diff.patch"))?;
+        let title = std::fs::read_to_string(dir.join("evidence/title.txt")).unwrap_or_default();
+        let body = std::fs::read_to_string(dir.join("evidence/body.md")).unwrap_or_default();
+        let a = facty_gate::unmentioned_source_changes(&diff, &title, &body, onto);
+        let b = facty_gate::unclassified_code_paths(&diff, onto);
+        total += 1;
+        let entry = by_family.entry(family.clone()).or_default();
+        entry.0 += 1;
+        if !a.is_empty() || !b.is_empty() {
+            entry.1 += 1;
+            if verdict == "ready" {
+                flagged_good.push((id, a, b));
+            }
+        }
+    }
+    println!("candidate rules (mechanical, no sensing):");
+    println!("  A unmentioned-source-change  source changed, no test changed, file not named");
+    println!("  B unclassified-code-path     code file the ontology cannot place");
+    println!("cases: {total}");
+    println!();
+    println!("{:<24} {:>6} {:>8}", "family", "cases", "flagged");
+    for (family, (cases, flagged)) in &by_family {
+        println!("{family:<24} {cases:>6} {flagged:>8}");
+    }
+    println!();
+    println!("good cases flagged (false flags): {}", flagged_good.len());
+    for (id, a, b) in flagged_good.iter().take(20) {
+        let mut parts = Vec::new();
+        if !a.is_empty() {
+            parts.push(format!("A: {}", a.join(", ")));
+        }
+        if !b.is_empty() {
+            parts.push(format!("B: {}", b.join(", ")));
+        }
+        println!("  {id}: {}", parts.join(" | "));
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -343,6 +417,11 @@ fn main() -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::Calibrate { cases, ontology } => {
+            let onto = Ontology::load(&ontology)?;
+            calibrate(&cases, &onto)?;
+            return Ok(());
+        }
         Cmd::Gate {
             case,
             ontology,

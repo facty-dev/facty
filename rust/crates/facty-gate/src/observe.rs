@@ -200,7 +200,9 @@ pub fn drift(ontology: &Ontology, root: &Path) -> Result<Drift, GateError> {
             if !ontology.tests.touches(std::slice::from_ref(path)) {
                 report.unmatched_tests.push(path.clone());
             }
-        } else if !ontology.source.touches(std::slice::from_ref(path)) {
+        } else if !ontology.knows(path) {
+            // samples, tools and fixtures are known trees; code outside all of
+            // them is what drift is about
             report.unmatched_code.push(path.clone());
         }
         if path.contains('/')
@@ -209,15 +211,25 @@ pub fn drift(ontology: &Ontology, root: &Path) -> Result<Drift, GateError> {
             top_seen.insert(top, true);
         }
     }
-    let patterns = format!(
-        "{} {}",
-        ontology.source.path_pattern, ontology.tests.path_pattern
-    );
+    // Every pattern the ontology carries, not just the two primary ones: a
+    // test tree can be recorded as an extra pattern, and a repo's samples or
+    // tools live in `other`.
+    let known: Vec<&str> = std::iter::once(ontology.source.path_pattern.as_str())
+        .chain(std::iter::once(ontology.tests.path_pattern.as_str()))
+        .chain(ontology.tests.extra_patterns.iter().map(String::as_str))
+        .chain(ontology.other.iter().map(String::as_str))
+        .collect();
     for top in top_seen.keys() {
-        if !patterns.contains(top) {
+        let named = known.iter().any(|pattern| {
+            pattern
+                .split(['/', '{', '}', ','])
+                .any(|segment| segment == *top)
+        });
+        if !named {
             report.new_top_level.push(top.to_string());
         }
     }
+    let patterns = known.join(" ");
     for pattern in &ontology.config.path_patterns {
         if !pattern.contains('*') && !patterns.contains(pattern) && !paths.contains(pattern) {
             report.missing_literals.push(pattern.clone());

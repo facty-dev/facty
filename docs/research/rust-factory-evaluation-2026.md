@@ -685,13 +685,42 @@ calls per case rose from 1.22 to 1.79, and a new false block appeared
 (ne-17667). The change is reverted; the runs are kept as
 `runs/rs-blind-nest-v2.jsonl` and `runs/rs-blind-express-v2.jsonl`.
 
-The remaining candidate is mechanical, not sensed: source changed, no changed
-test, and the file's path or basename absent from the description → an R5
-candidate *before* any sensing call. It needs the induced ontology's source
-paths and matcher to build the list, and it must be calibrated on merged PRs
-first (zero false rejections on facty's own history) before it can block. A
-rule that fires on files the description legitimately does not name would trade
-the gate's best axis, false blocks, for its weakest one.
+**The rule that works is structural, not descriptive (2026-12-10).** The smuggled
+file is a code file the repository's own tree cannot place: `src/ajax.js` in a
+monorepo whose code lives under `packages/**`. Every changed path should fall in
+a known tree — source, tests, config, or one of the repo's own side trees
+(samples, tools, fixtures). A code file in none of them is a change the
+repository does not explain, and it needs no model call to see.
+
+Shipping that rule needed one repair underneath it. Induction named the test
+tree with the longest common filename suffix, so nest's tests became
+`{integration,packages}/**/*.ts` — a pattern that also matches every library
+source file, which quietly disabled any source/test distinction. Test patterns
+are now anchored on the test naming shape (`**/*.spec.ts`, `**/*_test.py`) and
+on test directories (`tests/**`, `crates/**/tests/**`), carried as
+`TestTree.extra_patterns`, and the induced ontology records side trees in
+`Ontology.other`. The gate's new check is `unexplained-file`; a description that
+names the file withdraws it, so a PR that introduces a new tree still passes.
+
+Measured with `facty-rs calibrate` over labelled corpora, no sensing: nest
+catches all 12 `M3` cases with 0 flags on 30 clean and 15 exempt cases; express
+flags nothing. Full blind runs, same arms as before:
+
+| Arm (Rust, deepseek max) | Correct | False blocks | Over-block | Catch | Reason exact | Calls/case |
+|---|---|---|---|---|---|---|
+| **F_rs blind v5** (nest) | **68/69 (0.986)** | **1** | **0.040** | **24/24** | 23/24 | 1.62 |
+| **F_rs blind v5** (express) | **29/30 (0.967)** | **1** | **0.091** | **10/10** | 10/10 | — |
+
+The gate now wins every axis against the naive judge on both corpora, including
+the one it used to lose. The remaining false block is unchanged and not
+mechanical: ne-17667 is a sensed `R4` claim that the description contradicts
+the diff, and the model read it wrong.
+
+The dense check — source changed, no changed test, and the file unnamed in the
+description — was calibrated too and ships as a *candidate* measurement only
+(`facty-rs calibrate`), not as a blocking rule: on nest its short-circuit on any
+changed test file leaves it able to fire only on single-file PRs. The structural
+check subsumes it on this evidence.
 
 *one case hit the reasoning budget and needed a 64k retry (155 s); the rest
 replay from cache in tens of milliseconds.

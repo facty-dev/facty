@@ -76,10 +76,12 @@ fn drift_flags_a_stale_ontology_and_a_fresh_one_has_none() {
         },
         tests: facty_gate::TestTree {
             path_pattern: "tests/**".into(),
+            extra_patterns: Vec::new(),
             framework: "pytest".into(),
             assertion_tokens: vec!["assert ".into()],
         },
         config: facty_gate::ConfigTree::default(),
+        other: Vec::new(),
     };
     let report = facty_gate::drift(&stale, &repo).expect("drift");
     assert!(

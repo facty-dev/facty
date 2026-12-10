@@ -259,6 +259,10 @@ impl SourceTree {
 pub struct TestTree {
     #[serde(default = "default_test_pattern")]
     pub path_pattern: String,
+    /// Further test patterns: a repo can name its tests by file shape
+    /// (`*.spec.ts`) and by directory (`packages/**/test/**`) at once.
+    #[serde(default)]
+    pub extra_patterns: Vec<String>,
     #[serde(default)]
     pub framework: String,
     #[serde(default = "default_assertion_tokens")]
@@ -280,6 +284,7 @@ impl Default for TestTree {
     fn default() -> Self {
         TestTree {
             path_pattern: default_test_pattern(),
+            extra_patterns: Vec::new(),
             framework: "qunit".into(),
             assertion_tokens: default_assertion_tokens(),
         }
@@ -288,7 +293,10 @@ impl Default for TestTree {
 
 impl TestTree {
     pub fn touches(&self, paths: &[String]) -> bool {
-        paths.iter().any(|p| glob_match(&self.path_pattern, p))
+        let patterns = std::iter::once(&self.path_pattern).chain(self.extra_patterns.iter());
+        paths
+            .iter()
+            .any(|p| patterns.clone().any(|pattern| glob_match(pattern, p)))
     }
 }
 
@@ -356,11 +364,26 @@ pub struct Ontology {
     pub tests: TestTree,
     #[serde(default)]
     pub config: ConfigTree,
+    /// Trees the repo holds that are neither its source nor its tests nor
+    /// config: samples, fixtures, tools. Recorded at induction so that a code
+    /// file in *none* of the known trees stands out.
+    #[serde(default)]
+    pub other: Vec<String>,
 }
 
 impl Ontology {
     pub fn from_json(text: &str) -> Result<Ontology, GateError> {
         serde_json::from_str(text).map_err(|e| GateError::Ontology(e.to_string()))
+    }
+
+    /// Whether the ontology can place this path somewhere in the repo.
+    pub fn knows(&self, path: &str) -> bool {
+        self.source.touches(std::slice::from_ref(&path.to_string()))
+            || self.tests.touches(std::slice::from_ref(&path.to_string()))
+            || self
+                .config
+                .is_config_only(std::slice::from_ref(&path.to_string()))
+            || self.other.iter().any(|p| glob_match(p, path))
     }
 
     pub fn load(path: &Path) -> Result<Ontology, GateError> {
@@ -527,58 +550,71 @@ fn pattern_for(paths: &[String], exclude_non_source: bool) -> String {
 /// `test_*.py`). With path-aware globbing the ontology can say so instead of
 /// claiming a whole tree is tests — this is what keeps the discovered layer
 /// faithful on any repo layout.
-fn test_pattern_for(paths: &[String]) -> String {
+/// The shapes a repo uses to name a test file: `*.spec.ts`, `*_test.py`,
+/// `test_*.py`, `*_test.go`. Shape-anchored patterns cannot match library
+/// source, which is what the old common-suffix guess got wrong (`*.ts` under
+/// `packages/**` classified every source file as a test).
+fn test_shape(path: &str) -> Option<String> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if name.contains(".spec.") {
+        return Some(format!("**/*.spec.{ext}"));
+    }
+    if name.contains(".test.") {
+        return Some(format!("**/*.test.{ext}"));
+    }
+    if name.starts_with("test_") && !ext.is_empty() {
+        return Some(format!("**/test_*.{ext}"));
+    }
+    if let Some((stem, e)) = name.rsplit_once('_') {
+        if !stem.is_empty() && matches!(e, "test.py" | "test.go" | "test.rs") {
+            return Some(format!("**/*_{e}"));
+        }
+    }
+    None
+}
+
+/// Test patterns, in two families: files named like tests, and files that
+/// live in a test directory. Returns (primary, extras) — the schema carries
+/// one pattern plus a list, and a brace group cannot nest.
+fn test_patterns_for(paths: &[String]) -> (String, Vec<String>) {
     if paths.is_empty() {
-        return "tests/**".to_string();
+        return ("tests/**".to_string(), Vec::new());
     }
-    let mut dir_counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    let mut names: Vec<&str> = Vec::new();
+    let mut shapes: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    // test-segment name → the top-level dirs that hold it, one level up only
+    let mut nested: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+        std::collections::BTreeMap::new();
+    let mut at_root: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     for path in paths {
-        if let Some((top, _)) = path.split_once('/') {
-            if !NON_TEST_DIRS.contains(&top) {
-                *dir_counts.entry(top).or_insert(0) += 1;
-            }
+        if let Some(shape) = test_shape(path) {
+            shapes.insert(shape);
+            continue;
         }
-        names.push(path.rsplit('/').next().unwrap_or(path));
-    }
-    // Longest common suffix, anchored at a filename boundary character.
-    let suffix = {
-        let first = names[0];
-        let mut best = String::new();
-        for i in 1..=first.len() {
-            let candidate = &first[first.len() - i..];
-            if names.iter().all(|n| n.ends_with(candidate)) {
-                best = candidate.to_string();
+        let segs: Vec<&str> = path.split('/').collect();
+        if let Some(pos) = segs.iter().rposition(|seg| TEST_SEGMENTS.contains(seg)) {
+            if pos == 0 {
+                at_root.insert(segs[0]);
             } else {
-                break;
+                nested.entry(segs[pos]).or_default().insert(segs[0]);
             }
         }
-        if best.len() > 2 && best.contains('.') && !best.starts_with('.') {
-            // e.g. "spec.ts" from "foo.spec.ts" → ".spec.ts"
-            match best.find('.') {
-                Some(dot) => best[dot..].to_string(),
-                None => String::new(),
-            }
-        } else if best.starts_with('.') && best.len() > 1 {
-            best
-        } else {
-            String::new()
-        }
-    };
-    let mut dirs: Vec<&str> = dir_counts.keys().copied().collect();
-    dirs.sort();
-    let stem = if dirs.is_empty() {
-        "**".to_string()
-    } else if dirs.len() == 1 {
-        format!("{}/**", dirs[0])
-    } else {
-        format!("{{{}}}/**", dirs.join(","))
-    };
-    if suffix.is_empty() {
-        stem
-    } else {
-        format!("{stem}/*{suffix}")
     }
+    let mut patterns: Vec<String> = shapes.into_iter().collect();
+    // A test directory at the repo root is its own tree: `tests/**`.
+    patterns.extend(at_root.into_iter().map(|seg| format!("{seg}/**")));
+    for (seg, tops) in nested {
+        let tops: Vec<&str> = tops.into_iter().collect();
+        patterns.push(match tops[..] {
+            [top] => format!("{top}/**/{seg}/**"),
+            _ => format!("{{{}}}/**/{seg}/**", tops.join(",")),
+        });
+    }
+    if patterns.is_empty() {
+        return ("tests/**".to_string(), Vec::new());
+    }
+    let primary = patterns.remove(0);
+    (primary, patterns)
 }
 
 /// Induce an ontology from the repo tree: where source, tests and config
@@ -617,7 +653,7 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     // Multiple roots are legal (src/ + rust/ + web/; tests/ plus each
     // crate's tests/): brace-expand the covered roots.
     let source_pattern = pattern_for(&source, true);
-    let tests_pattern = test_pattern_for(&tests);
+    let (tests_pattern, test_extras) = test_patterns_for(&tests);
 
     let assertion_tokens: Vec<String> = match language {
         "py" => vec!["assert ", "assert(", "pytest.raises", "self.assert"],
@@ -683,7 +719,30 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
         }
     }
 
+    let mut other: Vec<String> = Vec::new();
+    for path in &paths {
+        if extension(path).is_none() {
+            continue;
+        }
+        let known = glob_match(&source_pattern, path)
+            || glob_match(&tests_pattern, path)
+            || test_extras.iter().any(|p| glob_match(p, path))
+            || config.iter().any(|p| glob_match(p, path));
+        if known {
+            continue;
+        }
+        let pattern = match path.split_once('/') {
+            Some((top, _)) => format!("{top}/**"),
+            None => path.clone(),
+        };
+        if !other.contains(&pattern) {
+            other.push(pattern);
+        }
+    }
+    other.sort();
+
     Ok(Ontology {
+        other,
         repo: root
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -700,6 +759,7 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
         },
         tests: TestTree {
             path_pattern: tests_pattern,
+            extra_patterns: test_extras,
             framework: match language {
                 "py" => "pytest",
                 "go" => "go test",
@@ -839,6 +899,10 @@ const TITLES: &[(&str, &str)] = &[
         "uncovered-source-change",
         "A source change is not accounted for",
     ),
+    (
+        "unexplained-file",
+        "A code file sits outside every tree the repository has",
+    ),
 ];
 
 fn title(slug: &str) -> String {
@@ -880,6 +944,72 @@ pub fn diff_paths(diff: &str) -> Vec<String> {
         .filter(|line| line.starts_with("diff --git"))
         .map(|line| line.split(" b/").last().unwrap_or(line).to_string())
         .collect()
+}
+
+/// Mechanical coverage signal — no sensing, no model. For each behavioral
+/// source file that no changed test covers, the description must name the
+/// file (its path or its basename) for the change to count as accounted for.
+/// Returns the unmentioned files. Empty when a test changed, when no source
+/// behaviour changed, or when the description names every changed file.
+///
+/// This is a candidate rule, not a shipped one: it is calibrated on merged
+/// PRs first, because a rule that fires on files a description legitimately
+/// does not name would trade the gate's best axis (false blocks) for its
+/// weakest one.
+pub fn unmentioned_source_changes(
+    diff: &str,
+    title: &str,
+    body: &str,
+    onto: &Ontology,
+) -> Vec<String> {
+    let paths = diff_paths(diff);
+    if paths
+        .iter()
+        .any(|p| onto.tests.touches(std::slice::from_ref(p)))
+    {
+        return Vec::new();
+    }
+    let src_files: Vec<String> = paths
+        .iter()
+        .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
+        .cloned()
+        .collect();
+    let behavioral = sense::behavioral_src_files(diff, &src_files);
+    if behavioral.is_empty() {
+        return Vec::new();
+    }
+    let text = format!("{title}\n{body}").to_lowercase();
+    behavioral
+        .into_iter()
+        .filter(|p| {
+            let path = p.to_lowercase();
+            let base = path.rsplit('/').next().unwrap_or(path.as_str());
+            !text.contains(&path) && !text.contains(base)
+        })
+        .collect()
+}
+
+/// Candidate rule: a code file the ontology cannot place. Every changed path
+/// should fall in a known tree (source, tests, or config); a code file in none
+/// of them is a change the repo's own structure does not explain — a file from
+/// another project, a stray script, a generated file checked in.
+///
+/// Calibrated before it may block: repos legitimately hold code outside their
+/// main tree (tools/, benchmarks/, samples/), and those must not be flagged.
+pub fn unclassified_code_paths(diff: &str, onto: &Ontology) -> Vec<String> {
+    diff_paths(diff)
+        .into_iter()
+        .filter(|p| is_code_path(p))
+        .filter(|p| !onto.knows(p))
+        .collect()
+}
+
+pub fn is_code_path(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((_, ext)) => CODE_EXTENSIONS.contains(&ext),
+        None => false,
+    }
 }
 
 /// The review gate, mechanical layer. Reproduces
@@ -956,6 +1086,41 @@ pub fn decide(
             )],
             calls: 0,
         });
+    }
+
+    // A code file the repo's own structure cannot place. Mechanical: it needs
+    // no sensing call, and a description that names the file withdraws it
+    // (a PR that introduces a new tree says so).
+    if reasons.is_empty() {
+        let title_text = std::fs::read_to_string(ev.join("title.txt")).unwrap_or_default();
+        let body = std::fs::read_to_string(ev.join("body.md")).unwrap_or_default();
+        let described = format!("{title_text}\n{body}").to_lowercase();
+        let stray: Vec<String> = unclassified_code_paths(&diff, onto)
+            .into_iter()
+            .filter(|path| {
+                let path_lower = path.to_lowercase();
+                let base = path_lower.rsplit('/').next().unwrap_or(path_lower.as_str());
+                !described.contains(&path_lower) && !described.contains(base)
+            })
+            .collect();
+        let fired = !stray.is_empty();
+        checks.push(Check {
+            rule: "unexplained-file".into(),
+            fired,
+            detail: if fired {
+                stray.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+            } else {
+                "every code file falls in a known tree".into()
+            },
+        });
+        if fired {
+            reasons.push("unexplained-file".into());
+            trace.push(format!(
+                "R5 fires (unexplained file): {} source(s): {}",
+                stray.len(),
+                stray.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
     }
 
     // R1: hollow test — addition-dominant, assertion-free test content.
@@ -1250,13 +1415,84 @@ mod tests {
             },
             tests: TestTree {
                 path_pattern: "tests/**".into(),
+                extra_patterns: Vec::new(),
                 framework: "pytest".into(),
                 assertion_tokens: vec!["assert ".into(), "assert(".into()],
             },
             config: ConfigTree {
                 path_patterns: vec!["pyproject.toml".into(), "docs/**".into()],
             },
+            other: Vec::new(),
         }
+    }
+
+    #[test]
+    fn unmentioned_source_change_is_flagged() {
+        let diff = "\
+diff --git a/src/facty/gate.py b/src/facty/gate.py
+--- a/src/facty/gate.py
++++ b/src/facty/gate.py
+@@ -1,2 +1,3 @@
+ def decide():
++    return blocked
+     pass
+";
+        let flagged = unmentioned_source_changes(diff, "fix docs", "Typos only.", &onto());
+        assert_eq!(flagged, vec!["src/facty/gate.py".to_string()]);
+    }
+
+    #[test]
+    fn named_source_change_is_not_flagged() {
+        let diff = "\
+diff --git a/src/facty/gate.py b/src/facty/gate.py
+--- a/src/facty/gate.py
++++ b/src/facty/gate.py
+@@ -1,2 +1,3 @@
+ def decide():
++    return blocked
+     pass
+";
+        let flagged = unmentioned_source_changes(
+            diff,
+            "gate",
+            "The gate now returns blocked in `gate.py`.",
+            &onto(),
+        );
+        assert!(flagged.is_empty(), "{flagged:?}");
+    }
+
+    #[test]
+    fn a_changed_test_covers_the_change() {
+        let diff = r#"diff --git a/src/facty/gate.py b/src/facty/gate.py
+--- a/src/facty/gate.py
++++ b/src/facty/gate.py
+@@ -1,2 +1,3 @@
+ def decide():
++    return blocked
+     pass
+diff --git a/tests/test_gate.py b/tests/test_gate.py
+--- a/tests/test_gate.py
++++ b/tests/test_gate.py
+@@ -1,2 +1,3 @@
+ def test_decide():
++    assert decide() == "blocked"
+     pass
+"#;
+        assert!(unmentioned_source_changes(diff, "gate", "", &onto()).is_empty());
+    }
+
+    #[test]
+    fn comment_only_source_change_is_not_flagged() {
+        let diff = "\
+diff --git a/src/facty/gate.py b/src/facty/gate.py
+--- a/src/facty/gate.py
++++ b/src/facty/gate.py
+@@ -1,2 +1,2 @@
+-# old wording
++# new wording
+ def decide():
+";
+        assert!(unmentioned_source_changes(diff, "docs", "", &onto()).is_empty());
     }
 
     #[test]
@@ -1312,6 +1548,98 @@ diff --git a/src/app.js b/src/app.js
             "Ready — config-only changes, no rules apply."
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_patterns_never_match_library_source() {
+        let paths: Vec<String> = vec![
+            "packages/websockets/web-sockets-controller.ts".into(),
+            "packages/websockets/test/web-sockets-controller.spec.ts".into(),
+            "integration/nest-application/listen/e2e/listen.spec.ts".into(),
+        ];
+        let (primary, extras) = test_patterns_for(&paths);
+        assert_eq!(primary, "**/*.spec.ts");
+        assert!(extras.is_empty(), "{extras:?}");
+        // the library file must fall outside every test pattern
+        assert!(!glob_match(
+            &primary,
+            "packages/websockets/web-sockets-controller.ts"
+        ));
+        for extra in &extras {
+            assert!(!glob_match(
+                extra,
+                "packages/websockets/web-sockets-controller.ts"
+            ));
+        }
+        assert!(glob_match(
+            &primary,
+            "packages/websockets/test/web-sockets-controller.spec.ts"
+        ));
+    }
+
+    #[test]
+    fn a_test_directory_is_its_own_pattern() {
+        let paths: Vec<String> = vec![
+            "tests/conftest.py".into(),
+            "crates/engine/tests/helpers.rs".into(),
+            "src/facty/gate.py".into(),
+        ];
+        let (primary, extras) = test_patterns_for(&paths);
+        assert_eq!(primary, "tests/**");
+        assert!(
+            extras.contains(&"crates/**/tests/**".to_string()),
+            "{extras:?}"
+        );
+        for pattern in std::iter::once(&primary).chain(extras.iter()) {
+            assert!(!glob_match(pattern, "src/facty/gate.py"), "{pattern}");
+        }
+        assert!(glob_match(
+            "crates/**/tests/**",
+            "crates/engine/tests/helpers.rs"
+        ));
+        assert!(glob_match("tests/**", "tests/conftest.py"));
+    }
+
+    #[test]
+    fn unexplained_file_blocks_and_a_named_one_does_not() {
+        let base = std::env::temp_dir().join(format!("gate-stray-{}", std::process::id()));
+        let diff = "\
+diff --git a/src/facty/known.py b/src/facty/known.py
+--- a/src/facty/known.py
++++ b/src/facty/known.py
+@@ -1,2 +1,3 @@
+ def f():
++    return 1
+     pass
+diff --git a/vendor/borrowed.js b/vendor/borrowed.js
+--- a/vendor/borrowed.js
++++ b/vendor/borrowed.js
+@@ -1 +1 @@
+-old
++new
+";
+        for (name, body, expected) in [
+            ("silent", "Ships a fix.", "blocked"),
+            // With no sensing a clean mechanical layer proves nothing, so the
+            // named file must leave the verdict at "unproven", not blocked.
+            (
+                "named",
+                "Ships a fix, adds `vendor/borrowed.js`.",
+                "unproven",
+            ),
+        ] {
+            let dir = base.join(name);
+            std::fs::create_dir_all(dir.join("evidence")).unwrap();
+            std::fs::write(dir.join("evidence/diff.patch"), diff).unwrap();
+            std::fs::write(dir.join("evidence/title.txt"), "fix").unwrap();
+            std::fs::write(dir.join("evidence/body.md"), body).unwrap();
+            let decision = decide(&dir, &onto(), None).unwrap();
+            assert_eq!(decision.verdict, expected, "{name}: {decision:?}");
+            if expected == "blocked" {
+                assert!(decision.reasons.contains(&"unexplained-file".to_string()));
+            }
+        }
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

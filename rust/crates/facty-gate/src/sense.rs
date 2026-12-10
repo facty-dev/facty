@@ -84,49 +84,53 @@ impl SenseCache {
             .as_deref()
             .ok_or_else(|| GateError::Sense("MISTRAL_API_KEY is not set".into()))?;
         let mut last = String::new();
-        for max_tokens in [8000u64, 16000, 32000, 64000] {
-            let body = serde_json::json!({
-                "model": self.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.0,
-                "max_tokens": max_tokens,
-                "reasoning_effort": "max",
-            });
-            let response = ureq::post("https://api.mistral.ai/v1/chat/completions")
-                .set("Authorization", &format!("Bearer {key}"))
-                .set("Content-Type", "application/json")
-                .timeout(std::time::Duration::from_secs(240))
-                .send_string(&body.to_string());
-            let payload: serde_json::Value = match response {
-                Ok(resp) => serde_json::from_str(
-                    &resp
-                        .into_string()
-                        .map_err(|e| GateError::Sense(e.to_string()))?,
-                )
-                .map_err(|e| GateError::Sense(e.to_string()))?,
-                Err(ureq::Error::Status(code, resp)) => {
-                    let text = resp.into_string().unwrap_or_default();
-                    return Err(GateError::Sense(format!(
-                        "HTTP {code}: {}",
-                        &text[..text.len().min(300)]
-                    )));
+        // Two rounds: reasoning occasionally runs to the end of the budget on
+        // a prompt it could answer, and a second pass usually lands.
+        for _round in 0..2 {
+            for max_tokens in [8000u64, 16000, 32000, 64000] {
+                let body = serde_json::json!({
+                    "model": self.model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.0,
+                    "max_tokens": max_tokens,
+                    "reasoning_effort": "max",
+                });
+                let response = ureq::post("https://api.mistral.ai/v1/chat/completions")
+                    .set("Authorization", &format!("Bearer {key}"))
+                    .set("Content-Type", "application/json")
+                    .timeout(std::time::Duration::from_secs(240))
+                    .send_string(&body.to_string());
+                let payload: serde_json::Value = match response {
+                    Ok(resp) => serde_json::from_str(
+                        &resp
+                            .into_string()
+                            .map_err(|e| GateError::Sense(e.to_string()))?,
+                    )
+                    .map_err(|e| GateError::Sense(e.to_string()))?,
+                    Err(ureq::Error::Status(code, resp)) => {
+                        let text = resp.into_string().unwrap_or_default();
+                        return Err(GateError::Sense(format!(
+                            "HTTP {code}: {}",
+                            &text[..text.len().min(300)]
+                        )));
+                    }
+                    Err(e) => return Err(GateError::Sense(e.to_string())),
+                };
+                let content = &payload["choices"][0]["message"]["content"];
+                let text = match content {
+                    serde_json::Value::String(s) => s.clone(),
+                    serde_json::Value::Array(parts) => parts
+                        .iter()
+                        .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(""),
+                    _ => String::new(),
+                };
+                if !text.trim().is_empty() {
+                    return Ok(text);
                 }
-                Err(e) => return Err(GateError::Sense(e.to_string())),
-            };
-            let content = &payload["choices"][0]["message"]["content"];
-            let text = match content {
-                serde_json::Value::String(s) => s.clone(),
-                serde_json::Value::Array(parts) => parts
-                    .iter()
-                    .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
-                    .collect::<Vec<_>>()
-                    .join(""),
-                _ => String::new(),
-            };
-            if !text.trim().is_empty() {
-                return Ok(text);
+                last = "reasoning consumed the completion budget".into();
             }
-            last = "reasoning consumed the completion budget".into();
         }
         Err(GateError::Sense(last))
     }
