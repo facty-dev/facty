@@ -87,6 +87,13 @@ enum Cmd {
         #[arg(long)]
         live: bool,
     },
+    /// List the signed bundles: id, version, signature status, key fingerprint
+    Cases {
+        #[arg(long, default_value = "bundles")]
+        bundles: PathBuf,
+    },
+    /// Render a saved verdict as the summary a person reads first
+    RenderReview { verdict: PathBuf },
     /// Measure a candidate gate rule over a corpus of labelled cases (no sensing)
     Calibrate {
         /// Directory of case directories (evidence/ + expected.json)
@@ -159,6 +166,61 @@ fn calibrate(cases_dir: &Path, onto: &facty_gate::Ontology) -> Result<()> {
             parts.push(format!("B: {}", b.join(", ")));
         }
         println!("  {id}: {}", parts.join(" | "));
+    }
+    Ok(())
+}
+
+/// One checklist line: the plain-language condition, checked or not, then the
+/// detail — unless the detail only restates the condition (a tautology says
+/// nothing, and the bare condition reads better).
+fn checklist_line(check: &serde_json::Value) -> String {
+    let rule = check["rule"].as_str().unwrap_or("");
+    let cond = facty_gate::reasons::condition(rule);
+    let fired = check["fired"].as_bool().unwrap_or(false);
+    let mark = if fired { " " } else { "x" };
+    let detail = check["detail"].as_str().unwrap_or("").trim();
+    if detail.is_empty() || detail.eq_ignore_ascii_case(cond) {
+        format!("- [{mark}] **{cond}**")
+    } else {
+        format!("- [{mark}] **{cond}** — {detail}")
+    }
+}
+
+fn render_review(verdict: &serde_json::Value) -> String {
+    let mut lines = vec![
+        verdict["summary"].as_str().unwrap_or("").to_string(),
+        String::new(),
+        "### What the review checked".to_string(),
+        String::new(),
+    ];
+    if let Some(checks) = verdict["checks"].as_array() {
+        lines.extend(checks.iter().map(checklist_line));
+    }
+    lines.join("\n") + "\n"
+}
+
+/// The bundles list: the only pack/case/demo form, and whether each one
+/// carries a signature this binary accepts.
+fn cases(dir: &Path) -> Result<()> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("read {}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join("manifest.json").exists())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let text = std::fs::read_to_string(path.join("manifest.json"))?;
+        let manifest: serde_json::Value = serde_json::from_str(&text)?;
+        let id = manifest["id"].as_str().unwrap_or("");
+        let version = manifest["version"].as_str().unwrap_or("");
+        let signed = Bundle::load(&path).is_ok();
+        let status = if signed { "signed" } else { "UNSIGNED" };
+        let fingerprint = if signed {
+            manifest["fingerprint"].as_str().unwrap_or("-")
+        } else {
+            "-"
+        };
+        println!("bundle\t{id}\tv{version}\t{status}\tkey={fingerprint}");
     }
     Ok(())
 }
@@ -417,6 +479,29 @@ fn main() -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::Cases { bundles } => {
+            cases(&bundles)?;
+            Ok(())
+        }
+        Cmd::RenderReview { verdict } => {
+            // A verdict file that cannot be read is a caller error (exit 2),
+            // not a crash: the CI step shows the reason and stops.
+            let parsed = std::fs::read_to_string(&verdict)
+                .map_err(|e| e.to_string())
+                .and_then(|text| {
+                    serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string())
+                });
+            match parsed {
+                Ok(value) => {
+                    println!("{}", render_review(&value));
+                    Ok(())
+                }
+                Err(e) => {
+                    eprintln!("error: could not read verdict JSON: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
         Cmd::Calibrate { cases, ontology } => {
             let onto = Ontology::load(&ontology)?;
             calibrate(&cases, &onto)?;

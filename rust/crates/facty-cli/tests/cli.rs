@@ -105,3 +105,74 @@ fn the_gate_is_keyless_and_prints_json() {
     assert_eq!(decision["reasons"][0], "unparseable-changeset");
     assert_eq!(decision["calls"], 0);
 }
+
+#[test]
+fn cases_lists_signed_bundles() {
+    let (code, text) = facty(&["cases"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("bundle\tinsurance-claim-fraud\t")),
+        "{text}"
+    );
+    assert!(text.contains("signed"), "{text}");
+    assert!(
+        !text.contains("UNSIGNED"),
+        "every bundle is signed:\n{text}"
+    );
+}
+
+#[test]
+fn render_review_turns_a_verdict_into_a_checklist() {
+    let dir = scratch("render");
+    let path = dir.join("review-verdict.json");
+    write(
+        &path,
+        r#"{"verdict":"ready","summary":"verdict: ready — 5 checks, 0 fired",
+            "checks":[{"rule":"R1","fired":false,"detail":"3 test edits, 6 asserts"},
+                      {"rule":"R5-desc","fired":true,"detail":"no test changes claimed"}]}"#,
+    );
+    let (code, text) = facty(&["render-review", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    // the headline survives, and the condition is named in plain language
+    assert!(text.contains("verdict: ready"), "{text}");
+    assert!(text.contains("Tests have real assertions"), "{text}");
+    assert!(text.contains("Description matches the diff"), "{text}");
+    // passing checks are checked, failing ones are not
+    assert!(text.contains("- [x]"), "{text}");
+    assert!(text.contains("- [ ]"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn render_review_suppresses_tautological_details() {
+    let dir = scratch("render-tautology");
+    let path = dir.join("review-verdict.json");
+    write(
+        &path,
+        r#"{"verdict":"ready","summary":"verdict: ready",
+            "checks":[{"rule":"R5-desc","fired":false,"detail":"description matches the diff"},
+                      {"rule":"R1","fired":false,"detail":"2 test file(s), 12 assertion call(s)"},
+                      {"rule":"R9","fired":false,"detail":""}]}"#,
+    );
+    let (code, text) = facty(&["render-review", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    // the tautology renders as the bare condition
+    assert!(
+        text.contains("**Description matches the diff**\n"),
+        "{text}"
+    );
+    // the substantive detail survives
+    assert!(text.contains("12 assertion call(s)"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn render_review_missing_file_exits_two() {
+    let dir = scratch("render-missing");
+    let path = dir.join("nope.json");
+    let (code, text) = facty(&["render-review", path.to_str().unwrap()]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("could not read"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}

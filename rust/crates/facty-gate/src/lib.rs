@@ -15,6 +15,7 @@
 //! included).
 
 pub mod observe;
+pub mod reasons;
 pub mod sense;
 pub use observe::{Drift, Observation, drift, observe};
 pub use sense::SenseCache;
