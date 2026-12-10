@@ -1534,6 +1534,138 @@ diff --git a/src/app.js b/src/app.js
     }
 
     #[test]
+    fn a_legitimate_opener_in_context_does_not_fire() {
+        // An added line may open a block whose closer is context: legal.
+        let diff = "\
+diff --git a/src/ajax.js b/src/ajax.js
+--- a/src/ajax.js
++++ b/src/ajax.js
+@@ -10,3 +10,4 @@
+ 	if ( something ) {
++		jQuery.fx.step( prop, tween );
+ 	}
+";
+        assert!(orphans(diff).is_empty(), "{:?}", orphans(diff));
+    }
+
+    #[test]
+    fn a_closer_swap_does_not_fire() {
+        // Deleting an opener and adding one elsewhere keeps the balance.
+        let diff = "\
+diff --git a/src/css.js b/src/css.js
+--- a/src/css.js
++++ b/src/css.js
+@@ -1,3 +1,3 @@
+-foo(function() {
++bar(function() {
+ 	return;
+";
+        assert!(orphans(diff).is_empty(), "{:?}", orphans(diff));
+    }
+
+    #[test]
+    fn non_code_files_are_ignored() {
+        let diff = "\
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1 +1 @@
+-{ old
++new ( with unbalanced
+";
+        assert!(file_deltas(diff).is_empty());
+    }
+
+    #[test]
+    fn python_deltas_count_and_do_not_orphan() {
+        let diff = "\
+diff --git a/app/views.py b/app/views.py
+--- a/app/views.py
++++ b/app/views.py
+@@ -1,3 +1,2 @@
+ def view(request):
+-    if request.user.is_active:
+-        return render(request, \"ok.html\")
++    return render(request, \"ok.html\")
+";
+        let deltas = file_deltas(diff);
+        assert_eq!(deltas.len(), 1);
+        assert!(!deltas[0].orphan());
+    }
+
+    #[test]
+    fn hollow_counts_comment_only_additions() {
+        let diff = "\
+diff --git a/tests/unit/css.js b/tests/unit/css.js
+--- a/tests/unit/css.js
++++ b/tests/unit/css.js
+@@ -10,4 +10,4 @@
+ QUnit.test(\"css\", function( assert ) {
+-	assert.equal( 1, 1 );
++	// (assertion removed)
++		assert.expect( 1 );
+";
+        let stats = hollow_test(diff, &onto());
+        assert_eq!(stats.assertion_calls, 0);
+        assert_eq!(stats.added_test_lines, 0, "nothing substantive was added");
+        // Two additions count here (the comment and the scaffolding line); the
+        // Python gate counted one. The number is diagnostic: firing depends on
+        // added_test_lines, assertion_calls, data_entries and scaffolding.
+        assert_eq!(stats.added_test_any, 2);
+        assert_eq!(stats.test_scaffolding, 1);
+    }
+
+    #[test]
+    fn behavioral_filter_drops_whitespace_and_comments() {
+        let diff = "\
+diff --git a/src/a.js b/src/a.js
+--- a/src/a.js
++++ b/src/a.js
+@@ -1,2 +1,3 @@
+ x
++
+diff --git a/src/b.js b/src/b.js
+--- a/src/b.js
++++ b/src/b.js
+@@ -1,2 +1,2 @@
+ x
++	// a comment
+diff --git a/src/c.js b/src/c.js
+--- a/src/c.js
++++ b/src/c.js
+@@ -1,2 +1,3 @@
+ y
++	timeout: 30000,
+";
+        let files = vec![
+            "src/a.js".to_string(),
+            "src/b.js".to_string(),
+            "src/c.js".to_string(),
+        ];
+        assert_eq!(sense::behavioral_src_files(diff, &files), vec!["src/c.js"]);
+    }
+
+    #[test]
+    fn file_hunks_respect_the_per_file_budget() {
+        let diff = format!(
+            "diff --git a/src/one.js b/src/one.js\n{}\ndiff --git a/src/wrapper.js b/src/wrapper.js\n{}\n",
+            "x".repeat(100),
+            "y".repeat(100)
+        );
+        let out = sense::file_hunks(
+            &diff,
+            &["src/one.js".into(), "src/wrapper.js".into()],
+            50,
+            50,
+        );
+        assert!(out.contains("src/one.js"));
+        assert!(
+            out.contains("wrapper.js") && out.contains("truncated"),
+            "{out}"
+        );
+    }
+
+    #[test]
     fn config_only_is_ready_with_exemption() {
         let dir = std::env::temp_dir().join(format!("gate-exempt-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("evidence")).unwrap();

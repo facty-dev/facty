@@ -1,44 +1,67 @@
-# CI: the gate regression corpus + all DB-free tests.
+# CI: the Rust workspace — lint, test, and the acceptance gate.
 #
-# A human opening this workflow should see:
-#   Job: "Run the gate tests" — pytest + gate-selftest, one step, clear timing
-#   Artifact: "test-results" — the pytest output for download
+# Two jobs, one language, one cache:
+#   "Lint and test" — cargo fmt --check, clippy (warnings are errors),
+#                     cargo test --workspace (includes the gate corpus replay)
+#   "Acceptance"    — facty-rs selftest: every signed bundle replays to its
+#                     expected verdict, deterministically
 #
-# The gate-selftest replays the six synthetic fixtures from the committed
-# sensing cache — deterministic, keyless, fails loudly on any prompt or
-# rule change that flips a verdict.
-name: CI — gate tests
+# All of it is keyless: sensing replays from the committed caches, so a prompt
+# or rule change that flips a verdict fails the build instead of costing tokens.
+name: CI — Rust
 
 on:
   push:
     branches: [main]
   pull_request:
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  run-the-gate-tests:
-    name: Run the gate tests
+  lint-and-test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  acceptance:
+    name: Acceptance
     runs-on: ubuntu-latest
     steps:
-      - name: Download the code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up the review tool
-        uses: astral-sh/setup-uv@v5
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Run pytest — the gate regression corpus + DB-free tests
-        run: |
-          echo "## Test results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          uv run pytest tests/test_syntax_gate.py tests/test_hooks.py tests/test_gate_corpus.py tests/test_cli.py tests/test_engine_purity.py -v 2>&1 | tee pytest-output.txt
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "$(grep -oP '\d+ passed.*' pytest-output.txt | tail -1)" >> $GITHUB_STEP_SUMMARY
+      - name: Build the CLI
+        run: cargo build --release --manifest-path rust/Cargo.toml
 
-      - name: Upload test results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-results
-          path: pytest-output.txt
-          retention-days: 30
+      - name: Replay every signed bundle
+        run: ./rust/target/release/facty-rs selftest
