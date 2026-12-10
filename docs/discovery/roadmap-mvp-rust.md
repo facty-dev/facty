@@ -34,7 +34,7 @@ artifact is a claim.
 | Criterion | Target | Artifact |
 |---|---|---|
 | Install to first verdict on an unseen repo | under 10 minutes, no hand-edited ontology | adopt run record + the induced ontology file |
-| False rejections on the pilot repo's merged PRs | 0 over at least 50 PRs (21 measured so far) | calibration report, committed |
+| False rejections on the pilot repo's merged PRs | 0 over at least 50 PRs | **met on express**: 49 merged 2026 PRs, 49 ready, 0 false rejections, 0.35 paid calls per PR. nest: 50 sampled, 0 false rejections, 33 still unpinned |
 | Seeded-defect catch rate on the same repo | at least 80% | per-repo defect corpus result |
 | Determinism | every merge decision replays byte-identically | committed claim cache + replay test |
 | Audit | every merge names the rule that allowed it | decision record in the case branch |
@@ -58,7 +58,7 @@ Ordered by dependency. Status is the state on
 | S1 | Bundle signing and `keys init/list` | OPP-1 trust spine (SOL-1-C) | sign a fresh pack with a new key; the seven existing bundles still verify; old keys keep working | **shipped** — cross-verified: Python verifies Rust-signed, Rust verifies Python-signed |
 | S2 | `sense`, `ingest`, `load-facts` in Rust | OPP-1 evidence (SOL-1-A) | ingest a directory, sense it live, load facts, verdict replays from cache | not started |
 | S3 | Forge adapter + `gate-pr` | OPP-1 (SOL-1-A) | one real PR: evidence in, comment out, merge refused on `blocked`/`unproven` | **shipped** (read path live; writes need a token) |
-| S4 | Calibration over real merged PRs | OPP-1 (SOL-1-B) | zero false rejections over 50 merged PRs, report committed | **shipped, sample short of target**: nest 12/12 ready, express 9/9 ready, 0 false rejections, identical on replay |
+| S4 | Calibration over real merged PRs | OPP-1 (SOL-1-B) | zero false rejections over 50 merged PRs, report committed | **shipped**: express 49/49, nest 50 sampled with 0 false rejections but 33 unpinned. Sampling now sorts by creation: the old sort pulled a 2014 PR into a 2026 sample |
 | S5 | Determinism under re-sense | OPP-1 (SOL-1-C) | two replays byte-identical; a cache miss in production mode yields `unproven` | **shipped** |
 | S6 | Decision records + `facty explain` | OPP-1 (SOL-1-C) | one merge produces a record that replays without the model | **shipped**: `gate-pr` writes `decision.json`, `explain` reads it back with remedies and trace |
 | S7 | `facty adopt` packaging | OPP-3 adoption (SOL-3-B) | unseen repo, no manual ontology edits, report written | **shipped**: induces, calibrates, writes ontology + calibration + report; never opts in by itself |

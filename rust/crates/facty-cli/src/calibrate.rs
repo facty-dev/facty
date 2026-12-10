@@ -20,6 +20,10 @@ pub struct Calibration {
     pub blocked: Vec<(u64, String)>,
     /// Paid model calls the sample cost (cache hits are free).
     pub calls: u32,
+    /// The sample's merged-date range, oldest and newest. A calibration that
+    /// silently reaches back a decade is measuring an old convention.
+    pub first_merged: Option<String>,
+    pub last_merged: Option<String>,
 }
 
 impl Calibration {
@@ -73,6 +77,8 @@ pub fn calibrate_repo(
         unproven: 0,
         blocked: Vec::new(),
         calls: 0,
+        first_merged: None,
+        last_merged: None,
     };
     for pr in &pulls {
         let diff = forge
@@ -97,6 +103,15 @@ pub fn calibrate_repo(
         });
         let decision = decide(&dir, onto, sensed.as_ref())?;
         cal.calls += decision.calls;
+        if let Some(merged) = pr.merged_at.clone() {
+            let day = merged.chars().take(10).collect::<String>();
+            if cal.first_merged.as_ref().is_none_or(|f| day < *f) {
+                cal.first_merged = Some(day.clone());
+            }
+            if cal.last_merged.as_ref().is_none_or(|l| day > *l) {
+                cal.last_merged = Some(day);
+            }
+        }
         match decision.verdict.as_str() {
             "ready" => cal.ready += 1,
             "blocked" => {
@@ -127,6 +142,9 @@ pub fn render(cal: &Calibration) -> String {
     for (number, why) in &cal.blocked {
         out.push(format!("    #{number}: {why}"));
     }
+    if let (Some(first), Some(last)) = (&cal.first_merged, &cal.last_merged) {
+        out.push(format!("  merged:   {first} .. {last}"));
+    }
     out.push(format!(
         "  calls:    {} model call(s), {:.2} per PR",
         cal.calls,
@@ -147,6 +165,8 @@ mod tests {
             unproven: 0,
             blocked,
             calls: 8,
+            first_merged: Some("2026-01-02".into()),
+            last_merged: Some("2026-12-01".into()),
         }
     }
 

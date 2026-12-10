@@ -220,9 +220,14 @@ impl Forge {
         })
     }
 
-    /// Recently updated closed pull requests that were actually merged. The
-    /// gate's own calibration sample: every one of these shipped, so every
-    /// `blocked` on them is a false rejection.
+    /// The repository's most recently created merged pull requests. The gate's
+    /// own calibration sample: every one of these shipped, so every `blocked`
+    /// on them is a false rejection.
+    ///
+    /// Sorted by creation and newest first, deliberately: a sort by "updated"
+    /// put a 2014 pull request in a 2026 sample because a bot had touched it,
+    /// and calibrating against a decade-old convention measures the wrong
+    /// thing.
     pub fn merged_pulls(&self, repo: &str, limit: u64) -> Result<Vec<PullRequest>, ForgeError> {
         // Closed PRs include ones abandoned without a merge, so a single page
         // can be entirely unmerged. Page until the sample is full.
@@ -230,7 +235,7 @@ impl Forge {
         let mut page = 1u64;
         while out.len() < limit as usize && page <= 5 {
             let path = format!(
-                "/repos/{repo}/pulls?state=closed&sort=updated&per_page={}&page={page}",
+                "/repos/{repo}/pulls?state=closed&sort=created&direction=desc&per_page={}&page={page}",
                 limit.clamp(1, 100)
             );
             let text = self.get(&path, "application/vnd.github+json")?;
