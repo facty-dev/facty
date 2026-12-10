@@ -7,7 +7,8 @@ The model only reads evidence; the rules decide.
 ## What you need
 
 - Rust 1.85 or newer (edition 2024), or a release binary for Linux x86_64 or
-  macOS arm64 from the releases page.
+  Windows x86_64 from the releases page. macOS builds from source with the
+  same one command.
 - A GitHub token with `repo` scope if you want comments, labels or merging.
   `gh auth token` prints one; set it as `GITHUB_TOKEN`. Reading a public
   repository's pull requests works without a token but is rate limited to 60
