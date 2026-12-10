@@ -1,0 +1,95 @@
+# Nightly sweep: review every open pull request, unattended.
+#
+# The normal path is the schedule, not a person. A scheduled run is started by
+# GitHub, recorded against `github-actions` (or the installed app), and needs
+# nobody at a keyboard. `workflow_dispatch` stays for debugging.
+#
+# Why a sweep at all: a pull request opened while the gate was down, or one
+# whose description changed, gets a verdict without waiting for a new event.
+name: Nightly sweep
+
+on:
+  schedule:
+    # 03:17 Atlantic (07:17 UTC). Pick a slot that suits your timezone; the
+    # point is that it is a schedule, not a click.
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: nightly-sweep
+  cancel-in-progress: false
+
+jobs:
+  review-open-pulls:
+    name: Review open pull requests
+    runs-on: ubuntu-latest
+    env:
+      APP_ID: ${{ secrets.FACTY_APP_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Build facty
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
+      # Optional named bot: without the two secrets this is skipped and the
+      # Actions token is used.
+      - name: Mint an installation token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ env.APP_ID }}
+          private-key: ${{ env.APP_PRIVATE_KEY }}
+        env:
+          APP_ID: ${{ secrets.FACTY_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.FACTY_APP_PRIVATE_KEY }}
+
+      - name: Sweep
+        run: |
+          set -eu
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=10" --jq '.[].number')
+          if [ -z "$prs" ]; then
+            echo "No open pull requests."
+            exit 0
+          fi
+          for pr in $prs; do
+            echo "::group::PR #$pr"
+            ./rust/target/release/facty gate-pr "$GITHUB_REPOSITORY" "$pr" \
+              --ontology .facty/ontology.json \
+              --cache .facty/claims \
+              --live \
+              --workdir ".facty/review/$pr" \
+              --comment || true
+            if [ -f ".facty/review/$pr/decision.json" ]; then
+              ./rust/target/release/facty render-review ".facty/review/$pr/decision.json" \
+                >> "$GITHUB_STEP_SUMMARY" || true
+            fi
+            echo "::endgroup::"
+          done
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+
+      - name: Save the decisions
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-decisions
+          path: .facty/review
+          retention-days: 90
