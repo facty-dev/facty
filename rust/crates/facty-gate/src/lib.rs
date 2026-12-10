@@ -1086,18 +1086,20 @@ pub fn decide(
                         &behavioral,
                     )?;
                     let covered = sense::coverage_all(&cache.text(&prompt)?, &behavioral);
+                    calls += 1;
+                    let detail = format!(
+                        "{} source file(s) with behavior changes, {}",
+                        behavioral.len(),
+                        if covered {
+                            "accounted for"
+                        } else {
+                            "not accounted for"
+                        }
+                    );
                     checks.push(Check {
                         rule: "uncovered-source-change".into(),
                         fired: !covered,
-                        detail: format!(
-                            "{} source file(s) with behavior changes, {}",
-                            behavioral.len(),
-                            if covered {
-                                "accounted for"
-                            } else {
-                                "not accounted for"
-                            }
-                        ),
+                        detail,
                     });
                     if !covered {
                         reasons.push("uncovered-source-change".into());

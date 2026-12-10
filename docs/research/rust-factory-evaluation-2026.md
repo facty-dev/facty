@@ -674,10 +674,24 @@ uncached claims are fetched unless `--replay`. Same 68 scored cases:
 The gate wins accuracy, false blocks, reason naming and cost again. It loses
 one axis here: **catch rate** — all ten misses are the `M3` smuggled-source
 family, the gate's known sensing-leniency gap from the earlier bake-off. The
-naive judge catches them only by blocking 37 of 43 good changesets. The next
-ratchet item is a mechanical coverage pre-check (source changed, no changed
-test, no path mention in the description → R5 candidate before sensing) plus
-stricter coverage evidence, the same pattern as R4's quote requirement.
+naive judge catches them only by blocking 37 of 43 good changesets.
+
+**The targeted coverage question was tried and does not work (2026-12-09).**
+The first answer to `M3` was to ask, per uncovered behavioral file, "does the
+description say this file's change is part of the PR?", and to require a quote
+when the answer is yes. Measured on the same nest corpus: catch rate unchanged
+at 14/24 (the model answered `described: true` on the smuggled files), sensing
+calls per case rose from 1.22 to 1.79, and a new false block appeared
+(ne-17667). The change is reverted; the runs are kept as
+`runs/rs-blind-nest-v2.jsonl` and `runs/rs-blind-express-v2.jsonl`.
+
+The remaining candidate is mechanical, not sensed: source changed, no changed
+test, and the file's path or basename absent from the description → an R5
+candidate *before* any sensing call. It needs the induced ontology's source
+paths and matcher to build the list, and it must be calibrated on merged PRs
+first (zero false rejections on facty's own history) before it can block. A
+rule that fires on files the description legitimately does not name would trade
+the gate's best axis, false blocks, for its weakest one.
 
 *one case hit the reasoning budget and needed a 64k retry (155 s); the rest
 replay from cache in tens of milliseconds.
