@@ -1,3 +1,9 @@
+> **Superseded (2026-12-10).** This document describes the Python
+> implementation, which has been deleted. The Rust workspace in `rust/` is the
+> only implementation; [QUICKSTART.md](QUICKSTART.md) is the way in and
+> [discovery/roadmap-mvp-rust.md](discovery/roadmap-mvp-rust.md) is the plan.
+> Kept as the historical record of the cleanroom port's first stack.
+
 # Facty implementation — TerminusDB + SmolVM + Vibe CLI
 
 A cleanroom reimplementation of the detective DSS (ADR-0003) on a three-part

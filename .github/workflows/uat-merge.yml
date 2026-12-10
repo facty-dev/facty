@@ -1,126 +1,78 @@
-# The UAT auto-merge: the product promise, running on facty itself.
+# Auto-merge: the gate decides, and only a `ready` verdict merges.
 #
-# A human opening this workflow should see three jobs that tell the story:
-#   1. "Review decides" — the facty gate evaluates the PR in blocking mode.
-#      The verdict and every check are in the job summary and artifact.
-#   2. "Merge the PR" — runs ONLY when the gate said "ready" (and CI passed
-#      as a required check). This is the unsupervised merge.
-#   3. "Review did not clear this PR" — runs when the gate blocked or could
-#      not judge. The named reason is already on the PR comment.
+# Two independent conditions, both mechanical:
+#   - `.facty/auto-merge.json` in this repository says `{"enabled": true}`
+#     (delete it, or set it false, to stop merging — no deploy needed)
+#   - facty's verdict for the pull request is `ready`
 #
-# Fail closed: without MISTRAL_API_KEY the gate returns "unproven" and
-# the merge does not happen.
-name: UAT auto-merge — the review decides
+# A `blocked` or `unproven` verdict exits non-zero before any merge call, so
+# the job fails and a person takes over. Nothing else in this workflow can
+# merge.
+name: Review — auto-merge
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
-
-# opened and labeled fire near-simultaneously on a new auto-merge PR;
-# collapse them so only one run ever reaches the merge step (two runs
-# racing gh pr merge is a guaranteed red "Merge already in progress")
-concurrency:
-  group: uat-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+    types: [labeled, synchronize]
 
 permissions:
-  pull-requests: write
   contents: write
+  pull-requests: write
 
 jobs:
-  gate-decides:
-    name: Review decides
-    if: contains(github.event.pull_request.labels.*.name, 'auto-merge') || startsWith(github.event.pull_request.base.ref, 'uat/')
+  merge-if-ready:
+    name: Merge when the verdict is ready
+    # Opt-in per pull request: the auto-merge label.
+    if: contains(github.event.pull_request.labels.*.name, 'auto-merge')
     runs-on: ubuntu-latest
-    outputs:
-      verdict: ${{ steps.gate.outputs.verdict }}
     steps:
-      - name: Check out the repository (the committed ontology is here)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install Python dependencies (uv)
-        uses: astral-sh/setup-uv@v5
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Run the review (blocking mode — the merge depends on this)
-        id: gate
+      - name: Cache the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Build facty
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
+      - name: Confirm the repository opted in
+        # The switch is a committed file, so this step is also the audit record
+        # of whether merging was enabled when the decision was made.
         run: |
-          set +e
-          # stdout is the machine contract: summary line + verdict JSON.
-          # stderr (sensing timing) shows in this log, not in the file.
-          uv run ./facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" --no-advisory > gate-output.txt
-          EXIT=$?
-
-          if [ $EXIT -eq 0 ]; then
-            VERDICT="ready"
-          elif [ $EXIT -eq 1 ]; then
-            VERDICT="blocked"
-          else
-            VERDICT="not-gateable"
+          if ! grep -q '"enabled"[[:space:]]*:[[:space:]]*true' .facty/auto-merge.json 2>/dev/null; then
+            echo "::error::.facty/auto-merge.json is missing or does not enable merging; refusing to merge."
+            echo "To enable: echo '{\"enabled\": true}' > .facty/auto-merge.json"
+            exit 1
           fi
-          echo "verdict=$VERDICT" >> $GITHUB_OUTPUT
 
-          # the full verdict JSON for the artifact
-          tail -n +2 gate-output.txt > review-verdict.json
-
-          # workflow summary: the verdict, human-readable
-          echo "## Gate verdict: $VERDICT" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          head -1 gate-output.txt >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "$VERDICT" = "ready" ]; then
-            echo "**The gate cleared this PR. If CI also passed, the merge job will fire.**" >> $GITHUB_STEP_SUMMARY
-          elif [ "$VERDICT" = "blocked" ]; then
-            echo "**The gate blocked this PR.** The named rule and remedy are posted on the PR." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "**The gate could not evaluate this PR** (no ontology, empty diff, or missing API key). Fail closed — no merge." >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "The full verdict is in the \`review-verdict\` artifact." >> $GITHUB_STEP_SUMMARY
-          exit 0  # the merge/blocked jobs decide; this job reports
+      - name: Gate and merge
+        # gate-pr refuses to merge anything but `ready`, and exits 2 for
+        # blocked/unproven, so this step failing is the safe outcome.
+        run: |
+          ./rust/target/release/facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" \
+            --ontology .facty/ontology.json \
+            --cache .facty/claims \
+            --live \
+            --repo-dir . \
+            --workdir .facty/review \
+            --label \
+            --merge
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
 
-      - name: Upload the full gate verdict (for audit)
+      - name: Save the decision
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-verdict-blocking
-          path: |
-            review-verdict.json
-            gate-output.txt
-          retention-days: 90
-
-  merge-the-pr:
-    name: Merge the PR (the review said ready)
-    needs: gate-decides
-    if: needs.gate-decides.outputs.verdict == 'ready'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out (gh pr merge needs a git context)
-        uses: actions/checkout@v4
-
-      - name: Merge — no human involved, the gate and the tests decided
-        run: |
-          echo "## PR auto-merged" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "The facty gate said **ready** and the CI tests passed." >> $GITHUB_STEP_SUMMARY
-          echo "This PR is merging with no human review — the deterministic verdict decided." >> $GITHUB_STEP_SUMMARY
-          gh pr merge "$PR_NUMBER" --squash --delete-branch
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  gate-did-not-clear:
-    name: Review did not clear this PR
-    needs: gate-decides
-    if: needs.gate-decides.outputs.verdict != 'ready'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report why the merge did not happen
-        run: |
-          echo "## Merge blocked: ${{ needs.gate-decides.outputs.verdict }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "The gate's verdict was **${{ needs.gate-decides.outputs.verdict }}** — see the named rule on the PR comment." >> $GITHUB_STEP_SUMMARY
-          echo "The full verdict is in the \`review-verdict-blocking\` artifact." >> $GITHUB_STEP_SUMMARY
-          exit 1
+          name: merge-decision
+          path: .facty/review
+          retention-days: 365

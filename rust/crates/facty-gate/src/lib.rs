@@ -366,6 +366,14 @@ impl ConfigTree {
     }
 }
 
+/// Does any tree in this repository hold this manifest? A workspace puts it in
+/// a subdirectory (`rust/Cargo.toml`), a single crate at the root.
+fn has_manifest(paths: &[String], manifest: &str) -> bool {
+    paths
+        .iter()
+        .any(|path| path == manifest || path.ends_with(&format!("/{manifest}")))
+}
+
 /// The repo's project ontology (the subset the gate reads).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Ontology {
@@ -655,11 +663,20 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
             *language_counts.entry(ext).or_insert(0) += 1;
         }
     }
-    let language = language_counts
+    let by_count = language_counts
         .iter()
         .max_by_key(|(_, count)| **count)
         .map(|(ext, _)| *ext)
         .unwrap_or("js");
+    // A manifest outranks a file count. A repository can hold a Rust engine and
+    // a larger JavaScript UI; the engine's Cargo.toml is the stronger signal
+    // about what the project *is*, and guessing "javascript" from volume gave a
+    // Rust workspace jest tokens and a mocha framework.
+    let language = if language_counts.contains_key("rs") && has_manifest(&paths, "Cargo.toml") {
+        "rs"
+    } else {
+        by_count
+    };
 
     // Multiple source roots are legal (src/ + rust/ + web/): brace-expand
     // them, `glob_match` understands `{a,b}/**`. Files at the repo root mean
@@ -669,7 +686,7 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     let source_pattern = pattern_for(&source, true);
     let (tests_pattern, test_extras) = test_patterns_for(&tests);
 
-    let assertion_tokens: Vec<String> = match language {
+    let mut assertion_tokens: Vec<String> = match language {
         "py" => vec!["assert ", "assert(", "pytest.raises", "self.assert"],
         "go" => vec!["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
         "rs" => vec!["assert!", "assert_eq!", "assert_ne!", "#[test]"],
@@ -688,6 +705,26 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     .into_iter()
     .map(str::to_string)
     .collect();
+    // A mixed repository keeps the tokens of every language it holds: the
+    // hollow-test rule reads test files, and a Rust test next to a Jest test
+    // should not lose its assertions.
+    for ext in language_counts.keys().copied() {
+        let extra: &[&str] = match ext {
+            "rs" => &["assert!", "assert_eq!", "assert_ne!", "#[test]"],
+            "py" => &["assert ", "assert(", "pytest.raises", "self.assert"],
+            "go" => &["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
+            "ts" | "tsx" | "js" | "jsx" => {
+                &["expect(", "toBe(", "toEqual(", "toContain(", "===", "!=="]
+            }
+            _ => &[],
+        };
+        for token in extra {
+            let token = token.to_string();
+            if !assertion_tokens.contains(&token) {
+                assertion_tokens.push(token);
+            }
+        }
+    }
 
     let mut config = ConfigTree::default().path_patterns;
     config.extend(

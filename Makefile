@@ -1,73 +1,66 @@
-# Facty — the detective DSS (symbolic engine + LLM sensing)
+# Facty — the review gate that shows its work.
 #
-# The product: a domain-agnostic abductive decision-support engine —
-# evidence in, ranked hypotheses out, full reasoning trace. Domains are
-# bundles (bundles/) — signed, distributable, the only pack form (ADR-0006).
-#
-# Implementation (ADR-0005, the only stack): TerminusDB-backed engine in
-# src/facty, SmolVM image (Dockerfile), Vibe CLI + pydantic-ai for the LLM
-# half. The PoC engine is retired; its case packs live on as signed bundles.
+# One Rust workspace (rust/), one binary (facty), no database and no server.
+# The product path: adopt a repository, gate its pull requests, calibrate on
+# its merged history, sign packs, replay any decision.
 #
 # ── Quick start ──────────────────────────────────────────────────────────────
 #
-#   make deps                              # uv sync (Python 3.14, .python-version)
-#   docker compose -f compose.yaml up -d   # TerminusDB on :6363
-#   make selftest                          # acceptance — every signed bundle, asserted + replayed
-#   make e2e                               # end-to-end demo (offline)
-#   make e2e-live                          # with live LLM sensing
+#   make build        # cargo build --release (rust/)
+#   make selftest     # acceptance: every signed bundle, asserted + replayed
+#   make e2e-rust     # the launch path, no network
+#   make gate CASE=<dir> ONTOLOGY=<file>
 #
-# See docs/IMPLEMENTATION.md and docs/CLEANROOM-METHOD.md.
+# See docs/QUICKSTART.md and docs/discovery/roadmap-mvp-rust.md.
 
 # ── Help ─────────────────────────────────────────────────────────────────────
-.PHONY: help info cases selftest e2e e2e-live e2e-rust demo-ui
+.PHONY: help info build test lint cases selftest e2e-rust gate adopt
 
 help:
-	@echo "Facty — the detective DSS"
+	@echo "Facty — review pull requests with a deterministic verdict"
 	@echo ""
-	@echo "═══ Engine (the product; ADR-0005 stack) ═══"
-	@echo "  make deps               uv sync (Python from .python-version)"
+	@echo "  make build              cargo build --release (one binary, rust/)"
+	@echo "  make test               cargo test --workspace"
+	@echo "  make lint               fmt --check + clippy -D warnings"
 	@echo "  make cases              ./facty cases — the signed bundles"
-	@echo "  make selftest           ./facty selftest — acceptance: every signed bundle, asserted + replayed"
-	@echo "  make e2e / e2e-live     scripts/e2e.sh [--live] — end-to-end demo"
-	@echo "  make demo-ui            scripts/demo-ui.sh — served UI demo (assembly-unpaid-invoice)"
+	@echo "  make selftest           ./facty selftest — every signed bundle, replayed"
+	@echo "  make e2e-rust           the launch path end to end, no network"
+	@echo "  make gate CASE=<dir> ONTOLOGY=<file>"
 	@echo ""
-	@echo "═══ Assets / SDLC pipeline ═══"
 	@echo "  make asset-status · sdlc-status · sdlc-new FEATURE=<slug> · audit-trail"
 
 info:
-	@echo "python:    $$(uv run python --version 2>/dev/null || python3 --version)"
-	@echo "terminusdb: $$(curl -sf -u admin:root http://127.0.0.1:6363/api/ok >/dev/null 2>&1 && echo 'up on :6363' || echo 'down — docker compose -f compose.yaml up -d')"
-	@echo "smolvm:    $$(command -v smolvm || echo 'not found')"
-	@echo "vibe:      $$(command -v vibe || echo 'not found')"
+	@echo "rust:      $$(rustc --version 2>/dev/null || echo 'not found')"
+	@echo "cargo:     $$(cargo --version 2>/dev/null || echo 'not found')"
+	@echo "facty:     $$(./facty --version 2>/dev/null || echo 'not built — make build')"
 
+build:
+	cargo build --release --manifest-path rust/Cargo.toml
 
-OP ?= facts
-deps:
-	uv sync
+test:
+	cargo test --workspace --manifest-path rust/Cargo.toml
 
-# ── Facty engine (TerminusDB-backed; see docs/IMPLEMENTATION.md) ────────────
-# TerminusDB on :6363 first: docker compose -f compose.yaml up -d
+lint:
+	cargo fmt --all --manifest-path rust/Cargo.toml --check
+	cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+
 cases:
 	./facty cases
 
-selftest:
+selftest: build
 	./facty selftest
 
-# The Rust factory end to end, no network: adopt, gate, abstain, explain, sign.
-e2e-rust:
+# The launch path, no network: adopt, gate, abstain, explain, sign.
+e2e-rust: build
 	bash scripts/e2e-rust.sh
 
-e2e:
-	TERMINUSDB_DB=facty-e2e bash scripts/e2e.sh
+gate:
+	@test -n "$(CASE)" || { echo "usage: make gate CASE=<case-dir> ONTOLOGY=<ontology.json>"; exit 1; }
+	./facty gate "$(CASE)" --ontology "$(ONTOLOGY)"
 
-demo:
-	bash scripts/demo.sh
-
-e2e-live:
-	TERMINUSDB_DB=facty-e2e bash scripts/e2e.sh --live
-
-demo-ui:
-	bash scripts/demo-ui.sh
+adopt: build
+	@test -n "$(REPO)" || { echo "usage: make adopt REPO=<checkout> [REMOTE=owner/repo]"; exit 1; }
+	./facty adopt "$(REPO)" $(if $(REMOTE),--remote $(REMOTE),)
 
 # ── Agentic Runtime (SDLC) ──────────────────────────────────────────────────
 # Asset-oriented SDLC: OST → PRD → BDD → Implementation → ADRs

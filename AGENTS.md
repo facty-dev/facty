@@ -6,14 +6,13 @@ Instructions for AI agents working in this repo. Read the
 architecture — this file covers how to *operate* in the repo without
 breaking it.
 
-> **The product entry point is the Rust binary.** `./facty` execs
-> `rust/target/{release,debug}/facty`; `src/facty/` is the Python
-> implementation, kept as `./facty-legacy` only for the commands the port has
-> not reached (sense, ingest, turn, interview, serve, mcp, hooks beyond the
-> mechanical layer). The roadmap is
-> [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) and
-> the way in is [docs/QUICKSTART.md](docs/QUICKSTART.md). Statements below
-> about `./facty` meaning the Python CLI describe the legacy path.
+> **There is one implementation: the Rust workspace in `rust/`.** `./facty`
+> execs `rust/target/{release,debug}/facty`. The Python implementation and its
+> tooling were deleted on 2026-12-10 when the port finished; commands it owned
+> that are not ported yet (`sense`, `ingest`, `turn`, `interview`, `serve`,
+> `mcp`) are roadmap items in
+> [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md), not
+> commands. The way in is [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ## What this repo is
 
@@ -185,50 +184,41 @@ schema = ontology, enforced on every write).
 ## Common commands
 
 ```bash
-# The engine (the product) — primary interface: ./facty (see `./facty --help`).
-# ./facty runs the store (git+LadybugDB-backed, ADR-0019; SmolVM + Vibe CLI +
-# pydantic-ai, ADR-0005) — the only stack; the PoC engine is retired.
-./facty cases                # list the signed bundles (bundles/)
-./facty selftest             # acceptance: every signed bundle, asserted + replay
-./facty init-db              # create the store + install schema (a git repo on disk)
-./facty keys init            # Ed25519 keypair in ~/.facty/keys (never committed)
-./facty bundle sign|verify|load <dir>   # signed bundle gate — the only form; unsigned refused (ADR-0006)
-./facty case init <id> --bundle <dir>   # case = TerminusDB branch (ADR-0007); case list|show|branch|delete
-./facty ingest <dir> --source <label> --case <id>   # content-addressed originals + custody; conflicts → facts
-./facty sense --case <id> --out f.json  # live LLM sensing from the case's extracted texts (or: sense <dir> --out f.json)
-./facty extract <file> --out f.json --bundle <dir>  # codemode: LLM writes extractor, sandbox runs it (induction only)
-./facty load-facts <file>    # insert fact docs
-./facty run <case> --phase 1 --ref <branch>   # deterministic verdict on a branch
-./facty query '<woql-json>' --case <id>  # read-only WOQL passthrough (LLM read surface; write ops rejected, writes gated)
-./facty turn <case> [--all] [--choice q --value v]  # turn dispatcher: next signed-pipeline step under its mode (ADR-0010 §3); commits a Turn doc
-./facty interview <case> [--answers q=v,...] [--chooser script|llm]  # questionnaire loop as a pydantic-graph (interview.py); every turn commits a Turn doc
-./facty mcp                  # facty MCP server over stdio — one tool per `facty serve` case op (parity, ADR-0010 §4)
-./facty serve [--port 8080]  # the one HTTP/JSON gateway + SSE watch + Web UI (web/dist); UI and CLI are both clients of it
-./facty feedback add "<text>" --case <id> --screen <view>   # leave a comment (committed Feedback doc)
-./facty feedback list [--case <id>]                           # read comments (the in-UI feedback channel)
-./facty verdict|log|metrics  # inspect outputs, audit trail, LLM latency/tokens
-./facty sense <dir> --out f.json             # live LLM sensing (pydantic-ai)
-# e2e demo: make e2e / make e2e-live   (scripts/e2e.sh [--live], bundles/insurance-claim-fraud)
+# The product is one Rust binary. ./facty execs rust/target/{release,debug}/facty.
+./facty --version
+./facty adopt <checkout> [--remote owner/repo]   # induce the ontology, calibrate, write the report
+./facty gate-pr <owner/repo> <number> --ontology .facty/ontology.json \
+    --cache .facty/claims [--live] [--comment] [--label] [--merge] [--repo-dir .]
+./facty calibrate-prs <owner/repo> --ontology <file> --cache <dir> [--live] [--limit N]
+./facty gate <case-dir> --ontology <file> [--cache <dir>] [--mechanical-only]
+./facty explain <decision.json>      # verdict, remedies, checks, trace
+./facty cases                        # the signed bundles
+./facty selftest                     # acceptance: every signed bundle, replayed
+./facty keys init|list               # Ed25519 keys in ~/.facty/keys (never committed)
+./facty bundle sign|verify <dir>     # the signed-bundle gate (ADR-0006)
+./facty case|store|target|ontology|author ...   # the factory surface
+./facty hook                         # the harness hook handler (JSON on stdin)
 ```
 
 ```bash
-# Make wrappers:
-make selftest               # acceptance test (every signed bundle, asserted + replay)
-make demo-ui                # served UI demo (scripts/demo-ui.sh)
+make build / test / lint    # cargo build --release / test --workspace / fmt+clippy
+make selftest               # every signed bundle, replayed
+make e2e-rust               # the launch path end to end, no network
+make gate CASE=<dir> ONTOLOGY=<file>
+make adopt REPO=<checkout> [REMOTE=owner/repo]
 
-
-# Pack factory (Vibe CLI pack-author profile in the SmolVM; every run audited)
-
-# Assets
+# Assets and the git-native pipeline
 make asset-init / asset-status / asset-lineage KEY=<key>
 make audit-trail
-
-# Git-native pipeline (requires git; check `git rev-parse` first — see below)
 make sdlc-new FEATURE=<slug>
 make sdlc-branch PHASE=<ost|prd|bdd|impl> FEATURE=<slug>
-make sdlc-merge PHASE=<phase> FEATURE=<slug>   # merge with skip-ahead detection
+make sdlc-merge PHASE=<phase> FEATURE=<slug>
 make sdlc-status / sdlc-list / sdlc-inject
 ```
+
+The binary is the only tool. Anything not listed here does not exist: the
+Python implementation was deleted when the port finished, so `sense`, `ingest`,
+`turn`, `interview`, `serve` and `mcp` are roadmap items, not commands.
 
 Phase vocabularies differ by surface: the decision agent uses
 `discovery|prd|bdd|review`; branch names use `ost|prd|bdd|impl`
@@ -247,42 +237,32 @@ Phase vocabularies differ by surface: the decision agent uses
 - Either way, the commit-timing rules stand (outside business hours or
   backdated per the host convention).
 
-### Python (the engine)
+### Rust (the only implementation)
 
-- Dependencies are allowed — the stdlib-only rule was retired (PO,
-  2026-10-17; see ADR-0004). #1 focus: knowledge-developer experience.
-- The invariants that remain: (1) the verdict path is deterministic —
-  same artifacts → byte-identical verdict, never an LLM call, a clock,
-  or a random source in it; (2) case records are auditable text-file
-  artifacts (JSON files now, a DB later) — the artifact model is the
-  audit trail; (3) the engine core + CLI control plane stay
-  dependency-free so they run in the SmolVM image snapshot (no pip
-  guarantees there) — optional layers import lazily and degrade gracefully. The root
-  `pyproject.toml` holds the deps (`make deps` = `uv sync`, uv-managed, Python 3.14).
-  Optional layers (sensing, search, codemode) import lazily and degrade
-  gracefully — they are baked into the image at build time, never installed
-  at runtime (the SmolVM image has no pypi egress by design).
-- Sensing is pydantic-ai only (`src/facty/sensing.py`): typed structured
-  output, `tools=[]`, disk-cached — `FACTY_SENSE=cache` replays with no LLM.
-  The PoC-era label-sensor ladder (`engine/label.py`, `engine/strom.py`,
-  `classify.json`, `requirements-sensors.txt`) is retired with the PoC engine
-  (ADR-0005); its case packs survive as signed bundles in `bundles/`.
-- **Secrets**: real keys live in `~/.facty/.env` (machine-local, never
-  committed); the real environment always wins. `MISTRAL_API_KEY` set in the
-  env wins (production); otherwise export the subscription token from
-  `~/.pi/agent/auth.json` (`.["mistral-subscription"].access`, read with jq —
-  `pi auth` does not recognise extension providers). Same
-  `Authorization: Bearer` header, so pydantic-ai's `mistral:` provider picks
-  it up unchanged. In the SmolVM the guest only ever sees a placeholder; the
-  host substitutes the real value on egress (open item, ADR-0005).
-- The primary interface is the `facty` CLI (`./facty` → `src/facty`, ADR-0005).
-- The engine core (`src/facty/`: client/engine/rules/woql) is stdlib-only and
-  runs anywhere; sensing is pydantic-ai (programmatic, `src/facty/sensing.py`,
-  `tools=[]`, typed output, disk cache — `FACTY_SENSE=cache` replays with no
-  LLM) with the Vibe CLI (`vibe -p`, project profiles in `.vibe/agents/`) as
-  the human-facing surface and no-dependency fallback. Metrics:
-  `./facty metrics`; opt-in tracing `FACTY_LOGFIRE=1`. In the SmolVM image the
-  CLI runs from the baked rootfs; `MISTRAL_API_KEY` arrives host-side.
+- One workspace, `rust/`, nine crates: `facty-model` (artifact types),
+  `facty-engine` (the deterministic engine), `facty-bundle` (signed packs,
+  Ed25519), `facty-store` (git-backed cases), `facty-git` (target-repo
+  worktrees), `facty-gate` (the review gate + sensing), `facty-author` (the
+  pack loop), `facty-forge` (the GitHub API) and `facty-cli` (the binary).
+- Invariants, enforced by tests: (1) the verdict path is deterministic — same
+  artifacts → byte-identical verdict, never an LLM call, a clock or a random
+  source; `crates/facty-engine/tests/purity.rs` fails the build if the crate
+  grows a network, clock or random dependency. (2) Case records are auditable
+  text artifacts on disk; the decision document is the audit trail. (3) The
+  engine core stays dependency-light: `facty-engine` depends only on
+  `facty-model`, `serde`, `serde_json` and `sha1`.
+- Sensing lives in `facty-gate` (`src/sense.rs`): typed prompts, a disk cache
+  keyed by `sha256("<backend>|text|<prompt>")`, an 8k→64k budget ladder in two
+  rounds, `reasoning_effort: max`. `--live` fetches misses; without it a miss
+  is `unproven`, never a guess.
+- The binary is `facty` (`crates/facty-cli`). `./facty` execs the release build,
+  falling back to debug, and says how to build if neither exists.
+- Secrets: `MISTRAL_API_KEY` and `GITHUB_TOKEN` (or `GH_TOKEN`) come from the
+  environment, never from the repo. Keys live in `~/.facty/keys`
+  (`FACTY_KEYS_DIR` overrides) as PKCS#8 v1 PEM plus a base64 raw public key.
+- Dependency policy: current major, maintained (no unmaintained advisories),
+  popular enough to have a future. Every decision is logged in
+  [docs/research/deps-log.md](docs/research/deps-log.md) with what was read.
 
 ### Bash scripts (match `scripts/e2e.sh`)
 
@@ -368,7 +348,7 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
   VM has no web-search tooling by design (cases handle sensitive data;
   its egress is api.mistral.ai + registry.npmjs.org + api.uprelic.com
   only). Do web research on the host, or skip it for sensitive cases.
-- Machine-local state is gitignored: `.agentic/tmp/`, `.cache/`, `.venv/`.
+- Machine-local state is gitignored: `.agentic/tmp/`, `.cache/`, `rust/target/`.
 
 ## Documentation index
 
@@ -395,5 +375,7 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 | [docs/CLEANROOM-METHOD.md](docs/CLEANROOM-METHOD.md) | methodology → cleanroom mapping + triage of not-yet-native reasoning patterns (T1–T10) |
 | [docs/research/stack-survey.md](docs/research/stack-survey.md) | backend survey + cleanroom proposal |
 | [docs/research/deps-log.md](docs/research/deps-log.md) | dependency docs log (rule 8): versions, what was read, live-verified divergences |
-| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | the cleanroom implementation: layout, run, e2e demo, observability |
+| [docs/QUICKSTART.md](docs/QUICKSTART.md) | install, adopt, shadow mode, enabling and disabling merge |
+| [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) | the roadmap to public launch, slice by slice |
+| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | superseded: described the Python stack; the Rust layout is in `rust/` |
 | [bundles/](bundles) | the signed bundles — packs, case packs and demos in one form |

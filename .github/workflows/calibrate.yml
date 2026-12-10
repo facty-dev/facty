@@ -1,60 +1,67 @@
-# Scheduled calibration: measure how often this repo's own review
-# wrongly rejects changes — the false positive changeset rejection
-# count over merged PR history.
+# Weekly calibration: how the gate does on this repository's own merged work.
 #
-# A human opening this workflow should see:
-#   Job: "Measure review accuracy on merged PRs" — the report is the
-#   workflow summary (readable without downloading anything), and the
-#   full JSON is downloadable as an artifact for longitudinal tracking.
-#
-# Per ADR-0017: merged PRs are presumptively ready, so every rejected
-# one is a false positive — a good change the review wrongly turned
-# away. Each one prints its trace for triage.
-name: Review accuracy — false positive changeset rejections, measured on merged PRs
+# Every sampled pull request shipped, so every `blocked` on one is a false
+# rejection. The command exits non-zero when it finds one, which makes the run
+# red rather than quietly wrong.
+name: Calibrate
 
 on:
   schedule:
-    - cron: '0 6 * * 1'  # Mondays 06:00 UTC
-  workflow_dispatch:      # manual trigger for ad-hoc checks
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
+  workflow_dispatch:
 
 permissions:
+  contents: read
   pull-requests: read
 
 jobs:
-  calibrate-against-merged-pr-history:
+  measure:
     name: Measure review accuracy on merged PRs
     runs-on: ubuntu-latest
     steps:
-      - name: Download the code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up the review tool
-        uses: astral-sh/setup-uv@v5
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Run the accuracy check — sample merged PRs, gate each, report
+      - name: Cache the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Build facty
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
+      - name: Sample merged pull requests and gate each one
         run: |
-          echo "# Gate calibration report" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "_Sampled up to 20 recently merged PRs. Merged PRs are" >> $GITHUB_STEP_SUMMARY
-          echo "presumptively ready, so any rejection is a false positive —" >> $GITHUB_STEP_SUMMARY
-          echo "a good change the review wrongly turned away. Every one" >> $GITHUB_STEP_SUMMARY
-          echo "prints its trace for triage._" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          uv run ./facty gate-calibrate "$GITHUB_REPOSITORY" --limit 20 > review-accuracy-report.json 2>&1
-          cat review-accuracy-report.json >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          # extract the headline for the job annotation
-          BLOCKED=$(jq -r '.blocked // "?"' review-accuracy-report.json)
-          echo "## Calibration: $BLOCKED merged PR(s) wrongly rejected — see the full report below" >> $GITHUB_STEP_SUMMARY
+          set +e
+          ./rust/target/release/facty calibrate-prs "$GITHUB_REPOSITORY" \
+            --ontology .facty/ontology.json \
+            --cache .facty/claims \
+            --live \
+            --limit 20 | tee calibration.txt
+          code=${PIPESTATUS[0]}
+          echo "exit=$code" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Calibration"
+            echo ""
+            echo '```'
+            cat calibration.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload the calibration report (for longitudinal tracking)
+      - name: Upload the report
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-accuracy-report
-          path: review-accuracy-report.json
+          name: calibration-report
+          path: calibration.txt
           retention-days: 365
