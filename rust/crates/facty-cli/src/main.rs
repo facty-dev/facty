@@ -24,7 +24,10 @@ use facty_store::Store;
 #[command(
     name = "facty",
     version,
-    about = "Facty — review pull requests with a deterministic verdict and a trace"
+    about = "review pull requests with a deterministic verdict and a trace",
+    long_about = "Facty — the fact in software factory.\n\nReviews a pull request \
+                  and returns ready, blocked or unproven with the checks it ran. \
+                  A model reads the evidence; a deterministic rule engine decides."
 )]
 struct Cli {
     #[command(subcommand)]

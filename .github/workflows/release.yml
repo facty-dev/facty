@@ -86,7 +86,7 @@ jobs:
             dist/*.tar.gz
             dist/checksums.txt
           body: |
-            Facty ${{ github.ref_name }} — the Rust review gate.
+            Facty ${{ github.ref_name }} — the fact in software factory.
 
             Download the archive for your platform, verify it against
             `checksums.txt`, and put `facty` on your PATH. Then follow
