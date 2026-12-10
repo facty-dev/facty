@@ -1,27 +1,23 @@
-# Facty — a detective toolkit for messy evidence
+# Facty — the review gate that shows its work
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 *Evidence in, verdict out.*
 
-Someone has a mystery and a pile of messy evidence — logs, tickets, receipts,
-contracts. **Facty** turns the evidence into clean facts, weighs the possible
-explanations, throws out the ones that don't survive the checks, and hands you
-the most likely answer **with its full reasoning trace** — like a detective
-pinning clues to a board.
+Facty reviews pull requests. It reads the description and the diff, decides
+`ready`, `blocked` or `unproven` with a rules engine, and shows every check it
+ran. A model is allowed to read evidence; it is never allowed to decide.
 
-Two halves do the thinking, and they never swap jobs:
+It will tell you a pull request is unproven rather than guess. It will refuse
+to merge anything that is not `ready`. And every verdict it produces can be
+replayed from the files on disk, months later, without the model.
 
-- **The senses — an LLM (provider is config; open weights first).** Reads
-  messy evidence into typed facts and proposes what to check next.
-  Probabilistic: great at reading, not at being right.
-- **The brain — a rules + constraints engine (plain deterministic code).**
-  Chains facts to conclusions, prunes impossible explanations, delivers the
-  verdict. Rules always beat vibes.
+It is also the general form of that idea: a detective toolkit for any pile of
+messy evidence, not only diffs. The narrow version is what you can use today.
 
 ## Run it
 
-The product is one Rust binary:
+One binary. No database, no server, no Python.
 
 ```bash
 cargo build --release --manifest-path rust/Cargo.toml
@@ -29,19 +25,30 @@ rust/target/release/facty adopt /path/to/your/repo --remote your-org/your-repo
 ```
 
 `adopt` induces the repository's ontology, measures the gate against its own
-merged pull requests, and writes `.facty/adopt-report.md` with the next
-command. From there the loop is `gate-pr` on each pull request, comments in
-shadow mode, then `.facty/auto-merge.json` when you trust it. Step by step:
+merged pull requests (every one of those shipped, so every `blocked` on them is
+a false rejection), and writes `.facty/adopt-report.md` with the next command.
+From there the loop is `gate-pr` on each pull request, comments in shadow mode,
+then `.facty/auto-merge.json` when you trust it.
+
+Measured on expressjs/express: 49 merged pull requests, 49 `ready`, zero false
+rejections, 0.35 paid model calls each. Step by step:
 [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
-```mermaid
-flowchart LR
-    A[Messy evidence] --> B[LLM senses<br/>reads & proposes]
-    B --> C[Facts<br/>clean JSON artifacts]
-    C --> D[Rules + constraints engine<br/>chains · checks · decides]
-    D --> E[Verdict + full trace]
-    E --> F[You check the work] --> B
-```
+## How it decides
+
+Three things are separated on purpose:
+
+- **The senses — an LLM (provider is config; open weights first).** Reads the
+  description and the diff into typed claims, each pinned to a cache entry.
+  Probabilistic: good at reading, not trustworthy as a judge.
+- **The brain — rules over the diff and the claims.** Deterministic code. It
+  owns the verdict: parse, tests, coverage, unexplained files, description
+  match. Rules always beat vibes.
+- **The record — a decision document.** Checks, reasons with remedies, and the
+  trace. `facty explain` reads it back; a replay costs no model calls.
+
+A claim that is not pinned is not guessed at. The verdict becomes `unproven`
+and a person decides.
 
 ## A dynamic, generic verifier
 
