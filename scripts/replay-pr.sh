@@ -74,5 +74,5 @@ echo "replayed $REPO#$PR -> $URL"
 
 if [ "$GATE" = 1 ]; then
   NUMBER="${URL##*/}"
-  ( cd "$PROJECT_DIR" && uv run ./facty gate-pr "$FORK" "$NUMBER" --comment )
+  ( cd "$PROJECT_DIR" && ./facty-legacy gate-pr "$FORK" "$NUMBER" --comment )
 fi

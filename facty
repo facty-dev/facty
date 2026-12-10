@@ -1,12 +1,17 @@
 #!/bin/sh
-# facty — the Facty CLI (the primary interface). Thin launcher: the package
-# lives in src/facty (standard src layout, root pyproject.toml). Prefers the
-# project venv when present AND runnable (created by `make deps`); falls back
-# to the system python3 — the engine core + control plane are dependency-free.
+# facty — the Rust CLI (the product). Build it once:
+#   cargo build --release --manifest-path rust/Cargo.toml
+#
+# The Python implementation still owns the commands the port has not reached
+# (sense, ingest, turn, interview, serve, mcp, hooks); it lives at
+# ./facty-legacy and is scheduled for removal as those slices land.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
-PY="python3"
-if [ -x "$DIR/.venv/bin/python" ] && "$DIR/.venv/bin/python" -c "import sys" >/dev/null 2>&1; then
-    PY="$DIR/.venv/bin/python"
-fi
-PYTHONPATH="$DIR/src${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m facty "$@"
+for BIN in "$DIR/rust/target/release/facty" "$DIR/rust/target/debug/facty"; do
+    if [ -x "$BIN" ]; then
+        exec "$BIN" "$@"
+    fi
+done
+echo "facty: no build found. Build it first:" >&2
+echo "  cargo build --release --manifest-path $DIR/rust/Cargo.toml" >&2
+exit 1

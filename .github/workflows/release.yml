@@ -1,0 +1,90 @@
+# Release: build the binary for the platforms we support and publish it.
+#
+# A tag like v0.1.0 produces:
+#   facty-<version>-<target>.tar.gz   the binary + licence + quickstart
+#   checksums.txt                     sha256 of every archive
+#
+# Linux x86_64 is the target the factory runs on; macOS arm64 is for the
+# maintainer's laptop. Anything else builds from source (`cargo build`).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-14
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
+      - name: Package
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ]; then version="dev"; fi
+          name="facty-${version}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp rust/target/release/facty "dist/$name/"
+          cp LICENSE README.md docs/QUICKSTART.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          # sha256sum on Linux, shasum on macOS; both digests are identical
+          if command -v sha256sum >/dev/null 2>&1; then
+            ( cd dist && sha256sum "$name.tar.gz" > checksums.txt )
+          else
+            ( cd dist && shasum -a 256 "$name.tar.gz" > checksums.txt )
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: facty-${{ matrix.target }}
+          path: dist/*
+
+  release:
+    name: Publish
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combine checksums
+        run: |
+          set -eu
+          cd dist
+          sha256sum ./*.tar.gz | sort > checksums.txt
+          cat checksums.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          body: |
+            Facty ${{ github.ref_name }} — the Rust review gate.
+
+            Download the archive for your platform, verify it against
+            `checksums.txt`, and put `facty` on your PATH. Then follow
+            [docs/QUICKSTART.md](docs/QUICKSTART.md).
