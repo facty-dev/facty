@@ -1,0 +1,60 @@
+{
+  "repo": "facty",
+  "source": {
+    "path_pattern": "{rust/**,web/**}",
+    "language": "rust"
+  },
+  "tests": {
+    "path_pattern": "rust/**/tests/**",
+    "extra_patterns": [],
+    "framework": "cargo test",
+    "assertion_tokens": [
+      "assert!",
+      "assert_eq!",
+      "assert_ne!",
+      "#[test]",
+      "expect(",
+      "toBe(",
+      "toEqual(",
+      "toContain(",
+      "===",
+      "!=="
+    ]
+  },
+  "config": {
+    "path_patterns": [
+      "*.md",
+      "*.rst",
+      "*.txt",
+      "build/**",
+      ".github/**",
+      ".git*",
+      "AUTHORS",
+      "LICENSE",
+      "CHANGELOG*",
+      "HISTORY*",
+      ".mailmap",
+      ".editorconfig",
+      ".eslintignore",
+      ".eslintrc*",
+      ".npmrc",
+      ".prettierrc*",
+      "Makefile",
+      "*.lock",
+      "*.toml",
+      "*.yml",
+      "*.yaml",
+      "docs/**",
+      "examples/**",
+      "Dockerfile*",
+      "docker-compose*",
+      "compose.yaml",
+      ".python-version",
+      ".gitignore",
+      ".dockerignore",
+      "README.md",
+      "AGENTS.md"
+    ]
+  },
+  "other": []
+}

@@ -44,6 +44,9 @@ __pycache__/
 
 # Facty local data dir (content-addressed store, keys override) — never commit
 .facty/*
+# ...except the adopted ontology and report the CI workflow reads
+!.facty/ontology.json
+!.facty/adopt-report.md
 !.facty/ontologies/
 
 # Web UI (ADR-0011): deps and build output are baked at image build, not committed
