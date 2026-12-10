@@ -196,6 +196,8 @@ mod tests {
             unproven: 0,
             blocked: Vec::new(),
             calls: 13,
+            first_merged: Some("2026-01-02".into()),
+            last_merged: Some("2026-12-01".into()),
         }
     }
 
