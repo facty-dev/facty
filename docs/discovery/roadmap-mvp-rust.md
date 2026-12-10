@@ -39,7 +39,7 @@ artifact is a claim.
 | Determinism | every merge decision replays byte-identically | committed claim cache + replay test |
 | Audit | every merge names the rule that allowed it | decision record in the case branch |
 | Safety | shadow mode, per-repo flag, one-action disable | configuration + the disable path tested |
-| Cost | a stated ceiling of model calls per PR, enforced | call count in the decision record |
+| Cost | a stated ceiling of model calls per PR, enforced; substitutions accounted (calls removed against calls spent authoring a rule set, amortized) | call count in the decision record + the calibration report's accounting |
 
 ## Not in the MVP
 
