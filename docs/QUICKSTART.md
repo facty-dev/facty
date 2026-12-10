@@ -18,7 +18,7 @@ The model only reads evidence; the rules decide.
 
 No database, no server, no Python.
 
-## 1. Build it
+## 1. Install it
 
 ```bash
 cargo install --git https://github.com/facty-dev/facty facty-cli --locked
