@@ -8,6 +8,7 @@ members = [
     "crates/facty-git",
     "crates/facty-gate",
     "crates/facty-author",
+    "crates/facty-forge",
     "crates/facty-cli",
 ]
 

@@ -15,6 +15,7 @@ facty-store = { path = "../facty-store" }
 facty-git = { path = "../facty-git" }
 facty-gate = { path = "../facty-gate" }
 facty-author = { path = "../facty-author" }
+facty-forge = { path = "../facty-forge" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 clap = { workspace = true }

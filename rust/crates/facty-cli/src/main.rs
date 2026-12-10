@@ -87,6 +87,32 @@ enum Cmd {
         #[arg(long)]
         live: bool,
     },
+    /// Gate one pull request: fetch its evidence, decide, comment, label, merge
+    GatePr {
+        /// owner/repo
+        repo: String,
+        number: u64,
+        #[arg(long)]
+        ontology: PathBuf,
+        /// Pinned claims (default: none — the sensed layer is then skipped)
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        /// Fetch missing claims live (never use this at merge time)
+        #[arg(long)]
+        live: bool,
+        /// Where the evidence and decision are written
+        #[arg(long)]
+        workdir: Option<PathBuf>,
+        /// Post the review comment
+        #[arg(long)]
+        comment: bool,
+        /// Set the facty:<verdict> label
+        #[arg(long)]
+        label: bool,
+        /// Merge when the verdict is ready; blocked and unproven are refused
+        #[arg(long)]
+        merge: bool,
+    },
     /// Signing keys (Ed25519) for bundle signatures
     Keys {
         #[command(subcommand)]
@@ -521,6 +547,72 @@ fn main() -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::GatePr {
+            repo,
+            number,
+            ontology,
+            cache,
+            live,
+            workdir,
+            comment,
+            label,
+            merge,
+        } => {
+            let onto = Ontology::load(&ontology)?;
+            let forge = facty_forge::Forge::from_env();
+            let pr = forge.pull(&repo, number)?;
+            if !pr.is_open() {
+                anyhow::bail!("{repo}#{number} is {} — nothing to gate", pr.state);
+            }
+            let diff = forge.diff(&repo, number)?;
+            let dir = workdir.unwrap_or_else(|| {
+                std::env::temp_dir()
+                    .join(format!("facty-gate-pr-{}-{number}", repo.replace('/', "-")))
+            });
+            std::fs::create_dir_all(dir.join("evidence"))?;
+            std::fs::write(dir.join("evidence/title.txt"), format!("{}\n", pr.title))?;
+            std::fs::write(
+                dir.join("evidence/body.md"),
+                pr.body.clone().unwrap_or_default(),
+            )?;
+            std::fs::write(dir.join("evidence/diff.patch"), &diff)?;
+
+            let sensed = cache.map(|dir| {
+                let mut cache = SenseCache::new(&dir);
+                cache.live = live;
+                cache
+            });
+            let decision = decide(&dir, &onto, sensed.as_ref())?;
+            let decision_json = serde_json::to_string_pretty(&decision)?;
+            std::fs::write(dir.join("decision.json"), format!("{decision_json}\n"))?;
+            println!("{}", render_review(&serde_json::to_value(&decision)?));
+
+            if comment {
+                forge.comment(
+                    &repo,
+                    number,
+                    &render_review(&serde_json::to_value(&decision)?),
+                )?;
+                eprintln!("commented on {repo}#{number}");
+            }
+            if label {
+                forge.label(&repo, number, &decision.verdict)?;
+                eprintln!("labelled {repo}#{number} facty:{}", decision.verdict);
+            }
+            if merge {
+                match forge.merge_if_ready(&repo, number, &decision.verdict) {
+                    Ok(_) => eprintln!("merged {repo}#{number}"),
+                    Err(e) => {
+                        eprintln!("refused: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            if decision.verdict != "ready" {
+                std::process::exit(2);
+            }
+            Ok(())
+        }
         Cmd::Keys { cmd } => {
             let dir = match &cmd {
                 KeysCmd::Init { dir, .. } | KeysCmd::List { dir } => {

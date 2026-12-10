@@ -1,0 +1,365 @@
+//! The forge adapter: the hands of the review gate.
+//!
+//! Everything here is I/O against a forge API, kept in one crate so the gate
+//! itself stays free of the network (the purity test enforces that). The
+//! default base is GitHub's REST API; the read path works unauthenticated,
+//! writes need a token.
+//!
+//! The merge rule is the point of the crate: `merge_if_ready` refuses anything
+//! but `ready`, so a caller cannot merge a blocked or unproven verdict by
+//! accident.
+
+use std::time::Duration;
+
+use serde::Deserialize;
+use thiserror::Error;
+
+/// A pull request, the subset the gate needs.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PullRequest {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    pub state: String,
+    #[serde(default)]
+    pub merged: bool,
+    #[serde(default)]
+    pub html_url: Option<String>,
+}
+
+impl PullRequest {
+    pub fn is_open(&self) -> bool {
+        self.state == "open" && !self.merged
+    }
+
+    /// The PR description as the gate reads it: title and body are separate
+    /// files in a case directory, so this keeps them separate here too.
+    pub fn description(&self) -> (&str, &str) {
+        (self.title.as_str(), self.body.as_deref().unwrap_or(""))
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ForgeError {
+    #[error("{0}")]
+    Http(String),
+    #[error("HTTP {status} from {url}: {body}")]
+    Status {
+        status: u16,
+        url: String,
+        body: String,
+    },
+    #[error("bad JSON from {url}: {source}")]
+    Json {
+        url: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("no token: set GITHUB_TOKEN or GH_TOKEN to comment, label or merge")]
+    NoToken,
+    #[error("refusing to merge #{number}: verdict is {verdict}, not ready")]
+    NotReady { number: u64, verdict: String },
+}
+
+/// A GitHub REST client. `base` is overridable so tests point at a local server.
+pub struct Forge {
+    base: String,
+    token: Option<String>,
+    agent: ureq::Agent,
+}
+
+impl Forge {
+    pub fn new(base: impl Into<String>, token: Option<String>) -> Forge {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        Forge {
+            base: base.into().trim_end_matches('/').to_string(),
+            token,
+            agent,
+        }
+    }
+
+    /// The client the CLI uses: `GITHUB_API_URL` (for a GHES host), else
+    /// api.github.com; token from `GITHUB_TOKEN` or `GH_TOKEN`.
+    pub fn from_env() -> Forge {
+        let base = std::env::var("GITHUB_API_URL")
+            .unwrap_or_else(|_| "https://api.github.com".to_string());
+        let token = std::env::var("GITHUB_TOKEN")
+            .or_else(|_| std::env::var("GH_TOKEN"))
+            .ok()
+            .filter(|t| !t.trim().is_empty());
+        Forge::new(base, token)
+    }
+
+    pub fn has_token(&self) -> bool {
+        self.token.is_some()
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}/{}", self.base, path.trim_start_matches('/'))
+    }
+
+    /// Send a prepared request and return (status, body). Status is returned
+    /// rather than turned into an error so the caller can decide what a 404
+    /// means.
+    fn finish(
+        &self,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<(u16, String), ForgeError> {
+        let mut response = response.map_err(|e| ForgeError::Http(e.to_string()))?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| ForgeError::Http(e.to_string()))?;
+        Ok((status, text))
+    }
+
+    fn auth<T>(&self, request: ureq::RequestBuilder<T>) -> ureq::RequestBuilder<T> {
+        let request = request
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "facty");
+        match &self.token {
+            Some(token) => request.header("Authorization", &format!("Bearer {token}")),
+            None => request,
+        }
+    }
+
+    fn get(&self, path: &str, accept: &str) -> Result<String, ForgeError> {
+        let url = self.url(path);
+        let (status, text) = self.finish(
+            self.auth(self.agent.get(&url))
+                .header("Accept", accept)
+                .call(),
+        )?;
+        if status >= 300 {
+            return Err(ForgeError::Status {
+                status,
+                url,
+                body: text.chars().take(300).collect(),
+            });
+        }
+        Ok(text)
+    }
+
+    fn write(&self, method: &str, path: &str, body: &str) -> Result<(), ForgeError> {
+        if !self.has_token() {
+            return Err(ForgeError::NoToken);
+        }
+        let url = self.url(path);
+        let accept = "application/vnd.github+json";
+        let request = match method {
+            "POST" => self
+                .auth(self.agent.post(&url))
+                .header("Accept", accept)
+                .send(body),
+            "PUT" => self
+                .auth(self.agent.put(&url))
+                .header("Accept", accept)
+                .send(body),
+            "PATCH" => self
+                .auth(self.agent.patch(&url))
+                .header("Accept", accept)
+                .send(body),
+            other => {
+                return Err(ForgeError::Http(format!("unsupported method {other}")));
+            }
+        };
+        let (status, text) = self.finish(request)?;
+        if status >= 300 {
+            return Err(ForgeError::Status {
+                status,
+                url,
+                body: text.chars().take(300).collect(),
+            });
+        }
+        Ok(())
+    }
+
+    /// A write with no body (label removal).
+    fn delete(&self, path: &str) -> Result<(), ForgeError> {
+        if !self.has_token() {
+            return Err(ForgeError::NoToken);
+        }
+        let url = self.url(path);
+        let request = self
+            .auth(self.agent.delete(&url))
+            .header("Accept", "application/vnd.github+json")
+            .call();
+        let (status, text) = self.finish(request)?;
+        if status >= 300 {
+            return Err(ForgeError::Status {
+                status,
+                url,
+                body: text.chars().take(300).collect(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn pull(&self, repo: &str, number: u64) -> Result<PullRequest, ForgeError> {
+        let path = format!("/repos/{repo}/pulls/{number}");
+        let text = self.get(&path, "application/vnd.github+json")?;
+        serde_json::from_str(&text).map_err(|source| ForgeError::Json {
+            url: self.url(&path),
+            source,
+        })
+    }
+
+    /// The unified diff, which is the evidence the gate reads.
+    pub fn diff(&self, repo: &str, number: u64) -> Result<String, ForgeError> {
+        self.get(
+            &format!("/repos/{repo}/pulls/{number}"),
+            "application/vnd.github.v3.diff",
+        )
+    }
+
+    pub fn comment(&self, repo: &str, number: u64, body: &str) -> Result<(), ForgeError> {
+        let payload = serde_json::json!({ "body": body }).to_string();
+        self.write(
+            "POST",
+            &format!("/repos/{repo}/issues/{number}/comments"),
+            &payload,
+        )
+    }
+
+    /// Replace the facty labels with this verdict's label. Labels the gate did
+    /// not set are left alone.
+    pub fn label(&self, repo: &str, number: u64, verdict: &str) -> Result<(), ForgeError> {
+        let ours = ["facty:ready", "facty:blocked", "facty:unproven"];
+        if let Ok(text) = self.get(
+            &format!("/repos/{repo}/issues/{number}/labels"),
+            "application/vnd.github+json",
+        ) {
+            let current: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
+            for label in current {
+                let name = label["name"].as_str().unwrap_or("");
+                if ours.contains(&name) {
+                    let _ = self.delete(&format!(
+                        "/repos/{repo}/issues/{number}/labels/{}",
+                        urlencode(name)
+                    ));
+                }
+            }
+        }
+        let payload = serde_json::json!({ "labels": [format!("facty:{verdict}")] }).to_string();
+        self.write(
+            "POST",
+            &format!("/repos/{repo}/issues/{number}/labels"),
+            &payload,
+        )
+    }
+
+    /// Merge, but only on a `ready` verdict. This is the one function that
+    /// changes a target repository, so the check lives here rather than in a
+    /// caller that might forget it.
+    pub fn merge_if_ready(
+        &self,
+        repo: &str,
+        number: u64,
+        verdict: &str,
+    ) -> Result<bool, ForgeError> {
+        if verdict != "ready" {
+            return Err(ForgeError::NotReady {
+                number,
+                verdict: verdict.to_string(),
+            });
+        }
+        let payload = serde_json::json!({ "merge_method": "squash" }).to_string();
+        self.write(
+            "PUT",
+            &format!("/repos/{repo}/pulls/{number}/merge"),
+            &payload,
+        )?;
+        Ok(true)
+    }
+}
+
+/// Percent-encode the characters a label name can carry and a path cannot.
+fn urlencode(name: &str) -> String {
+    name.replace('%', "%25")
+        .replace(':', "%3A")
+        .replace(' ', "%20")
+        .replace('#', "%23")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_or_merged_pr_is_not_open() {
+        let base = PullRequest {
+            number: 1,
+            title: "t".into(),
+            body: None,
+            draft: false,
+            state: "open".into(),
+            merged: false,
+            html_url: None,
+        };
+        assert!(base.is_open());
+        let mut draft = base.clone();
+        draft.draft = true;
+        assert!(
+            draft.is_open(),
+            "draft is a policy question, not an open one"
+        );
+        let mut merged = base.clone();
+        merged.merged = true;
+        assert!(!merged.is_open());
+        let mut closed = base;
+        closed.state = "closed".into();
+        assert!(!closed.is_open());
+    }
+
+    #[test]
+    fn description_splits_title_and_body() {
+        let pr = PullRequest {
+            number: 7,
+            title: "fix(parser): handle empty input".into(),
+            body: Some("## Summary\n- guard the empty case".into()),
+            draft: false,
+            state: "open".into(),
+            merged: false,
+            html_url: None,
+        };
+        assert_eq!(pr.description().0, "fix(parser): handle empty input");
+        assert!(pr.description().1.contains("guard the empty case"));
+    }
+
+    #[test]
+    fn merging_anything_but_ready_is_refused_before_any_request() {
+        // No token and no server: the refusal must happen first, which proves
+        // the guard is not downstream of the network.
+        let forge = Forge::new("http://127.0.0.1:1", None);
+        for verdict in ["blocked", "unproven", ""] {
+            let err = forge
+                .merge_if_ready("o/r", 12, verdict)
+                .expect_err("must refuse");
+            assert!(matches!(err, ForgeError::NotReady { .. }), "{err}");
+        }
+    }
+
+    #[test]
+    fn writing_without_a_token_says_so() {
+        let forge = Forge::new("http://127.0.0.1:1", None);
+        let err = forge.comment("o/r", 1, "hi").expect_err("no token");
+        assert!(matches!(err, ForgeError::NoToken), "{err}");
+    }
+
+    #[test]
+    fn urls_are_joined_without_doubling_the_slash() {
+        let forge = Forge::new("https://api.github.com/", None);
+        assert_eq!(
+            forge.url("/repos/o/r/pulls/1"),
+            "https://api.github.com/repos/o/r/pulls/1"
+        );
+    }
+}

@@ -445,6 +445,7 @@ dependencies = [
  "facty-author",
  "facty-bundle",
  "facty-engine",
+ "facty-forge",
  "facty-gate",
  "facty-git",
  "facty-store",
@@ -460,6 +461,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+]
+
+[[package]]
+name = "facty-forge"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "ureq",
 ]
 
 [[package]]

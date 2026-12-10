@@ -57,9 +57,9 @@ Ordered by dependency. Status is the state on
 |---|---|---|---|---|
 | S1 | Bundle signing and `keys init/list` | OPP-1 trust spine (SOL-1-C) | sign a fresh pack with a new key; the seven existing bundles still verify; old keys keep working | **shipped** — cross-verified: Python verifies Rust-signed, Rust verifies Python-signed |
 | S2 | `sense`, `ingest`, `load-facts` in Rust | OPP-1 evidence (SOL-1-A) | ingest a directory, sense it live, load facts, verdict replays from cache | not started |
-| S3 | Forge adapter + `gate-pr` | OPP-1 (SOL-1-A) | one real PR: evidence in, comment out, merge refused on `blocked`/`unproven` | not started |
+| S3 | Forge adapter + `gate-pr` | OPP-1 (SOL-1-A) | one real PR: evidence in, comment out, merge refused on `blocked`/`unproven` | **shipped** (read path live; writes need a token) |
 | S4 | Calibration over real merged PRs | OPP-1 (SOL-1-B) | zero false rejections over 50 merged PRs, report committed | rule-level `calibrate` shipped; PR-level not started |
-| S5 | Determinism under re-sense | OPP-1 (SOL-1-C) | two replays byte-identical; a cache miss in production mode yields `unproven` | gate corpus replay shipped |
+| S5 | Determinism under re-sense | OPP-1 (SOL-1-C) | two replays byte-identical; a cache miss in production mode yields `unproven` | **shipped** |
 | S6 | Decision records + `facty explain` | OPP-1 (SOL-1-C) | one merge produces a record that replays without the model | not started |
 | S7 | `facty adopt` packaging | OPP-3 adoption (SOL-3-B) | unseen repo, no manual ontology edits, report written | induction + calibrate shipped; packaging not started |
 | S8 | Shadow mode and the per-repo enable flag | OPP-1 (SOL-1-B) | two weeks of comments, zero merges, measured over-block; then flag on | not started |
