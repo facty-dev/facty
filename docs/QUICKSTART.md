@@ -126,15 +126,13 @@ and so does leaving invalid JSON — the switch fails closed.
 
 ## Run it on a schedule
 
-The gate does not need a person at the keyboard. Add
-[nightly.yml](../.github/workflows/nightly.yml) and every open pull request
-gets a fresh verdict at 03:17 local-nothing — the cron slot is yours to pick —
-started by GitHub and recorded against the bot, not against a person.
+The gate does not need a person at the keyboard. Copy the review workflow and
+change its trigger from `pull_request` to a `schedule` cron slot: GitHub starts
+the run, records it against the bot, and a pull request whose event was missed
+still gets a verdict. Keep `workflow_dispatch` for debugging.
 
-That matters for two reasons: a pull request opened while the gate was down
-still gets reviewed, and every action on the repository is attributed to the
-automation. Keep `workflow_dispatch` for debugging; the schedule is the path
-that runs unattended.
+That is the shape of an unattended factory: the automation is the actor, and
+nobody has to be present for a review to happen.
 
 ## What a verdict looks like
 
