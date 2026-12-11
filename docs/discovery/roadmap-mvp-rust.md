@@ -227,21 +227,21 @@ against the current induction before it ships.
 
 ### Staging: the bench corpus through real pull requests (2026-12-12)
 
-First staging run, `staging-01`, against `facty-dev/lab-express`: three express
-cases replayed as real pull requests, every pull request labelled
-`facty-run-staging-01`, rows written in the bench schema.
+Staging runs against `facty-dev/lab-express`, every pull request labelled
+`facty-run-<id>`, rows written in the bench schema. Five cases so far, and the
+merge path is exercised rather than assumed:
 
-| Case | Local bench | GitHub staging | Expected |
+| Case | Local bench | Staging verdict | Merged |
 |---|---|---|---|
-| express#3216 (clean) | ready | ready | ready |
-| ex-4855 (description vs diff) | blocked | blocked | blocked |
-| ex-5551 (description vs diff) | blocked | blocked | blocked |
+| express#3587 (clean) | ready | ready | yes, #7 |
+| express#3621 (clean) | ready | ready | yes, #8 |
+| express#3936 (clean) | ready | ready | yes, #9 |
+| express#4564 (docs-only) | ready | ready | yes, #10 |
+| ex-4855 (description vs diff) | blocked | blocked | no, #12 waits |
 
-Three of three match. That is the point of the split: `facty-bench` stays the
-public benchmark, with the corpus and the harness but no private artifacts;
-`facty-lab` holds the staging runs, the mirrors and the evidence. The measurement
-is the same at both layers because the case carries everything — the diff, the
-description, and the expectation.
+Four merges without a human, one block that stayed open, and every verdict
+equal to the local baseline. The docs-only case matters: a config-only
+changeset is `ready` and merges, which is the intended behaviour.
 
 Two caveats worth keeping in view. The local arm replays pinned claims while
 staging senses live, so a case can differ on a model misread rather than a rule;
