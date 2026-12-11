@@ -809,3 +809,51 @@ Considered and deliberately not adopted:
 - **`cargo-deny`**: the advisory + licence policy gate is worth having, but the
   simpler `rustsec/audit-check` action covers advisories with no policy file to
   maintain, and that is what CI runs today.
+
+## PMAT — `paiml/paiml-mcp-agent-toolkit` 3.47.1 (spike, 2026-12-11) — not adopted
+
+Status: subprocess adapter landed 2026-12-11. No crate depends on it — `pmat`
+is invoked as a binary, so the engine's dependency set is unchanged. The
+adapter is `rust/crates/facty-gate/src/pmat.rs` (behind `facty senses` and the
+`facty mcp` server) and it was built against the measurements in
+[spike-pmat-adapter-2026-12-11.md](spike-pmat-adapter-2026-12-11.md).
+
+Docs read (2026-12-11):
+- `README.md` on `master` (surfaces table, MCP quickstarts, the four
+  transport gotchas, feature-availability notes)
+- `docs/cli-reference.md` (thin: three commands, links to `docs/guides/)
+- `cargo`/release metadata: `v3.47.1`, assets for six targets, MIT
+- Not read: `docs/SPECIFICATION.md`, `docs/TDG_SPECIFICATION.md`, the ADR
+  directory, and the `docs/architecture/` set. Rule 8 is satisfied for a spike,
+  not for a dependency.
+
+Facts that touch our code:
+- Binary is `pmat`; MIT; `aarch64-apple-darwin` tarball sha256-verified against
+  the published `.sha256`. MSRV 1.91, release 3.47.1 published 2026-12-08.
+- Three surfaces share one tool registry: CLI, MCP stdio (`pmat --mode mcp`),
+  MCP streamable HTTP (`pmat serve --transport http`, mandatory
+  `PMAT_MCP_HTTP_TOKEN` of 16+ characters, endpoint is `/` not `/mcp`, and
+  clients must send `Accept: application/json, text/event-stream`).
+- `analyze complexity --format json` returns per-function violations
+  (`{severity, rule, value, threshold, file, line, function}`) plus a summary.
+  0.05 s over 54 files. `--files <path>` scopes to one file (the incremental
+  path a gate needs).
+- `tdg` returns a graded score with a cap rule; `tdg baseline create|compare`
+  is the regression mechanism, and it is the only usable form of a complexity
+  rule (see spike Findings 2 and 3).
+- `analyze satd` and `analyze vacuous-tests` report a census of files they did
+  not read. Carry that into any adapter: a skipped file must produce no fact,
+  so the rule cannot fire and the verdict stays `unproven`.
+- README advertises mutation testing at 85% kill rate; 3.47.1's `--help`
+  carries no mutation subcommand. Do not plan around that feature on this
+  build.
+- `demo`, `org` and `agent` are absent from the default build; feature sets
+  differ per build, so pin the version and re-check the command list on
+  upgrade.
+
+Considered and deliberately not adopted:
+- **Crate dependency**: rejected. `facty-engine` keeps four dependencies, and
+  none of this belongs in the verdict path. An adapter would shell out from
+  `facty-gate` behind a flag.
+- **TDG as a gate input**: rejected for now. A repository-wide grade capped by
+  one file answers a different question from "did this diff regress".
