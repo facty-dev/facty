@@ -55,19 +55,26 @@ ontology, the tool induces one from the tree. The adversary is the same model,
 the same evidence (title, description, diff), the same harness, and up to eight
 review passes. Both arms see exactly the same inputs.
 
-| Target | Arm | Correct | False blocks | Defects caught | Reason named | Cost |
+| Target | Arm | Correct | False blocks | Defects caught | Reason named | Cost per pull request |
 |---|---|---|---|---|---|---|
-| **expressjs/express**<br>30 pull requests | **Facty** | **29/30 (0.97)** | **1** | **10/10** | **10/10** | ~1 narrow call each |
-| | LLM judge, one pass | 15/30 (0.50) | 15 | 10/10 | 2/10 | 152k tokens |
-| | LLM judge, up to 8 passes | 16/30 (0.53) | 14 | 10/10 | 2/10 | 291k tokens |
-| **nestjs/nest**<br>69 pull requests | **Facty** | **68/69 (0.99)** | **1** | **24/24** | **23/24** | ~1.6 narrow calls each |
-| | LLM judge, one pass | 30/67 (0.45) | 37 | 24/24 | 0/24 | 491k tokens |
+| **expressjs/express**<br>30 pull requests | **Facty** | **29/30 (0.97)** | **1** | **10/10** | **10/10** | 8.4k tokens, 1.5 calls |
+| | LLM judge, one pass | 15/30 (0.50) | 15 | 10/10 | 2/10 | 5.1k tokens |
+| | LLM judge, up to 8 passes | 16/30 (0.53) | 14 | 10/10 | 2/10 | 9.7k tokens |
+| **nestjs/nest**<br>69 pull requests | **Facty** | **68/69 (0.99)** | **1** | **24/24** | **23/24** | ~1.6 calls (tokens not yet measured) |
+| | LLM judge, one pass | 30/67 (0.45) | 37 | 24/24 | 0/24 | 7.3k tokens |
 
 How to read it. A judge that blocks 37 of 43 good changesets catches everything
 and is useless; that is why the false-block column exists next to the catch
 column. Facty's one false block in each repository is a model misreading that
 survived corroboration — which is why claims are cached and verdicts replay
 rather than trusted.
+
+On cost, plainly: **facty spends more tokens than a one-shot judge on the same
+pull request** (8.4k against 5.1k), because every claim is reasoned at maximum
+thinking and a block may add a second call to corroborate it. That is the trade
+we choose: a false block costs a maintainer's afternoon, and a replay costs
+nothing. Inducing the ontology is mechanical and free — the model is never
+called to learn a repository's shape.
 
 On a real repository's own history, where every sample shipped and any block is
 therefore wrong: **expressjs/express, 49 merged 2026 pull requests, 49 `ready`,
