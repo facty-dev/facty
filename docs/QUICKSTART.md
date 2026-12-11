@@ -97,11 +97,12 @@ Use `--ignore-ci` only where facty is the only check there is.
 ## 5. Stop merging
 
 ```bash
-rm .facty/auto-merge.json
+echo '{"enabled": false}' > .facty/auto-merge.json
 ```
 
-The next `gate-pr --merge` refuses. Setting `enabled` to false does the same,
-and so does leaving invalid JSON — the switch fails closed.
+The next `gate-pr --merge` refuses. Note that deleting the file does the
+opposite: merging is on by default. Invalid JSON also disables it, because a
+switch that cannot be read is not a switch.
 
 ## Run it on a schedule
 
@@ -149,7 +150,8 @@ The private key is written mode 0600 and never leaves that directory.
 
 ## What it will not do
 
-- It will not merge without `.facty/auto-merge.json`.
+- It will not merge a pull request that is not `ready`, or one whose repository
+  has a failing or still-running check.
 - It will not call a model at merge time. A claim that is not pinned makes the
   verdict `unproven`, which goes to a person.
 - It will not decide anything by reading its own prose. The verdict comes from
