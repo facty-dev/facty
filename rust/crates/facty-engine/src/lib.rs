@@ -546,6 +546,136 @@ fn rank(state: &State, hyps: &[Hypothesis], support: &BTreeMap<String, f64>) -> 
     ranking
 }
 
+/// Slot filling, the way a questionnaire engine does it: the outstanding list
+/// is a function of working memory, not a queue that only grows.
+///
+/// A question is **answered** once a fact carries its slot's predicate, and
+/// **moot** once every hypothesis it was meant to discriminate has been
+/// eliminated. Both are recomputed on every pass, so answering one question can
+/// retire several others and the next question is whatever now splits the
+/// survivors.
+fn settle_questions(state: &mut State, alive: &BTreeSet<String>) {
+    let State {
+        facts,
+        open_questions,
+        ..
+    } = state;
+    for question in open_questions.values_mut() {
+        if !matches!(question.status.as_deref(), None | Some("open")) {
+            continue;
+        }
+        if !question.slot.is_empty() && facts.values().any(|fact| fact.predicate == question.slot) {
+            question.status = Some("answered".into());
+        } else if !question.discriminates.is_empty()
+            && !question
+                .discriminates
+                .iter()
+                .any(|hypothesis| alive.contains(hypothesis))
+        {
+            question.status = Some("moot".into());
+        }
+    }
+}
+
+/// One line of the human-readable trace: a rule, what it concluded, why, and
+/// the facts it rested on.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Explanation {
+    pub rule: String,
+    pub statement: String,
+    pub because: Option<String>,
+    pub premises: Vec<String>,
+}
+
+/// The derivation graph in causal order, in prose a person can read without
+/// knowing what a rule sheet looks like.
+///
+/// Order is dependency depth, then derivation id: a conclusion always appears
+/// after the premises it rests on, and two runs over the same artifacts produce
+/// the same list.
+pub fn narrative(pack: &Pack, state: &State) -> Vec<Explanation> {
+    let mut memo: BTreeMap<String, usize> = BTreeMap::new();
+    let mut entries: Vec<(usize, String, Explanation)> = Vec::new();
+    for (id, derivation) in &state.derivations {
+        let depth = derivation_depth(&derivation.fact, state, &mut memo, &mut BTreeSet::new());
+        let rule = pack.rules.iter().find(|rule| rule.id == derivation.rule);
+        let statement = rule
+            .and_then(|rule| rule.label.clone())
+            .unwrap_or_else(|| format!("rule {}", derivation.rule));
+        let premises = derivation
+            .via
+            .iter()
+            .filter_map(|premise| state.facts.get(premise).map(describe_fact))
+            .collect();
+        entries.push((
+            depth,
+            id.clone(),
+            Explanation {
+                rule: derivation.rule.clone(),
+                statement,
+                because: rule.and_then(|rule| rule.because.clone()),
+                premises,
+            },
+        ));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    entries.into_iter().map(|(_, _, line)| line).collect()
+}
+
+/// How far a fact sits from the raw evidence: evidence is 0, a conclusion
+/// resting on evidence is 1, and so on. A cycle returns 0 rather than looping.
+fn derivation_depth(
+    fact_id: &str,
+    state: &State,
+    memo: &mut BTreeMap<String, usize>,
+    seen: &mut BTreeSet<String>,
+) -> usize {
+    if let Some(depth) = memo.get(fact_id) {
+        return *depth;
+    }
+    if !seen.insert(fact_id.to_string()) {
+        return 0;
+    }
+    let depth = state
+        .derivations
+        .values()
+        .find(|derivation| derivation.fact == fact_id)
+        .map(|derivation| {
+            1 + derivation
+                .via
+                .iter()
+                .map(|premise| derivation_depth(premise, state, memo, seen))
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0);
+    seen.remove(fact_id);
+    memo.insert(fact_id.to_string(), depth);
+    depth
+}
+
+/// A fact as a person reads it: subject, predicate, value.
+pub fn describe_fact(fact: &Fact) -> String {
+    match fact.values.value() {
+        Some(value) => format!(
+            "{} {} {}",
+            fact.subject,
+            fact.predicate,
+            render_value(&value)
+        ),
+        None => format!("{} {}", fact.subject, fact.predicate),
+    }
+}
+
+fn render_value(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Number(number) => number.to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn rank_questions(state: &State, alive: &BTreeSet<String>) -> Vec<Question> {
     let mut questions: Vec<(usize, Question)> = state
         .open_questions
@@ -582,6 +712,7 @@ pub fn run_phase(pack: &Pack, state: &mut State, case: &str, phase: &str) -> Run
         .filter(|r| r.status == "open")
         .map(|r| r.hypothesis.clone())
         .collect();
+    settle_questions(state, &alive);
     let questions = rank_questions(state, &alive);
     let recommended = questions.first().map(|q| q.id.clone());
     let winner = if alive.len() == 1 {

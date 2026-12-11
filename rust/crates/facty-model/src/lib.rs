@@ -142,6 +142,15 @@ pub struct Rule {
     pub when: Vec<Condition>,
     #[serde(default)]
     pub then: Vec<Action>,
+    /// What the rule concludes, in one plain sentence, for a person reading a
+    /// trace. Falls back to the rule id when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Why the conclusion follows, in plain language. This is authored next to
+    /// the rule, signed with the bundle, and rendered verbatim — a trace should
+    /// not require the reader to know what `when`/`then` means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
