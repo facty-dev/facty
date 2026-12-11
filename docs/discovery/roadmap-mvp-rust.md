@@ -93,3 +93,107 @@ Measured on the Rust port, not projected: blind gate runs at 68/69 (nest) and
 byte-identically in milliseconds; 61 tests and a Rust-only CI in about a
 second. The gate corpus and decision snapshots make a regression a reviewable
 diff.
+
+---
+
+## Live demos on private targets (2026-12-11)
+
+The demo has to be a genuine pull request in a genuine repository, with the bot
+as the actor and a verdict a person can check. Private mirrors make that
+possible during working hours; the public fork is for the scripted version
+later.
+
+### Targets
+
+| Target | Repository | Why it is in the set |
+|---|---|---|
+| express | `facty-dev/lab-express` (private mirror) | small, fast to review, one language |
+| nest | `facty-dev/lab-nest` (private mirror, to add) | monorepo layout, the corpus the bench measures |
+| facty | `facty-dev/facty-lab` (private) | the tool reviewing its own kind of change |
+
+A mirror, not a submodule or a copied tree: a replay has to branch from the
+commit the pull request was opened against, and only the mirror keeps that
+history. Push `refs/heads/*` and `refs/tags/*` explicitly — `--mirror` is
+refused on the hidden `refs/pull/*` refs — then disable the inherited
+workflows so facty's check stands alone.
+
+### Cases
+
+Each case is a (target, base, diff, description, expected verdict) tuple, kept
+in the lab as `demos/cases.tsv` so the same set can be replayed against a
+public fork unchanged.
+
+| Case | Expected | What it proves |
+|---|---|---|
+| express#3216, the real diff | `ready` | a real merged change passes, with its test |
+| a description that claims docs-only over a source diff | `blocked` (description does not match) | the claim is checked against the diff, not believed |
+| a diff with an orphaned closer | `blocked` (changeset does not parse) | the mechanical layer works with no model call |
+| a source change with no test | `blocked` (source change not accounted for) | coverage is judged, not assumed |
+| a pull request with no pinned claim and no key | `unproven` | the gate abstains rather than guessing |
+
+### Harness
+
+`scripts/replay.sh` in the lab, with these properties:
+
+- Idempotent: re-running a case replaces its branches and closes the old pull
+  request, so a demo can be rehearsed repeatedly.
+- Self-checking: waits for the workflow run, reads the verdict from the
+  decision artifact or the comment, and exits non-zero when it differs from the
+  expectation. A demo that cannot fail is not a test.
+- Recorded: writes `demos/<case>.json` with the pull request URL, the verdict,
+  the reasons, the calls and the tokens, so the demo leaves evidence.
+
+### Order of work
+
+1. The replay script and three express cases, rehearsed privately (today).
+2. Add the `lab-nest` mirror and two cases there, to prove the layout handling
+   on a monorepo.
+3. The four negative cases (description mismatch, orphaned closer, uncovered
+   source, abstention), each authored as a diff so it is reproducible.
+4. A full rehearsal in one pass: every case green against its expectation, and
+   the evidence files committed to the lab.
+5. Only then, the public run: the same `demos/cases.tsv` against
+   `facty-dev/express`, at a planned time, with the lab still available for
+   anything unplanned.
+
+### The bench against real pull requests
+
+The harness above proves one case at a time. The goal is the same corpus the
+bench measures locally, replayed as real pull requests, so a run produces the
+same numbers through GitHub as it does through the local subprocess.
+
+One run, one identity:
+
+| Where | What carries it |
+|---|---|
+| Every pull request | labels `facty-bench` and `facty-run-<id>` |
+| Every branch | `replay/<case>` (stable, replaced on re-run) |
+| Every verdict | the decision artifact on the run, and the PR comment |
+| The result file | `runs/pr-<id>.jsonl`, same schema as the local arms |
+
+The run id is generated once per invocation and passed to every case, so
+`gh pr list --label facty-run-<id>` is the whole run, and cleanup is the same
+query. A case that already has a pull request gets it closed and replaced, so a
+run is idempotent and repeatable as facty changes.
+
+Scoring reuses `bench-rs score`: the row records the PR URL, the verdict the
+bot posted, the expectation, and the case's family. Accuracy, false blocks and
+catch rate are then computed exactly as for the local arms. What cannot be
+measured through PRs is call and token cost unless the decision is downloaded;
+the artifact carries those numbers, so the arm fetches it for the row.
+
+Then the factory loop on top: a run against a repository whose
+`.facty/auto-merge.json` is enabled merges every `ready` pull request and
+routes `blocked` and `unproven` to a person. That is the auto-merge claim,
+exercised on the same cases, with the same labels making the run auditable
+afterwards.
+
+Order: run ids and labels (done in the lab harness), a `pr` arm in `bench-rs`
+that consumes the same corpus, then the auto-merge rehearsal on
+`facty-dev/lab-express`, then the public fork.
+
+### What would make a demo dishonest
+
+Replaying only the cases that pass, editing a diff until the gate agrees, or
+showing a comment without the decision record that produced it. The set above
+includes three blocks and an abstention for that reason.
