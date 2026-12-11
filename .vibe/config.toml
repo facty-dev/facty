@@ -77,3 +77,18 @@ thinking = "high"
 max_context_length = 1048576
 auto_compact_threshold = 880000
 
+
+# Facty as a tool surface for development sessions. `facty mcp` serves the
+# same functions the CLI calls, so the two cannot answer differently. stdio:
+# the server is a child of the session, no port, no token, no secret.
+[[mcp_servers]]
+name = "facty"
+transport = "stdio"
+command = "./facty"
+args = ["mcp"]
+# The analyzer the deterministic sensor shells out to. `.cache/` is
+# machine-local and gitignored, so this path is valid only in this checkout.
+env = { FACTY_PMAT_BIN = ".cache/bin/pmat" }
+# A whole-repo complexity run is seconds, not milliseconds; 60s is tight on a
+# large checkout.
+tool_timeout_sec = 120.0
