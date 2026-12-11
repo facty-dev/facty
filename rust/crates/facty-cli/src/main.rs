@@ -7,6 +7,7 @@
 mod adopt;
 mod calibrate;
 mod hook;
+mod mcp;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -165,6 +166,13 @@ enum Cmd {
     },
     /// The harness hook handler: JSON on stdin, a decision on stdout
     Hook,
+    /// Serve this binary as an MCP server on stdio: newline-delimited JSON-RPC
+    Mcp,
+    /// Deterministic sensing: mechanical facts from an external analyzer
+    Senses {
+        #[command(subcommand)]
+        cmd: SensesCmd,
+    },
     /// Explain a recorded decision: the verdict, why, what was checked, and the trace
     Explain { decision: PathBuf },
     /// Signing keys (Ed25519) for bundle signatures
@@ -514,6 +522,24 @@ enum AuthorCmd {
 }
 
 #[derive(Subcommand)]
+enum SensesCmd {
+    /// Complexity and debt facts from pmat: a parser counted them, no model
+    Pmat {
+        /// Repository to analyze
+        #[arg(long)]
+        repo: PathBuf,
+        /// Write the facts here (default: stdout)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// The analyzer binary (default: FACTY_PMAT_BIN, else `pmat` on PATH)
+        #[arg(long)]
+        bin: Option<PathBuf>,
+    },
+    /// Which deterministic sensors this binary can reach
+    List,
+}
+
+#[derive(Subcommand)]
 enum StoreCmd {
     /// Create a store repo (git init + .gitignore + initial commit)
     Init { dir: PathBuf },
@@ -575,7 +601,6 @@ const LEGACY_COMMANDS: &[&str] = &[
     "interview",
     "load-facts",
     "log",
-    "mcp",
     "metrics",
     "prove",
     "query",
@@ -896,6 +921,50 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Mcp => {
+            mcp::serve()?;
+            Ok(())
+        }
+        Cmd::Senses { cmd } => match cmd {
+            SensesCmd::List => {
+                let pmat = facty_gate::pmat::Pmat::from_env();
+                if pmat.available() {
+                    println!("pmat\tavailable\t{}", pmat.bin.display());
+                } else {
+                    println!("pmat\tmissing\t{}", pmat.bin.display());
+                    eprintln!(
+                        "hint: put pmat on PATH or set FACTY_PMAT_BIN; \
+                         without it the mechanical sensor returns no facts"
+                    );
+                }
+                Ok(())
+            }
+            SensesCmd::Pmat { repo, out, bin } => {
+                let pmat = match bin {
+                    Some(bin) => facty_gate::pmat::Pmat::with_bin(bin),
+                    None => facty_gate::pmat::Pmat::from_env(),
+                };
+                let facts = facty_gate::pmat::facts(&pmat, &repo)?;
+                let text = serde_json::to_string_pretty(&facts)?;
+                match &out {
+                    Some(path) => std::fs::write(path, format!("{text}\n"))
+                        .with_context(|| format!("write {}", path.display()))?,
+                    None => println!("{text}"),
+                }
+                let census = facts
+                    .iter()
+                    .filter(|f| f.kind.as_deref() == Some("sensor-census"))
+                    .count();
+                eprintln!(
+                    "{} fact(s) from {} ({} census) over {}",
+                    facts.len(),
+                    pmat.bin.display(),
+                    census,
+                    repo.display()
+                );
+                Ok(())
+            }
+        },
         Cmd::Hook => {
             // Fail open, always: an unreadable payload or a hook-side bug must
             // never block the agent. Nothing here may panic.

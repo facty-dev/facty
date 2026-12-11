@@ -197,8 +197,20 @@ schema = ontology, enforced on every write).
 ./facty keys init|list               # Ed25519 keys in ~/.facty/keys (never committed)
 ./facty bundle sign|verify <dir>     # the signed-bundle gate (ADR-0006)
 ./facty case|store|target|ontology|author ...   # the factory surface
+./facty senses pmat --repo <dir> [--out f]  # deterministic sensing: complexity + debt facts
+./facty senses list                  # which mechanical sensors this binary can reach
+./facty mcp                          # MCP server on stdio (tools/list, tools/call)
 ./facty hook                         # the harness hook handler (JSON on stdin)
 ```
+
+`senses` is the mechanical half of sensing, the counterpart to `sense.rs`:
+an external analyzer counts, nothing is inferred, every fact carries
+`confidence: 1.0` and a `source` naming the tool and version. Facts are
+repo-relative and carry no `observedAt`, so two runs over the same tree are
+byte-identical. A missing analyzer is an error, never a clean tree, and each
+run emits a `sensor-census` fact so a rule can tell "measured and clean" from
+"not measured". Set `FACTY_PMAT_BIN` to pin the analyzer. The MCP server calls
+the same functions the CLI does, so the two surfaces cannot drift.
 
 ```bash
 make build / test / lint    # cargo build --release / test --workspace / fmt+clippy

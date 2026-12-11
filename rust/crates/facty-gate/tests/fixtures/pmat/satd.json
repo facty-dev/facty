@@ -1,0 +1,43 @@
+{
+  "total_files": 6,
+  "total_violations": 15,
+  "violations_listed": 10,
+  "violations_truncated": true,
+  "files_discovered": 54,
+  "files_analyzed": 53,
+  "census_balances": true,
+  "files_unaccounted": 0,
+  "files_not_read": {
+    "total": 1,
+    "tests": 1,
+    "out_of_scope": 0,
+    "minified_or_vendor": 0,
+    "too_large": 0,
+    "unreadable": 0,
+    "oversized": []
+  },
+  "summary": "Found 15 SATD violations in 6 files (analysed 53 of 54 file(s) walked; 1 file(s) not read: 1 test (use --include-tests))",
+  "violations": [
+    {
+      "file": "./_compat/shared.py",
+      "line": 187,
+      "type": "Requirement",
+      "message": "TODO: remove this function once the required version of Pydantic fully",
+      "severity": "Low"
+    },
+    {
+      "file": "./_compat/shared.py",
+      "line": 199,
+      "type": "Requirement",
+      "message": "TODO: remove this function once the required version of Pydantic fully",
+      "severity": "Low"
+    },
+    {
+      "file": "./_compat/v2.py",
+      "line": 58,
+      "type": "Requirement",
+      "message": "TODO: remove when this is merged (or equivalent): https://github.com/pydantic/pydantic/pull/12841",
+      "severity": "Low"
+    }
+  ]
+}

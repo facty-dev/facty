@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+facty-model = { path = "../facty-model" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 regex = "1"

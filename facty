@@ -3,7 +3,7 @@
 #   cargo build --release --manifest-path rust/Cargo.toml
 #
 # The Python implementation still owns the commands the port has not reached
-# (sense, ingest, turn, interview, serve, mcp, hooks); it lives at
+# (sense, ingest, turn, interview, serve, hooks); it lives at
 # ./facty-legacy and is scheduled for removal as those slices land.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"

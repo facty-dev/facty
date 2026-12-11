@@ -1,0 +1,63 @@
+{
+  "summary": {
+    "total_files": 54,
+    "total_functions": 517,
+    "median_cyclomatic": 1.0,
+    "median_cognitive": 0.0,
+    "max_cyclomatic": 225,
+    "max_cognitive": 255,
+    "p90_cyclomatic": 8,
+    "p90_cognitive": 19,
+    "technical_debt_hours": 1348.25
+  },
+  "violations": [
+    {
+      "severity": "warning",
+      "rule": "cognitive-complexity",
+      "message": "Cognitive complexity of 18 exceeds recommended complexity of 15",
+      "value": 18,
+      "threshold": 15,
+      "file": "./_body_limit.py",
+      "line": 39,
+      "function": "get_body_limit_error"
+    },
+    {
+      "severity": "warning",
+      "rule": "cognitive-complexity",
+      "message": "Cognitive complexity of 16 exceeds recommended complexity of 15",
+      "value": 16,
+      "threshold": 15,
+      "file": "./_compat/shared.py",
+      "line": 113,
+      "function": "field_annotation_is_scalar_sequence"
+    },
+    {
+      "severity": "error",
+      "rule": "cognitive-complexity",
+      "message": "Cognitive complexity of 35 exceeds maximum allowed complexity of 30",
+      "value": 35,
+      "threshold": 30,
+      "file": "./_compat/shared.py",
+      "line": 210,
+      "function": "annotation_is_pydantic_v1"
+    }
+  ],
+  "files_analyzed": 54,
+  "files_discovered": 55,
+  "files_not_analyzed": {
+    "total": 1,
+    "no_complexity_analyzer": {
+      "typed": 1
+    },
+    "supported_but_unmeasured": {},
+    "excluded_by_ignore_rules": {}
+  },
+  "analysis_provenance": {
+    "ast": 0,
+    "heuristic": 54,
+    "heuristic_include_fragment": 0,
+    "heuristic_fallback": 0,
+    "unrecorded": 0,
+    "files_analyzed": 54
+  }
+}
