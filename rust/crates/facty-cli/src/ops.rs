@@ -70,6 +70,63 @@ pub const OPS: &[Op] = &[
         mcp: true,
         run: senses_list,
     },
+    Op {
+        name: "why",
+        cli: &["why"],
+        summary: "Explain a case in plain language: the verdict, the chain of conclusions that \
+                  produced it, and the questions still worth asking. Read-only; the same \
+                  artifacts always print the same words.",
+        params: &[
+            Param {
+                name: "case",
+                description: "Case id",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "phase",
+                description: "Investigation phase (default 1)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "store",
+                description: "Case store directory (default .facty-store)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: why,
+    },
+    Op {
+        name: "diagnose",
+        cli: &["diagnose"],
+        summary: "Why a rule did not fire: per rule, how many facts matched each of its \
+                  conditions. The feedback an authoring loop needs to fix a pack.",
+        params: &[
+            Param {
+                name: "case",
+                description: "Case id",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "phase",
+                description: "Investigation phase (default 1)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "store",
+                description: "Case store directory (default .facty-store)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: diagnose,
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Op> {
@@ -144,6 +201,38 @@ fn senses_pmat(args: &Value) -> Result<String, String> {
     let facts =
         facty_gate::pmat::facts(&pmat, std::path::Path::new(&repo)).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&facts).map_err(|e| e.to_string())
+}
+
+/// Load a case and run one phase in memory, without committing anything.
+fn run_case(
+    args: &Value,
+) -> Result<
+    (
+        facty_engine::Pack,
+        facty_engine::State,
+        facty_engine::RunResult,
+    ),
+    String,
+> {
+    let case = text_arg(args, "case")?;
+    let phase = optional_arg(args, "phase").unwrap_or_else(|| "1".to_string());
+    let store_dir = optional_arg(args, "store").unwrap_or_else(|| ".facty-store".to_string());
+    let store =
+        facty_store::Store::open(std::path::Path::new(&store_dir)).map_err(|e| e.to_string())?;
+    let files = store.read_case(&case).map_err(|e| e.to_string())?;
+    let mut state = files.state();
+    let result = facty_engine::run_phase(&files.pack, &mut state, &case, &phase);
+    Ok((files.pack, state, result))
+}
+
+fn why(args: &Value) -> Result<String, String> {
+    let (pack, state, result) = run_case(args)?;
+    Ok(crate::render::why(&pack, &state, &result))
+}
+
+fn diagnose(args: &Value) -> Result<String, String> {
+    let (pack, state, _) = run_case(args)?;
+    Ok(crate::render::diagnose(&pack, &state))
 }
 
 #[cfg(test)]

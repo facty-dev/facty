@@ -9,6 +9,7 @@ mod calibrate;
 mod hook;
 mod mcp;
 mod ops;
+mod render;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -179,6 +180,24 @@ enum Cmd {
         /// Machine-readable table
         #[arg(long)]
         json: bool,
+    },
+    /// Explain a case in plain language: the verdict, the chain, and what to ask next
+    Why {
+        /// Case id
+        case: String,
+        #[arg(long, default_value = "1")]
+        phase: String,
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
+    },
+    /// Why a rule did not fire: per rule, how many facts matched each condition
+    Diagnose {
+        /// Case id
+        case: String,
+        #[arg(long, default_value = "1")]
+        phase: String,
+        #[arg(long, default_value = ".facty-store")]
+        store: PathBuf,
     },
     /// Explain a recorded decision: the verdict, why, what was checked, and the trace
     Explain { decision: PathBuf },
@@ -984,6 +1003,32 @@ fn main() -> Result<()> {
                     println!("facty {path}\t{mcp}\t{}", op["name"].as_str().unwrap_or(""));
                 }
             }
+            Ok(())
+        }
+        Cmd::Why { case, phase, store } => {
+            let body = ops::run(
+                "why",
+                &serde_json::json!({
+                    "case": case,
+                    "phase": phase,
+                    "store": store.to_string_lossy(),
+                }),
+            )
+            .map_err(|e| anyhow::anyhow!(e))?;
+            print!("{body}");
+            Ok(())
+        }
+        Cmd::Diagnose { case, phase, store } => {
+            let body = ops::run(
+                "diagnose",
+                &serde_json::json!({
+                    "case": case,
+                    "phase": phase,
+                    "store": store.to_string_lossy(),
+                }),
+            )
+            .map_err(|e| anyhow::anyhow!(e))?;
+            print!("{body}");
             Ok(())
         }
         Cmd::Hook => {

@@ -166,12 +166,22 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_list_names_both_sensors_with_a_schema() {
+    fn the_tool_list_is_rendered_from_the_registry() {
         let reply = respond(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         let tools = reply["result"]["tools"].as_array().unwrap();
         let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["facty_senses_pmat", "facty_senses_list"]);
-        assert_eq!(tools[0]["inputSchema"]["required"][0], "repo");
+        assert_eq!(
+            names,
+            [
+                "facty_senses_pmat",
+                "facty_senses_list",
+                "facty_why",
+                "facty_diagnose"
+            ]
+        );
+        // The schema comes from the declared parameters, not from this file.
+        assert_eq!(tools[0]["inputSchema"]["required"], json!(["repo"]));
+        assert_eq!(tools[2]["inputSchema"]["required"], json!(["case"]));
     }
 
     #[test]

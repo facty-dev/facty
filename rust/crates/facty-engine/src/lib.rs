@@ -113,6 +113,9 @@ pub struct RunResult {
     pub events: Vec<String>,
     pub recommended: Option<String>,
     pub winner: Option<String>,
+    /// The questions still worth asking, in the order they should be asked:
+    /// what still splits the surviving hypotheses, then priority, then id.
+    pub questions: Vec<Question>,
 }
 
 // ── condition matching (the in-process replacement for the WOQL compiler) ───
@@ -760,6 +763,7 @@ pub fn run_phase(pack: &Pack, state: &mut State, case: &str, phase: &str) -> Run
         events: constraint_events,
         recommended,
         winner,
+        questions,
     }
 }
 

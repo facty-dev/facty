@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 facty-bundle = { path = "../facty-bundle" }
+facty-model = { path = "../facty-model" }
 facty-engine = { path = "../facty-engine" }
 facty-store = { path = "../facty-store" }
 facty-git = { path = "../facty-git" }
