@@ -192,6 +192,39 @@ Order: run ids and labels (done in the lab harness), a `pr` arm in `bench-rs`
 that consumes the same corpus, then the auto-merge rehearsal on
 `facty-dev/lab-express`, then the public fork.
 
+### Auto-merge and the target repository's own CI
+
+Merging is on by default (PO, 2026-12-11). Adopting the gate should mean the
+verdict means something, so `.facty/auto-merge.json` is an opt-*out*
+(`{"enabled": false}`), not an opt-in. A file that cannot be parsed also
+disables merging.
+
+That makes the boundary with the target's CI the important design question, and
+the answer is a layer, not a replacement:
+
+- **Before merging**, facty reads the head commit's check runs and commit
+  statuses. Any failure, cancellation, timeout, or still-running check means no
+  merge, whatever the verdict says. The repository's own rules win.
+- **The gate's own check is excluded by name** (`--ignore-check`), because it is
+  running while it decides. Without that, the gate would refuse itself forever.
+- **`--ignore-ci`** exists for a repository where facty is the only check, and
+  it is a deliberate, named choice rather than a default.
+- **Permissions**: the workflow needs `checks: read` and `statuses: read` in
+  addition to `contents: write` and `pull-requests: write`. Missing them
+  produces a 403, which the gate treats as a refusal — correctly.
+
+What facty never does: run the target's CI, require its jobs, or reinterpret a
+red build as a pass. If a maintainer's suite fails, the pull request waits.
+
+**Cold start could read CI, though.** Not to gate, but to learn: `adopt` could
+read `.github/workflows/*` and the branch protection settings to discover test
+commands, the check names a merge will be judged by, and language/tooling
+hints. That would sharpen induction (where tests start, which commands run) and
+make the adoption report name the checks facty will defer to. Reading is not
+coupling: nothing is executed, nothing is required, and a repository with no CI
+behaves exactly as today. It is a candidate for the S7 follow-up, measured
+against the current induction before it ships.
+
 ### What would make a demo dishonest
 
 Replaying only the cases that pass, editing a diff until the gate agrees, or
