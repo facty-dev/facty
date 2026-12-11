@@ -8,6 +8,7 @@ mod adopt;
 mod calibrate;
 mod hook;
 mod mcp;
+mod ops;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -172,6 +173,12 @@ enum Cmd {
     Senses {
         #[command(subcommand)]
         cmd: SensesCmd,
+    },
+    /// The operation registry: every operation, its CLI path, and whether a model may call it
+    Ops {
+        /// Machine-readable table
+        #[arg(long)]
+        json: bool,
     },
     /// Explain a recorded decision: the verdict, why, what was checked, and the trace
     Explain { decision: PathBuf },
@@ -927,44 +934,58 @@ fn main() -> Result<()> {
         }
         Cmd::Senses { cmd } => match cmd {
             SensesCmd::List => {
-                let pmat = facty_gate::pmat::Pmat::from_env();
-                if pmat.available() {
-                    println!("pmat\tavailable\t{}", pmat.bin.display());
-                } else {
-                    println!("pmat\tmissing\t{}", pmat.bin.display());
-                    eprintln!(
-                        "hint: put pmat on PATH or set FACTY_PMAT_BIN; \
-                         without it the mechanical sensor returns no facts"
-                    );
-                }
+                let body = ops::run("senses_list", &serde_json::json!({}))
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                println!("{body}");
                 Ok(())
             }
             SensesCmd::Pmat { repo, out, bin } => {
-                let pmat = match bin {
-                    Some(bin) => facty_gate::pmat::Pmat::with_bin(bin),
-                    None => facty_gate::pmat::Pmat::from_env(),
-                };
-                let facts = facty_gate::pmat::facts(&pmat, &repo)?;
-                let text = serde_json::to_string_pretty(&facts)?;
-                match &out {
-                    Some(path) => std::fs::write(path, format!("{text}\n"))
-                        .with_context(|| format!("write {}", path.display()))?,
-                    None => println!("{text}"),
+                let mut args = serde_json::json!({"repo": repo.to_string_lossy()});
+                if let Some(bin) = &bin {
+                    args["bin"] = serde_json::json!(bin.to_string_lossy());
                 }
+                let body = ops::run("senses_pmat", &args).map_err(|e| anyhow::anyhow!(e))?;
+                match &out {
+                    Some(path) => std::fs::write(path, format!("{body}\n"))
+                        .with_context(|| format!("write {}", path.display()))?,
+                    None => println!("{body}"),
+                }
+                let facts: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
                 let census = facts
                     .iter()
-                    .filter(|f| f.kind.as_deref() == Some("sensor-census"))
+                    .filter(|f| f.get("type").and_then(|t| t.as_str()) == Some("sensor-census"))
                     .count();
                 eprintln!(
-                    "{} fact(s) from {} ({} census) over {}",
+                    "{} fact(s) ({} census) over {}",
                     facts.len(),
-                    pmat.bin.display(),
                     census,
                     repo.display()
                 );
                 Ok(())
             }
         },
+        Cmd::Ops { json } => {
+            let index = ops::index();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&index)?);
+            } else {
+                for op in index.as_array().cloned().unwrap_or_default() {
+                    let path = op["cli"]
+                        .as_array()
+                        .map(|parts| {
+                            parts
+                                .iter()
+                                .filter_map(|v| v.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default();
+                    let mcp = if op["mcp"] == true { "mcp" } else { "-" };
+                    println!("facty {path}\t{mcp}\t{}", op["name"].as_str().unwrap_or(""));
+                }
+            }
+            Ok(())
+        }
         Cmd::Hook => {
             // Fail open, always: an unreadable payload or a hook-side bug must
             // never block the agent. Nothing here may panic.

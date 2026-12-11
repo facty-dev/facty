@@ -16,74 +16,55 @@ use std::io::{BufRead, Write};
 
 use serde_json::{Value, json};
 
-/// The tools this server exposes. Kept short on purpose: every schema is
-/// resident in the caller's context on every turn.
+use crate::ops;
+
+/// The tools this server exposes, generated from the operation registry.
+///
+/// Every schema here is resident in the caller's context on every turn, so the
+/// list stays short by policy: read-only operations a model may call. The
+/// registry decides which those are; this file only renders them.
 fn tools() -> Value {
-    json!([
-        {
-            "name": "facty_senses_pmat",
-            "description": "Deterministic sensing over a repository: function complexity and \
-                            self-admitted debt, returned as typed facts. A parser counted these; \
-                            no model was involved. Use before reasoning about a diff, and treat \
-                            a missing sensor-census fact as 'not measured', not 'clean'.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "repo": {
-                        "type": "string",
-                        "description": "Repository directory to analyze"
-                    },
-                    "bin": {
-                        "type": "string",
-                        "description": "Analyzer binary path (default: FACTY_PMAT_BIN, then pmat on PATH)"
-                    }
-                },
-                "required": ["repo"]
-            }
-        },
-        {
-            "name": "facty_senses_list",
-            "description": "Which deterministic sensors this binary can reach, and whether the \
-                            analyzer is installed.",
-            "inputSchema": {"type": "object", "properties": {}}
-        }
-    ])
+    let tools: Vec<Value> = ops::OPS
+        .iter()
+        .filter(|op| op.mcp)
+        .map(|op| {
+            let properties: serde_json::Map<String, Value> = op
+                .params
+                .iter()
+                .map(|p| {
+                    (
+                        p.name.to_string(),
+                        json!({"type": p.kind, "description": p.description}),
+                    )
+                })
+                .collect();
+            let required: Vec<&str> = op
+                .params
+                .iter()
+                .filter(|p| p.required)
+                .map(|p| p.name)
+                .collect();
+            json!({
+                "name": format!("facty_{}", op.name),
+                "description": op.summary,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": required,
+                }
+            })
+        })
+        .collect();
+    json!(tools)
 }
 
+/// Run a tool through the registry, so this server and the CLI share one
+/// handler per operation rather than one each.
 fn call_tool(name: &str, args: &Value) -> Result<String, String> {
-    match name {
-        "facty_senses_list" => {
-            let pmat = facty_gate::pmat::Pmat::from_env();
-            Ok(if pmat.available() {
-                format!("pmat\tavailable\t{}", pmat.bin.display())
-            } else {
-                format!(
-                    "pmat\tmissing\t{}\nhint: put pmat on PATH or set FACTY_PMAT_BIN",
-                    pmat.bin.display()
-                )
-            })
-        }
-        "facty_senses_pmat" => {
-            let repo = args
-                .get("repo")
-                .and_then(|v| v.as_str())
-                .ok_or("`repo` is required")?;
-            let pmat = match args.get("bin").and_then(|v| v.as_str()) {
-                Some(bin) => facty_gate::pmat::Pmat::with_bin(bin),
-                None => facty_gate::pmat::Pmat::from_env(),
-            };
-            if !pmat.available() {
-                return Err(format!(
-                    "{} is not runnable: no facts produced (the sensor is not installed, \
-                     which is not the same as a clean tree)",
-                    pmat.bin.display()
-                ));
-            }
-            let facts = facty_gate::pmat::facts(&pmat, std::path::Path::new(repo))
-                .map_err(|e| e.to_string())?;
-            serde_json::to_string_pretty(&facts).map_err(|e| e.to_string())
-        }
-        other => Err(format!("unknown tool: {other}")),
+    let op_name = name.strip_prefix("facty_").unwrap_or(name);
+    match ops::find(op_name) {
+        Some(op) if op.mcp => ops::run(op_name, args),
+        _ => Err(format!("unknown tool: {name}")),
     }
 }
 

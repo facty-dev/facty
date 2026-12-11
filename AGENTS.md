@@ -200,6 +200,7 @@ schema = ontology, enforced on every write).
 ./facty senses pmat --repo <dir> [--out f]  # deterministic sensing: complexity + debt facts
 ./facty senses list                  # which mechanical sensors this binary can reach
 ./facty mcp                          # MCP server on stdio (tools/list, tools/call)
+./facty ops [--json]                 # the operation registry: CLI path + whether a model may call it
 ./facty hook                         # the harness hook handler (JSON on stdin)
 ```
 
@@ -209,8 +210,19 @@ an external analyzer counts, nothing is inferred, every fact carries
 repo-relative and carry no `observedAt`, so two runs over the same tree are
 byte-identical. A missing analyzer is an error, never a clean tree, and each
 run emits a `sensor-census` fact so a rule can tell "measured and clean" from
-"not measured". Set `FACTY_PMAT_BIN` to pin the analyzer. The MCP server calls
-the same functions the CLI does, so the two surfaces cannot drift.
+"not measured". Set `FACTY_PMAT_BIN` to pin the analyzer.
+
+**One operation is declared once.** `rust/crates/facty-cli/src/ops.rs` holds the
+registry: name, summary, parameters, CLI path, and whether a model may call it.
+`facty mcp` renders `tools/list` from it and the CLI dispatches through it, so
+the two surfaces share one handler per operation instead of one each. `facty
+ops [--json]` prints the table, and `cargo test -p facty-cli --test ops_parity`
+drives the built binary to prove the tool list matches the registry and that
+both surfaces return the same bytes.
+
+The direction is enforced one way: every MCP operation must be reachable on the
+CLI, never the reverse. A test demanding symmetry would put merging on the
+model's tool list, which is the one capability that must stay off it.
 
 ```bash
 make build / test / lint    # cargo build --release / test --workspace / fmt+clippy
