@@ -9,8 +9,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use facty_model::{
-    Condition, Constraint, Derivation, Fact, FactTemplate, Hypothesis, Question, Ranking, Rule,
-    Verdict, W_CLAIMS, W_PRIOR, W_SUPPORT,
+    Action, Condition, Constraint, Derivation, Fact, FactTemplate, Hypothesis, Question, Ranking,
+    Rule, Verdict, W_CLAIMS, W_PRIOR, W_SUPPORT,
 };
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -252,99 +252,130 @@ fn fact_from_template(template: &FactTemplate, rule_id: &str) -> Fact {
     }
 }
 
+/// One combination of premises: the cartesian product of each condition's
+/// candidate facts.
+///
+/// Conditions are independent existence patterns — each row binds one fact per
+/// condition — so the match set is their product. Cross-condition variables are
+/// not unified; a `var` means "bind any".
+fn expand_matches(rule: &Rule, facts: &BTreeMap<String, Fact>) -> Vec<Vec<String>> {
+    let mut combos: Vec<Vec<String>> = vec![Vec::new()];
+    for cond in &rule.when {
+        let ids = candidate_ids(cond, facts);
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let mut next = Vec::with_capacity(combos.len() * ids.len());
+        for combo in &combos {
+            for id in &ids {
+                let mut extended = combo.clone();
+                extended.push(id.clone());
+                next.push(extended);
+            }
+        }
+        combos = next;
+    }
+    combos
+}
+
+/// What a round produced, threaded through the dispatcher so a rule's effects
+/// are recorded in one place.
+#[derive(Default)]
+struct Effects {
+    derived: Vec<String>,
+    events: Vec<String>,
+    changed: bool,
+}
+
+/// Apply one action of a firing rule. `changed` is what advances the fixpoint:
+/// only a new fact counts, because re-deriving the same fact is a no-op.
+fn apply_action(
+    action: &Action,
+    rule: &Rule,
+    premises: &[String],
+    state: &mut State,
+    effects: &mut Effects,
+) {
+    match action.op.as_str() {
+        "derive" => {
+            let Some(template) = &action.fact else {
+                return;
+            };
+            if state.facts.contains_key(&template.id) {
+                return;
+            }
+            state
+                .facts
+                .insert(template.id.clone(), fact_from_template(template, &rule.id));
+            let did = derivation_id(&rule.id, premises);
+            if !state.derivations.contains_key(&did) {
+                state.derivations.insert(
+                    did.clone(),
+                    Derivation {
+                        id: did,
+                        fact: template.id.clone(),
+                        rule: rule.id.clone(),
+                        via: premises.to_vec(),
+                    },
+                );
+            }
+            effects.derived.push(template.id.clone());
+            effects.changed = true;
+        }
+        "raise" => {
+            effects.events.push(format!(
+                "raise {} by {}",
+                action.hypotheses.join(","),
+                rule.id
+            ));
+        }
+        "open" => {
+            let Some(question) = &action.question else {
+                return;
+            };
+            let open = Question {
+                id: question.id.clone(),
+                text: question.text.clone(),
+                slot: question.slot.clone(),
+                mandatory: question.mandatory,
+                priority: Some(question.priority.unwrap_or(99)),
+                status: Some("open".into()),
+                raised_by: question
+                    .raised_by
+                    .clone()
+                    .or_else(|| Some(format!("rule:{}", rule.id))),
+                discriminates: question.discriminates.clone(),
+            };
+            state.open_questions.insert(open.id.clone(), open);
+            effects
+                .events
+                .push(format!("open {} by {}", question.id, rule.id));
+        }
+        _ => {}
+    }
+}
+
 fn forward_chain(pack: &Pack, state: &mut State) -> (Vec<String>, Vec<String>) {
-    let mut derived: Vec<String> = Vec::new();
-    let mut events: Vec<String> = Vec::new();
-    let mut changed = true;
+    let mut effects = Effects::default();
     let mut rounds = 0;
-    while changed {
-        changed = false;
+    loop {
+        effects.changed = false;
         rounds += 1;
         if rounds > 1_000 {
             break; // safety valve; a valid pack converges far sooner
         }
         for rule in &pack.rules {
-            // Conditions are independent existence patterns; each row binds
-            // one fact per condition, so the match set is their product.
-            let mut combos: Vec<Vec<String>> = vec![Vec::new()];
-            for cond in &rule.when {
-                let ids = candidate_ids(cond, &state.facts);
-                if ids.is_empty() {
-                    combos.clear();
-                    break;
-                }
-                let mut next = Vec::with_capacity(combos.len() * ids.len());
-                for combo in &combos {
-                    for id in &ids {
-                        let mut extended = combo.clone();
-                        extended.push(id.clone());
-                        next.push(extended);
-                    }
-                }
-                combos = next;
-            }
-            for premises in combos {
+            for premises in expand_matches(rule, &state.facts) {
                 for action in &rule.then {
-                    match action.op.as_str() {
-                        "derive" => {
-                            let Some(template) = &action.fact else {
-                                continue;
-                            };
-                            if state.facts.contains_key(&template.id) {
-                                continue;
-                            }
-                            state.facts.insert(
-                                template.id.clone(),
-                                fact_from_template(template, &rule.id),
-                            );
-                            let did = derivation_id(&rule.id, &premises);
-                            if !state.derivations.contains_key(&did) {
-                                state.derivations.insert(
-                                    did.clone(),
-                                    Derivation {
-                                        id: did,
-                                        fact: template.id.clone(),
-                                        rule: rule.id.clone(),
-                                        via: premises.clone(),
-                                    },
-                                );
-                            }
-                            derived.push(template.id.clone());
-                            changed = true;
-                        }
-                        "raise" => {
-                            events.push(format!(
-                                "raise {} by {}",
-                                action.hypotheses.join(","),
-                                rule.id
-                            ));
-                        }
-                        "open" => {
-                            if let Some(question) = &action.question {
-                                let open = Question {
-                                    id: question.id.clone(),
-                                    text: question.text.clone(),
-                                    slot: question.slot.clone(),
-                                    mandatory: question.mandatory,
-                                    priority: Some(question.priority.unwrap_or(99)),
-                                    status: Some("open".into()),
-                                    raised_by: question
-                                        .raised_by
-                                        .clone()
-                                        .or_else(|| Some(format!("rule:{}", rule.id))),
-                                    discriminates: question.discriminates.clone(),
-                                };
-                                state.open_questions.insert(open.id.clone(), open);
-                                events.push(format!("open {} by {}", question.id, rule.id));
-                            }
-                        }
-                        _ => {}
-                    }
+                    apply_action(action, rule, &premises, state, &mut effects);
                 }
             }
         }
+        if !effects.changed {
+            break;
+        }
     }
-    (derived, events)
+    (effects.derived, effects.events)
 }
 
 /// Near-miss diagnostics: for every rule that never fired, how many facts
