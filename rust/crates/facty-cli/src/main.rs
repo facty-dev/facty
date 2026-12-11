@@ -760,8 +760,8 @@ fn main() -> Result<()> {
                 // facty is a layer on top of the repository's own checks, not a
                 // replacement: a red or unfinished CI means no merge, whatever
                 // the verdict says.
-                if !ignore_ci {
-                    if let Some(head) = pr.head.clone() {
+                if !ignore_ci && let Some(head) = pr.head.clone() {
+                    {
                         match forge.checks(&repo, &head.sha) {
                             Ok(ci) => {
                                 let ci = facty_forge::CiState {
