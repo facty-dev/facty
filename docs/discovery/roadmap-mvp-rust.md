@@ -225,6 +225,35 @@ coupling: nothing is executed, nothing is required, and a repository with no CI
 behaves exactly as today. It is a candidate for the S7 follow-up, measured
 against the current induction before it ships.
 
+### Staging: the bench corpus through real pull requests (2026-12-12)
+
+First staging run, `staging-01`, against `facty-dev/lab-express`: three express
+cases replayed as real pull requests, every pull request labelled
+`facty-run-staging-01`, rows written in the bench schema.
+
+| Case | Local bench | GitHub staging | Expected |
+|---|---|---|---|
+| express#3216 (clean) | ready | ready | ready |
+| ex-4855 (description vs diff) | blocked | blocked | blocked |
+| ex-5551 (description vs diff) | blocked | blocked | blocked |
+
+Three of three match. That is the point of the split: `facty-bench` stays the
+public benchmark, with the corpus and the harness but no private artifacts;
+`facty-lab` holds the staging runs, the mirrors and the evidence. The measurement
+is the same at both layers because the case carries everything — the diff, the
+description, and the expectation.
+
+Two caveats worth keeping in view. The local arm replays pinned claims while
+staging senses live, so a case can differ on a model misread rather than a rule;
+the staging run should therefore be repeated before a disagreement is blamed on
+the code. And until 2026-12-12 the mirror reviewed the v0.1.0 release, which is
+not staging at all; it now builds `main`, so a case that passes here has passed
+the code that is about to ship.
+
+Next: widen `staging-01` to the full express corpus, add `lab-nest`, and record
+the drift between local and staging per run. A run that disagrees with itself
+across layers is the most useful signal the bench can produce.
+
 ### What would make a demo dishonest
 
 Replaying only the cases that pass, editing a diff until the gate agrees, or
