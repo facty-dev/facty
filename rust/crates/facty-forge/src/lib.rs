@@ -317,18 +317,16 @@ impl Forge {
             &format!("/repos/{repo}/commits/{sha}/status"),
             "application/vnd.github+json",
         )?;
-        let runs: serde_json::Value = serde_json::from_str(&runs).map_err(|source| {
-            ForgeError::Json {
+        let runs: serde_json::Value =
+            serde_json::from_str(&runs).map_err(|source| ForgeError::Json {
                 url: self.url(&format!("/repos/{repo}/commits/{sha}/check-runs")),
                 source,
-            }
-        })?;
-        let status: serde_json::Value = serde_json::from_str(&status).map_err(|source| {
-            ForgeError::Json {
+            })?;
+        let status: serde_json::Value =
+            serde_json::from_str(&status).map_err(|source| ForgeError::Json {
                 url: self.url(&format!("/repos/{repo}/commits/{sha}/status")),
                 source,
-            }
-        })?;
+            })?;
         Ok(classify_checks(&runs, &status))
     }
 
@@ -421,7 +419,8 @@ pub fn classify_checks(check_runs: &serde_json::Value, status: &serde_json::Valu
             let name = run["name"].as_str().unwrap_or("check").to_string();
             match run["status"].as_str().unwrap_or("") {
                 "completed" => match run["conclusion"].as_str().unwrap_or("") {
-                    "failure" | "cancelled" | "timed_out" | "action_required" | "startup_failure" => {
+                    "failure" | "cancelled" | "timed_out" | "action_required"
+                    | "startup_failure" => {
                         state.failing.push(name);
                     }
                     _ => {}
