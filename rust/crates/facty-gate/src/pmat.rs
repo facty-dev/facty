@@ -51,14 +51,17 @@ impl Pmat {
         let bin = std::env::var_os("FACTY_PMAT_BIN")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("pmat"));
-        let mut pmat = Self { bin, version: None };
+        let mut pmat = Self {
+            bin: resolve_bin(bin),
+            version: None,
+        };
         pmat.version = pmat.probe_version();
         pmat
     }
 
     pub fn with_bin(bin: impl Into<PathBuf>) -> Self {
         let mut pmat = Self {
-            bin: bin.into(),
+            bin: resolve_bin(bin.into()),
             version: None,
         };
         pmat.version = pmat.probe_version();
@@ -243,6 +246,21 @@ pub fn facts_from_satd(root: &Path, text: &str, source: &str) -> Result<Vec<Fact
     Ok(facts)
 }
 
+/// A relative path with a directory component breaks the moment the analyzer
+/// runs in another directory: `Command` resolves it against `current_dir`, so
+/// `./bin/pmat` becomes `<analyzed-dir>/bin/pmat`. Pin it to an absolute path
+/// once, at construction. A bare name such as `pmat` is left alone, because it
+/// is a `PATH` lookup rather than a file beside the caller.
+fn resolve_bin(bin: PathBuf) -> PathBuf {
+    if bin.is_relative()
+        && bin.components().count() > 1
+        && let Ok(absolute) = std::fs::canonicalize(&bin)
+    {
+        return absolute;
+    }
+    bin
+}
+
 /// Both analyzers, in a stable order.
 pub fn facts(pmat: &Pmat, root: &Path) -> Result<Vec<Fact>, GateError> {
     let mut all = pmat.complexity_facts(root)?;
@@ -336,6 +354,15 @@ mod tests {
         // The analyzer runs with cwd = root, so it reports `./`-relative paths.
         assert_eq!(relative(root, "./src/a.py"), "src/a.py");
         assert_eq!(relative(root, "src/a.py"), "src/a.py");
+    }
+
+    #[test]
+    fn a_relative_binary_path_is_pinned_so_a_directory_change_cannot_break_it() {
+        // `./Cargo.toml` exists wherever `cargo test` runs a unit test.
+        let pinned = resolve_bin(PathBuf::from("./Cargo.toml"));
+        assert!(pinned.is_absolute(), "{}", pinned.display());
+        // A bare name stays a PATH lookup.
+        assert_eq!(resolve_bin(PathBuf::from("pmat")), PathBuf::from("pmat"));
     }
 
     #[test]
