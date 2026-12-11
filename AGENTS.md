@@ -234,8 +234,6 @@ Phase vocabularies differ by surface: the decision agent uses
 - **Code changes go through the PR gate** (`auto-merge` label) — the
   coverage, test, and description-vs-diff checks are the product
   proving itself; that is where the ceremony earns its keep.
-- Either way, the commit-timing rules stand (outside business hours or
-  backdated per the host convention).
 
 ### Rust (the only implementation)
 
