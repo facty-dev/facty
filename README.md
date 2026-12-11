@@ -22,8 +22,9 @@ model in the verdict path.
 - **Every decision replays.** A verdict is a JSON document on disk: checks,
   reasons, trace. Replaying it costs zero model calls and produces the same
   bytes.
-- **Merging is opt-in and reversible.** A committed file enables it, a `ready`
-  verdict is required, and deleting the file stops it.
+- **Merging is the default, and reversible.** A `ready` verdict merges; a
+  committed file turns merging off; a red or running CI in the target repo
+  stops it whatever the verdict says.
 
 ## Why a pull request gate, and why that is a software factory
 
@@ -106,7 +107,9 @@ merged history, and the exact next commands. Step by step:
 
 ## What it will not do
 
-- Merge without `.facty/auto-merge.json`, and without a `ready` verdict.
+- Merge without a `ready` verdict, or while the repository's own checks are
+  failing or still running. Auto-merge is on by default; `.facty/auto-merge.json`
+  with `{"enabled": false}` turns it off.
 - Call a model at merge time. A missing claim makes the verdict `unproven`.
 - Decide from its own prose. The verdict is rules over evidence.
 - Pretend to cover what is not built: the investigation commands of the wider

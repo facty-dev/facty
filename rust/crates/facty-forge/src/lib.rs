@@ -32,6 +32,14 @@ pub struct PullRequest {
     pub merged_at: Option<String>,
     #[serde(default)]
     pub html_url: Option<String>,
+    /// The head commit, needed to read the repository's own checks.
+    #[serde(default)]
+    pub head: Option<Head>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Head {
+    pub sha: String,
 }
 
 impl PullRequest {
@@ -298,6 +306,32 @@ impl Forge {
         )
     }
 
+    /// What the repository's own CI says about a commit. Two endpoints: check
+    /// runs (GitHub Actions, apps) and the legacy commit statuses.
+    pub fn checks(&self, repo: &str, sha: &str) -> Result<CiState, ForgeError> {
+        let runs = self.get(
+            &format!("/repos/{repo}/commits/{sha}/check-runs?per_page=100"),
+            "application/vnd.github+json",
+        )?;
+        let status = self.get(
+            &format!("/repos/{repo}/commits/{sha}/status"),
+            "application/vnd.github+json",
+        )?;
+        let runs: serde_json::Value = serde_json::from_str(&runs).map_err(|source| {
+            ForgeError::Json {
+                url: self.url(&format!("/repos/{repo}/commits/{sha}/check-runs")),
+                source,
+            }
+        })?;
+        let status: serde_json::Value = serde_json::from_str(&status).map_err(|source| {
+            ForgeError::Json {
+                url: self.url(&format!("/repos/{repo}/commits/{sha}/status")),
+                source,
+            }
+        })?;
+        Ok(classify_checks(&runs, &status))
+    }
+
     /// Merge, but only on a `ready` verdict. This is the one function that
     /// changes a target repository, so the check lives here rather than in a
     /// caller that might forget it.
@@ -331,21 +365,82 @@ fn urlencode(name: &str) -> String {
         .replace('#', "%23")
 }
 
-/// The per-repo enable flag: `.facty/auto-merge.json` in the target checkout.
+/// Whether this repository has opted out of auto-merge.
 ///
-/// Merging is off unless this file exists and says `{"enabled": true}`. The
-/// kill switch is the same mechanism: delete the file, or set it to false, and
-/// the next `gate-pr --merge` refuses. A file that cannot be parsed is treated
-/// as disabled, because a safety switch fails closed.
+/// Merging is on by default: a repository that adopts the gate wants the gate's
+/// verdict to mean something. `.facty/auto-merge.json` turns it off with
+/// `{"enabled": false}`; a file that cannot be parsed also disables it, because
+/// a switch that cannot be read is a switch you cannot trust.
 pub fn auto_merge_enabled(repo_dir: &std::path::Path) -> bool {
     let path = repo_dir.join(".facty/auto-merge.json");
     let Ok(text) = std::fs::read_to_string(&path) else {
-        return false;
+        return true;
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return false;
-    };
-    value["enabled"].as_bool().unwrap_or(false)
+    match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(value) => value["enabled"].as_bool().unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+/// What the repository's own CI says about the head commit.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CiState {
+    pub failing: Vec<String>,
+    pub pending: Vec<String>,
+}
+
+impl CiState {
+    pub fn is_green(&self) -> bool {
+        self.failing.is_empty() && self.pending.is_empty()
+    }
+
+    /// Why the gate should not merge, in one line, or None when CI is green.
+    pub fn refusal(&self) -> Option<String> {
+        if !self.failing.is_empty() {
+            return Some(format!(
+                "the repository's own checks are failing: {}",
+                self.failing.join(", ")
+            ));
+        }
+        if !self.pending.is_empty() {
+            return Some(format!(
+                "the repository's own checks are still running: {}",
+                self.pending.join(", ")
+            ));
+        }
+        None
+    }
+}
+
+/// Classify a `check-runs` payload and a legacy `status` payload. Split out so
+/// the rule can be tested without the network.
+pub fn classify_checks(check_runs: &serde_json::Value, status: &serde_json::Value) -> CiState {
+    let mut state = CiState::default();
+    if let Some(runs) = check_runs["check_runs"].as_array() {
+        for run in runs {
+            let name = run["name"].as_str().unwrap_or("check").to_string();
+            match run["status"].as_str().unwrap_or("") {
+                "completed" => match run["conclusion"].as_str().unwrap_or("") {
+                    "failure" | "cancelled" | "timed_out" | "action_required" | "startup_failure" => {
+                        state.failing.push(name);
+                    }
+                    _ => {}
+                },
+                _ => state.pending.push(name),
+            }
+        }
+    }
+    if let Some(statuses) = status["statuses"].as_array() {
+        for entry in statuses {
+            let name = entry["context"].as_str().unwrap_or("status").to_string();
+            match entry["state"].as_str().unwrap_or("") {
+                "failure" | "error" => state.failing.push(name),
+                "pending" => state.pending.push(name),
+                _ => {}
+            }
+        }
+    }
+    state
 }
 
 #[cfg(test)]
@@ -363,6 +458,7 @@ mod tests {
             merged: false,
             merged_at: None,
             html_url: None,
+            head: None,
         };
         assert!(base.is_open());
         let mut draft = base.clone();
@@ -390,6 +486,7 @@ mod tests {
             merged: false,
             merged_at: None,
             html_url: None,
+            head: None,
         };
         assert_eq!(pr.description().0, "fix(parser): handle empty input");
         assert!(pr.description().1.contains("guard the empty case"));
@@ -416,21 +513,48 @@ mod tests {
     }
 
     #[test]
-    fn auto_merge_is_off_unless_the_flag_says_yes() {
+    fn auto_merge_is_on_unless_the_repo_opts_out() {
         let dir = std::env::temp_dir().join(format!("facty-flag-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(".facty")).unwrap();
-        // no file: off
-        assert!(!auto_merge_enabled(&dir));
-        // unparsable: off, because a safety switch fails closed
-        std::fs::write(dir.join(".facty/auto-merge.json"), "{not json").unwrap();
-        assert!(!auto_merge_enabled(&dir));
-        // present but false: off
+        // no file: on
+        assert!(auto_merge_enabled(&dir));
+        // explicit opt-out: off
         std::fs::write(dir.join(".facty/auto-merge.json"), r#"{"enabled": false}"#).unwrap();
         assert!(!auto_merge_enabled(&dir));
-        // present and true: on
+        // a switch that cannot be read is not a switch: off
+        std::fs::write(dir.join(".facty/auto-merge.json"), "{not json").unwrap();
+        assert!(!auto_merge_enabled(&dir));
+        // explicit opt-in still works
         std::fs::write(dir.join(".facty/auto-merge.json"), r#"{"enabled": true}"#).unwrap();
         assert!(auto_merge_enabled(&dir));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_repositorys_own_checks_decide_whether_to_merge() {
+        let green = classify_checks(
+            &serde_json::json!({"check_runs": [
+                {"name": "test", "status": "completed", "conclusion": "success"},
+                {"name": "lint", "status": "completed", "conclusion": "skipped"}]}),
+            &serde_json::json!({"statuses": [{"context": "ci/legacy", "state": "success"}]}),
+        );
+        assert!(green.is_green());
+        assert!(green.refusal().is_none());
+
+        let failing = classify_checks(
+            &serde_json::json!({"check_runs": [
+                {"name": "test", "status": "completed", "conclusion": "failure"}]}),
+            &serde_json::json!({"statuses": []}),
+        );
+        assert!(failing.refusal().unwrap().contains("test"));
+
+        let running = classify_checks(
+            &serde_json::json!({"check_runs": [
+                {"name": "test", "status": "in_progress"}]}),
+            &serde_json::json!({"statuses": [{"context": "legacy", "state": "pending"}]}),
+        );
+        assert!(running.refusal().unwrap().contains("still running"));
+        assert!(!running.is_green());
     }
 
     #[test]

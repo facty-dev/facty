@@ -73,47 +73,26 @@ Exit codes: `0` ready, `2` blocked or unproven, `1` something went wrong. CI
 treats a non-zero exit as a failed check, which is what you want while you are
 still watching.
 
-## 4. Enable merging
+## 4. Merging is on by default
 
-After enough comments that you trust the verdicts:
+A repository that adopts the gate gets the gate's verdict: `ready` merges,
+`blocked` and `unproven` go to a person. Opt out with:
 
 ```bash
-echo '{"enabled": true}' > .facty/auto-merge.json
+echo '{"enabled": false}' > .facty/auto-merge.json
 ```
 
-Merging needs two independent things to agree: this file says yes, and the
-verdict is `ready`. `blocked` and `unproven` always go to a person.
+Two things still stop a merge regardless of the verdict. The repository's own
+checks must be green — a failing or still-running CI means no merge, because
+facty is a layer on top of what the repository already enforces, not a
+replacement for it. And the gate's own check must be excluded from that test,
+since it is running while it decides:
 
-## Run it as a bot
+```bash
+facty gate-pr … --merge --ignore-check "Review the pull request"
+```
 
-Two ways, depending on the name you want on the comment.
-
-**The Actions bot (nothing to create).** Add
-[review-gate.yml](../.github/workflows/review-gate.yml) to your repository, set
-the `MISTRAL_API_KEY` secret, and commit the ontology `adopt` wrote
-(`.facty/ontology.json`). Every pull request gets a comment from
-`github-actions[bot]`.
-
-**A named bot (`facty[bot]`).** Create a GitHub App once, install it, and the
-same workflow comments under its name:
-
-1. GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
-   Turn the webhook off.
-2. Repository permissions: **Contents: read**, **Pull requests: write**,
-   **Metadata: read**. Nothing else is needed.
-3. Install the app on the repository.
-4. Generate a private key, then set two secrets:
-   `FACTY_APP_ID` and `FACTY_APP_PRIVATE_KEY`.
-5. Leave them unset and the workflow falls back to the Actions token, so the
-   same file works either way.
-
-Two things that bite:
-
-- `.facty/ontology.json` must be committed. A repository that ignores all of
-  `.facty/` will fail every run with "no such file".
-- A **fork** will not run a workflow added after forking until the fork owner
-  opens the Actions tab and accepts the banner. Comments on a fork therefore
-  need that one click (or a workflow that already existed there).
+Use `--ignore-ci` only where facty is the only check there is.
 
 ## 5. Stop merging
 

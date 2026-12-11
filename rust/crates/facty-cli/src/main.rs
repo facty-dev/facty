@@ -117,10 +117,18 @@ enum Cmd {
         /// Set the facty:<verdict> label
         #[arg(long)]
         label: bool,
-        /// Merge when the verdict is ready, the repo has opted in, and nothing
-        /// else objects; blocked and unproven are always refused
+        /// Merge when the verdict is ready and the repository's own checks are
+        /// green; blocked and unproven are always refused
         #[arg(long)]
         merge: bool,
+        /// Merge even when the repository's own CI is failing or running. Only
+        /// for a repository where facty is the only check.
+        #[arg(long)]
+        ignore_ci: bool,
+        /// A check to ignore when deciding whether CI is green: the gate's own
+        /// check is running while it decides. Repeatable.
+        #[arg(long = "ignore-check")]
+        ignore_checks: Vec<String>,
         /// The target checkout, read for `.facty/auto-merge.json`
         #[arg(long)]
         repo_dir: Option<PathBuf>,
@@ -690,6 +698,8 @@ fn main() -> Result<()> {
             comment,
             label,
             merge,
+            ignore_ci,
+            ignore_checks,
             repo_dir,
         } => {
             let onto = Ontology::load(&ontology)?;
@@ -743,9 +753,40 @@ fn main() -> Result<()> {
                     .unwrap_or(false);
                 if !opted_in {
                     eprintln!(
-                        "refused: auto-merge is not enabled for this repo (no .facty/auto-merge.json with \"enabled\": true)"
+                        "refused: auto-merge is disabled for this repo (.facty/auto-merge.json says enabled:false)"
                     );
                     std::process::exit(2);
+                }
+                // facty is a layer on top of the repository's own checks, not a
+                // replacement: a red or unfinished CI means no merge, whatever
+                // the verdict says.
+                if !ignore_ci {
+                    if let Some(head) = pr.head.clone() {
+                        match forge.checks(&repo, &head.sha) {
+                            Ok(ci) => {
+                                let ci = facty_forge::CiState {
+                                    failing: ci
+                                        .failing
+                                        .into_iter()
+                                        .filter(|n| !ignore_checks.contains(n))
+                                        .collect(),
+                                    pending: ci
+                                        .pending
+                                        .into_iter()
+                                        .filter(|n| !ignore_checks.contains(n))
+                                        .collect(),
+                                };
+                                if let Some(reason) = ci.refusal() {
+                                    eprintln!("refused: {reason}");
+                                    std::process::exit(2);
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("refused: could not read the repository's checks: {e}");
+                                std::process::exit(2);
+                            }
+                        }
+                    }
                 }
                 match forge.merge_if_ready(&repo, number, &decision.verdict) {
                     Ok(_) => eprintln!("merged {repo}#{number}"),
