@@ -124,6 +124,21 @@ Blocked: A code file sits outside every tree the repository has.
 - [x] **Changeset parses** — every added bracket and quote closes; all 3 file(s) parse
 - [x] **Genuine code changes (not just config)** — 3 file(s), not config-only
 - [ ] **Every changed file belongs to a known tree** — src/ajax.js
+
+### Why
+
+- **A code file sits outside every tree the repository has** — Move it under a
+  known tree, or say in the description what it is.
+
+<details><summary>Full reasoning trace</summary>
+
+- R5 fires (unexplained file): 1 source(s): src/ajax.js
+
+</details>
+
+<sub>Every verdict is a document: the decision is the run artifact, the ontology
+it was judged against is committed at `.facty/ontology.json`, and
+`facty explain decision.json` replays it without a model.</sub>
 ```
 
 `--workdir` keeps the evidence and the decision it produced:

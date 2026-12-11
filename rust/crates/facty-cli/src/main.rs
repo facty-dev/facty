@@ -324,6 +324,40 @@ fn render_review(verdict: &serde_json::Value) -> String {
     if let Some(checks) = verdict["checks"].as_array() {
         lines.extend(checks.iter().map(checklist_line));
     }
+    // Why each rule fired, with the remedy: the checklist says what was
+    // checked, this says what it means and what to do.
+    let reasons = verdict["reasons"].as_array().cloned().unwrap_or_default();
+    if !reasons.is_empty() {
+        lines.push(String::new());
+        lines.push("### Why".into());
+        lines.push(String::new());
+        for reason in &reasons {
+            let slug = reason.as_str().unwrap_or("");
+            lines.push(format!(
+                "- **{}** — {}",
+                facty_gate::reasons::title(slug),
+                facty_gate::reasons::remedy(slug)
+            ));
+        }
+    }
+    // The deterministic trace, folded so the comment stays readable but the
+    // reasoning is one click away.
+    let trace = verdict["trace"].as_array().cloned().unwrap_or_default();
+    if !trace.is_empty() {
+        lines.push(String::new());
+        lines.push("<details><summary>Full reasoning trace</summary>".into());
+        lines.push(String::new());
+        for line in &trace {
+            lines.push(format!("- {}", line.as_str().unwrap_or("")));
+        }
+        lines.push(String::new());
+        lines.push("</details>".into());
+    }
+    lines.push(String::new());
+    lines.push(
+        "<sub>Every verdict is a document: the decision is the run artifact, the          ontology it was judged against is committed at `.facty/ontology.json`,          and `facty explain decision.json` replays it without a model.</sub>"
+            .into(),
+    );
     lines.join("\n") + "\n"
 }
 
