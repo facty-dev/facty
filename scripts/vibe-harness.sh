@@ -121,7 +121,9 @@ command -v vibe >/dev/null 2>&1 || {
 VIBE_CONFIG="${VIBE_HOME:-$HOME/.vibe}/config.toml"
 if [ -f "$VIBE_CONFIG" ] && ! grep -q 'name *= *"facty"' "$VIBE_CONFIG" 2>/dev/null; then
     echo "vibe-harness: the facty MCP server is not configured, so the agent cannot read" >&2
-    echo "  the surrounding tree. To give it those tools, once:" >&2
+    echo "  the surrounding tree. The project config registers `./facty mcp`, which" >&2
+    echo "  has no built binary inside a worktree; FACTY_BIN below points it at this" >&2
+    echo "  checkout's. If a session still lacks the tools, register the server once:" >&2
     echo "    vibe mcp add facty --transport stdio --command \"$PROJECT_DIR/target/debug/facty\" --arg mcp" >&2
 fi
 
@@ -129,6 +131,19 @@ ARGS=(-p --trust --approval-policy "$POLICY" --max-turns "$TURNS" --output text)
 # The model is an environment override, not a flag: `--active-model` does not
 # exist, and a harness that guesses at flags fails before the agent starts.
 [ -n "$MODEL" ] && export VIBE_ACTIVE_MODEL="$MODEL"
+
+# The project registers `facty mcp` as a stdio server, and a worktree inherits
+# that config but not the built binary. `./facty` honours FACTY_BIN first, so
+# pointing it at this checkout's binary is what makes the typed tools (propose,
+# sense, gate) available to an agent working in a worktree.
+if [ -z "${FACTY_BIN:-}" ]; then
+    for candidate in "$PROJECT_DIR/target/release/facty" "$PROJECT_DIR/target/debug/facty"; do
+        if [ -x "$candidate" ]; then
+            export FACTY_BIN="$candidate"
+            break
+        fi
+    done
+fi
 [ -n "$AGENT" ] && ARGS+=(--agent "$AGENT")
 
 # `vibe -p` with no text reads the prompt from stdin, which is also how the

@@ -473,6 +473,15 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   the evidence into one prompt, reads the reply through the same cache, and hands
   it to the engine to accept or refuse (`facty strategy propose-slices`,
   ADR-0026). The engine is the judge; the model only offers.
+- **The harness can call facty's own tools.** `.vibe/config.toml` registers
+  `./facty mcp` as a stdio server, so a session gets the registry's ten
+  model-callable operations. One of them spends a bounded model call of its own:
+  `facty_ost_propose_slices` asks for candidate slices, the tree refuses the ones
+  that break the contract, and the answer is pinned by prompt. That is the
+  intended division on an open-ended task — the agent spends its context on the
+  work, facty answers the shaped question. `scripts/vibe-harness.sh` exports
+  `FACTY_BIN` so the server resolves inside a worktree, which has the config but
+  not the binary.
 - **Agent work is a harness, not a library call.** `facty run` loops
   `scripts/vibe-harness.sh`, which invokes the Vibe CLI (`vibe -p --trust
   --approval-policy … --max-turns …`) in the slice's worktree. The model comes

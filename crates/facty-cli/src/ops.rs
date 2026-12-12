@@ -10,6 +10,12 @@
 //! The rule the table enforces points one way. An operation marked `mcp` must
 //! also be reachable on the CLI; the reverse is deliberately false, because
 //! merging a pull request is something a model must not be able to call.
+//!
+//! Spending is not the line. A model may call an operation that makes one
+//! bounded, typed, cached model call of its own — that is the point of
+//! `ost_propose_slices`, and it is why a harness does not have to reason a
+//! proposal out in its own context. It may not call something unbounded (a code
+//! loop), something that publishes, or something that merges.
 //! `facty ops` prints the table so a test can check both directions.
 
 use serde_json::{Value, json};
@@ -341,11 +347,11 @@ pub const OPS: &[Op] = &[
     Op {
         name: "ost_propose_slices",
         cli: &["strategy", "propose-slices"],
-        summary: "Ask the model for candidate slices that would test a bet, and let the tree \
-                  judge them: a slice with no measure, or a threshold that is not a comparison, \
-                  is refused before anybody reads it. The answer is pinned by prompt, so asking \
-                  the same question about the same tree replays without a call. Writes nothing. \
-                  Not callable by a model, because it spends a budget.",
+        summary: "Ask a model for candidate slices that test a bet; the tree refuses any without \
+                  a measure or with a threshold that is not a comparison. Returns typed JSON: \
+                  accepted, refused with the reason, and wrote:false. Pinned by prompt, so the \
+                  same question replays free. Call this instead of reasoning the slices out in \
+                  your own context: it is a bounded call and the answer is cached.",
         params: &[
             Param {
                 name: "solution",
@@ -372,7 +378,7 @@ pub const OPS: &[Op] = &[
                 kind: "string",
             },
         ],
-        mcp: false,
+        mcp: true,
         run: ost_propose_slices,
     },
     Op {
@@ -657,7 +663,7 @@ fn ost_propose_slices(args: &Value) -> Result<String, String> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| root.join(".facty/claims"));
     let live = args.get("live").and_then(Value::as_bool).unwrap_or(false);
-    crate::strategy::propose_slices(&root, &text_arg(args, "solution")?, &cache, live)
+    crate::strategy::propose_slices_json(&root, &text_arg(args, "solution")?, &cache, live)
 }
 
 fn ost_spec_derive(args: &Value) -> Result<String, String> {

@@ -21,8 +21,10 @@ use crate::ops;
 /// The tools this server exposes, generated from the operation registry.
 ///
 /// Every schema here is resident in the caller's context on every turn, so the
-/// list stays short by policy: read-only operations a model may call. The
-/// registry decides which those are; this file only renders them.
+/// list stays short by policy: operations a model may call. The registry decides
+/// which those are; this file only renders them. A listed operation may spend one
+/// bounded, cached model call of its own — cheaper than the caller reasoning the
+/// same thing out inline — but never publishes, merges or runs an unbounded loop.
 fn tools() -> Value {
     let tools: Vec<Value> = ops::OPS
         .iter()
@@ -180,6 +182,7 @@ mod tests {
                 "facty_ost_experiment_create",
                 "facty_ost_evidence_attach",
                 "facty_ost_spec_derive",
+                "facty_ost_propose_slices",
                 "facty_why",
                 "facty_diagnose"
             ]
@@ -194,7 +197,9 @@ mod tests {
         // The schema comes from the declared parameters, not from this file.
         assert_eq!(tools[0]["inputSchema"]["required"], json!(["repo"]));
         assert_eq!(tools[2]["inputSchema"]["required"], json!([]));
-        assert_eq!(tools[7]["inputSchema"]["required"], json!(["case"]));
+        // `why` is index 8 now that the proposing tool sits before it.
+        assert_eq!(tools[7]["inputSchema"]["required"], json!(["solution"]));
+        assert_eq!(tools[8]["inputSchema"]["required"], json!(["case"]));
     }
 
     #[test]

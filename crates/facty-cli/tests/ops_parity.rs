@@ -176,3 +176,64 @@ fn a_tool_outside_the_registry_is_refused() {
         "a capability outside the registry must not run"
     );
 }
+
+/// A harness may ask facty for proposals, and the answer comes back as the
+/// typed document rather than as prose. This drives the real stdio server, so it
+/// sees what the harness sees: the tool is on the list, and calling it without a
+/// pinned answer fails with the flag that would fetch one, not with a shrug.
+///
+/// The judge itself is proven in `strategy`'s unit tests and was run live
+/// against a real tree; what this checks is the wiring from MCP to that code.
+#[test]
+fn a_harness_can_ask_for_proposals_over_mcp() {
+    let dir = std::env::temp_dir().join(format!("facty-mcp-propose-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch");
+
+    for args in [
+        vec!["strategy", "goal-create", "a maintainer trusts the merge"],
+        vec!["strategy", "opportunity-create", "the verdict is invisible"],
+        vec!["strategy", "solution-create", "OPP-1", "keep the decision"],
+    ] {
+        let mut command = facty();
+        command.args(&args).arg("--repo-dir").arg(&dir);
+        assert!(command.output().expect("seed the tree").status.success());
+    }
+
+    let listed = mcp(&[
+        initialize(),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    ]);
+    let tools = listed
+        .iter()
+        .find(|reply| reply["id"] == 2)
+        .and_then(|reply| reply["result"]["tools"].as_array().cloned())
+        .expect("a tools/list reply");
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "facty_ost_propose_slices"),
+        "the tool a harness asks for is on the list"
+    );
+
+    let replies = mcp(&[
+        initialize(),
+        call_tool(
+            2,
+            "facty_ost_propose_slices",
+            json!({"solution": "SOL-1", "repo": dir.to_str().unwrap()}),
+        ),
+    ]);
+    let reply = replies
+        .iter()
+        .find(|reply| reply["id"] == 2)
+        .expect("a tools/call reply");
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    let said = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        said.contains("--live") || said.contains("live=true"),
+        "an unpinned question names the flag that fetches it: {said}"
+    );
+}

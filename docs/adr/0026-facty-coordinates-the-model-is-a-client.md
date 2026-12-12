@@ -67,7 +67,17 @@ needs a framework.**
    three proposals came back as one clean object that the tree accepted without
    a repair round. A framework would sit on top of exactly that call.
 
-7. **A crate is adopted only when it beats the loop on evidence.** The criteria,
+7. **The harness calls the MCP server, and the MCP server may call a model.**
+   That is the composition worth having, and it is why `ost_propose_slices` is
+   now on the tool list. An agent working an open-ended task (writing code,
+   bootstrapping an ontology) spends its context on the task; a bounded question
+   with a shape belongs to facty's client, which answers it once, validates it
+   against the tree, and pins the answer so the next turn is free. The rule the
+   registry enforces is therefore not "no spending": it is no publishing, no
+   merging, no unbounded loop. A harness that has the typed tools gets a cheaper
+   path to the same question, and the tree still decides.
+
+8. **A crate is adopted only when it beats the loop on evidence.** The criteria,
    in order: it replays from a disk cache with no network; it validates typed
    output against a schema facty defines; it can be kept out of the verdict path;
    and it wins the same slice twice — once on facty's loop, once on its — on
@@ -93,5 +103,11 @@ needs a framework.**
   (`facty strategy propose-slices --json`), which is the shape an MCP tool would
   return — `ost_propose_slices` stays `mcp: false` until the spend policy is
   settled, because a model calling it spends another model's budget.
+- The MCP server is reachable from a codegen loop, not only from an interactive
+  session. `.vibe/config.toml` registers `./facty mcp`, and a git worktree
+  inherits that config without the built binary, so `scripts/vibe-harness.sh`
+  exports `FACTY_BIN` at this checkout's binary. Verified 2026-12-12: a wrapper
+  copy in an empty directory fails with build instructions, the same copy with
+  `FACTY_BIN` lists ten tools, and `facty_ost_propose_slices` is one of them.
 - The provider shim is a slice of its own. Until it lands, a second provider
   means editing `sense.rs`, and this ADR says so rather than implying otherwise.
