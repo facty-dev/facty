@@ -205,7 +205,16 @@ schema = ontology, enforced on every write).
 ./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, bets, slices
 ./facty strategy goal-create|opportunity-create|solution-create|experiment-create|evidence-attach
 ./facty strategy spec <EXP-id> [--ontology .facty/ontology.json]  # the code spec a slice entails
-./facty run <EXP-id> --proposer '<command>' [--test C] [--max-attempts N]  # work the slice
+./facty run <EXP-id> --proposer ./scripts/vibe-harness.sh  # work the slice with a Vibe agent
+./facty run <EXP-id> --proposer './scripts/vibe-harness.sh' --push --open-pr owner/repo
+
+# `.vibe/skills/facty-slice/` is the procedure that harness loads: how to work a
+# slice, what a golden-journey test is, and what "ready for review" means.
+# `scripts/vibe-harness.sh` assembles the agent's prompt from the brief. Vibe's
+# `/goal` is Unified Harness only and not available in `-p`, so the durable goal
+# is the outer loop: the brief states "done", `--max-turns` bounds one attempt,
+# and `facty run` calls the harness again with the new failure output. `--print-prompt`
+# prints what the agent would be told, without starting one.
 ./facty senses pmat --repo <dir> [--out f]  # deterministic sensing: complexity + debt facts
 ./facty senses list                  # which mechanical sensors this binary can reach
 ./facty mcp                          # MCP server on stdio (tools/list, tools/call)

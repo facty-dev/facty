@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# vibe-harness.sh — a Vibe agent as the facty run loop's worker.
+#
+# Purpose : fill `facty run --proposer` with the real thing. The brief arrives
+#           on stdin; this starts a Vibe agent in the worktree with a prompt
+#           that carries the brief plus the stopping condition, and lets it
+#           work until the repository's own tests pass or it runs out of turns.
+# Usage   : ./scripts/vibe-harness.sh [--print-prompt] [-- extra vibe flags]
+# Env     : VIBE_HARNESS_TURNS   assistant turns to allow (default 40)
+#           VIBE_HARNESS_POLICY  approval policy (default accept-edits)
+#           VIBE_HARNESS_MODEL   model alias, when you want one
+#           VIBE_HARNESS_AGENT   agent profile, when you want one
+#
+# Why not `/goal`: Vibe's durable goal command is Unified Harness only and is
+# documented as unavailable in programmatic mode (`vibe -p`), which is what an
+# unattended harness has to use. The durable goal here is the *outer* loop: the
+# brief says what "done" is, `--max-turns` bounds one attempt, and `facty run`
+# re-invokes the harness with the new failure output when an attempt falls
+# short. Two loops, each with a named stopping condition, instead of one loop
+# hoping the agent decides to continue.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# The procedure travels with the harness. A worktree is a checkout of the
+# *target* repository, so the project's own `.vibe/skills/` is not in it and a
+# project skill would never be discovered there.
+SKILL="$PROJECT_DIR/.vibe/skills/facty-slice/SKILL.md"
+
+TURNS="${VIBE_HARNESS_TURNS:-40}"
+POLICY="${VIBE_HARNESS_POLICY:-accept-edits}"
+MODEL="${VIBE_HARNESS_MODEL:-}"
+AGENT="${VIBE_HARNESS_AGENT:-}"
+PRINT_PROMPT=""
+EXTRA=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --print-prompt) PRINT_PROMPT=1; shift ;;
+        --) shift; EXTRA=("$@"); break ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "vibe-harness: unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+BRIEF="$(cat)"
+
+PROCEDURE=""
+if [ -f "$SKILL" ]; then
+    # The frontmatter is for Vibe's skill loader, not for the prompt.
+    PROCEDURE="$(awk '/^---$/ { seen++; next } seen >= 2' "$SKILL")"
+fi
+
+# A heredoc inside `$( ... )` does not survive bash 3.2's parser, which macOS
+# ships; attaching it to `read` keeps the text out of the command scan.
+IFS= read -r -d '' PROMPT <<EOF || true
+You are the worker in a facty run: an unattended attempt to make one vertical
+slice of a product real, in a worktree of a repository you do not own.
+
+## The brief
+
+$BRIEF
+
+## What you are here to do
+
+Make the brief true in this worktree, and make the repository's own tests
+agree. Nobody is watching this run, so do not stop to ask, and do not stop
+because a first attempt failed — read the failure, change the code, run the
+tests again. Keep going until the tests pass or until you are certain the
+brief cannot be satisfied as written.
+
+- Stay inside the brief's slice. Work outside it is not in scope for this run.
+- Do not commit, do not push, and do not open anything. facty commits what you
+  leave behind, and a person decides what happens to the branch.
+- Stop when the tests pass *and* the change is one the gate would not refuse.
+  The procedure below says how to check both. Say in one line that you stopped
+  and why.
+
+## How to work
+
+$PROCEDURE
+
+## Where the truth is
+
+The brief is self-contained: the slice, the measurement, and where this
+repository puts code and tests. If the \`facty\` MCP tools are configured in
+this environment (\`facty_ost_tree\`, \`facty_ost_experiment_evaluate\`), you may
+read them for the surrounding tree — but the brief is what this run is judged
+against, and the tree's own file may not be in this worktree.
+EOF
+
+if [ -n "$PRINT_PROMPT" ]; then
+    printf '%s\n' "$PROMPT"
+    exit 0
+fi
+
+command -v vibe >/dev/null 2>&1 || {
+    echo "vibe-harness: no 'vibe' on PATH" >&2
+    exit 127
+}
+
+# The agent can read the intent tree if the facty MCP server is configured. The
+# harness does not add it — that edits the user's configuration — but it says
+# how, once, so the omission is visible rather than mysterious.
+VIBE_CONFIG="${VIBE_HOME:-$HOME/.vibe}/config.toml"
+if [ -f "$VIBE_CONFIG" ] && ! grep -q 'name *= *"facty"' "$VIBE_CONFIG" 2>/dev/null; then
+    echo "vibe-harness: the facty MCP server is not configured, so the agent cannot read" >&2
+    echo "  the surrounding tree. To give it those tools, once:" >&2
+    echo "    vibe mcp add facty --transport stdio --command \"$(pwd)/target/debug/facty\" --arg mcp" >&2
+fi
+
+ARGS=(-p --trust --approval-policy "$POLICY" --max-turns "$TURNS" --output text)
+[ -n "$MODEL" ] && ARGS+=(--active-model "$MODEL")
+[ -n "$AGENT" ] && ARGS+=(--agent "$AGENT")
+
+# `vibe -p` with no text reads the prompt from stdin, which is also how the
+# brief arrives, so the two never compete for the command line.
+printf '%s\n' "$PROMPT" | vibe "${ARGS[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
