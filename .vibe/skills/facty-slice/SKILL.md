@@ -306,6 +306,24 @@ because a proposal is falsifiable and the tests decide.
 
 A headless run cannot answer an approval prompt, so the harness runs with
 `auto-approve` and the boundary is elsewhere: the worktree you are in, the guard
-hook that refuses push/commit/reset/worktree commands, and the gate that judges
-your diff. That is a reason to stay inside the slice you were given, not a reason
+hook that refuses merging and history rewrites, and the gate that judges your
+diff. That is a reason to stay inside the slice you were given, not a reason
 to widen it.
+
+## When the tools fail as `mcp_transport_failed`
+
+Measured 2026-12-12, in a target repo: the `facty mcp` child is spawned with the
+session's cwd and **without** the harness's environment, so `FACTY_BIN` does not
+reach it. A config whose `command` is `./facty` therefore starts nothing when the
+cwd has no working wrapper, and every call fails at the transport layer while the
+connector still reports itself connected.
+
+Two ways out, both meaning the same thing:
+
+- work in a worktree of this repository, which carries `./facty` **and** a
+  `target/` — the wrapper finds the binary itself, no environment needed; or
+- register the server once, at user scope, with an absolute path:
+  `vibe mcp add facty --transport stdio --command "$PWD/target/debug/facty" --arg mcp`.
+
+Do not spend turns retrying the call. Report it: a tool that never answered is a
+transport problem, not a slice without a signal.
