@@ -110,6 +110,24 @@ account". That sentence is what the next attempt reads.
 | A run's worktree | `.facty/worktrees/run-EXP-n` (on branch `facty/EXP-n`) |
 | Ontology | `.facty/ontology.json` (induced, never hand-edited) |
 
+## In an interactive session
+
+Three things the CLI offers that a headless run does not:
+
+- **`/goal <objective>`** — the durable goal. Unified Harness only; it is
+  documented as unavailable in `vibe -p`, so an unattended run uses the outer
+  loop instead. Interactive, set it to the stopping condition in one sentence,
+  for example `/goal make the golden-journey test for EXP-1 pass, and leave the
+  change one the gate would not refuse`.
+- **`/vibe:worktree`** — a managed checkout under `$VIBE_HOME/worktrees`. Useful
+  outside a run. Inside one it fights the run's branch; see below.
+- **Hooks** — `pre_tool` can deny a command outright, which is stronger than
+  being told not to run it. `scripts/vibe-guard.sh` refuses `git push`,
+  `git commit`, `git reset --hard`, a second `git worktree add`, and `rm -rf /`,
+  including through `sh -c`. Wire it up with `scripts/vibe-guard-hooks.toml` (a
+  repository's `.vibe/hooks.toml` applies to a run, because a worktree session
+  is implicitly trusted).
+
 ## When a run is stuck, and you want it in your hands
 
 A run leaves its worktree behind when it stops: `.facty/worktrees/run-EXP-n`, on
@@ -117,11 +135,13 @@ the branch `facty/EXP-n`, holding exactly what the last attempt produced. To
 continue that work yourself, open a session **in that directory**
 (`vibe --workdir .facty/worktrees/run-EXP-n`) and work there.
 
-Do not create a second worktree of the same branch. Git allows one checkout per
-branch, and Vibe's own worktree procedure is for work that starts somewhere
-else: it cuts a fresh branch from the remote default and prefixes it `vibe/`.
-Using it here would either fail or detach the run's branch from the run, and the
-branch is the artifact `facty run` commits and pushes.
+Do not create a second worktree of the same branch, and if you are running
+inside a run, do not reach for `/vibe:worktree` at all. Git allows one checkout
+per branch, and that procedure is for work that starts somewhere else: it cuts a
+fresh branch from the remote default and prefixes it `vibe/`. Here it would
+either fail or move your work off `facty/EXP-n`, which is the artifact the run
+commits and pushes. `/vibe:worktree` is the right tool for exploring a
+repository outside a run, not inside one.
 
 Once the work is done, remove the stale checkout
 (`git worktree remove --force .facty/worktrees/run-EXP-n`, from the target

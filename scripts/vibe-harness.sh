@@ -72,6 +72,9 @@ brief cannot be satisfied as written.
 - Stay inside the brief's slice. Work outside it is not in scope for this run.
 - Do not commit, do not push, and do not open anything. facty commits what you
   leave behind, and a person decides what happens to the branch.
+- Do not create a worktree: you are in the one this run owns, and a second
+  checkout of the same branch would take your work off it. Leave git worktrees,
+  commits and pushes to facty and to the person reading the result.
 - Stop when the tests pass *and* the change is one the gate would not refuse.
   The procedure below says how to check both. Say in one line that you stopped
   and why.

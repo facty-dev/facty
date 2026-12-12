@@ -213,7 +213,8 @@ schema = ontology, enforced on every write).
 # continue a stopped run by hand, open its worktree directly
 # (`vibe --workdir .facty/worktrees/run-EXP-n`) rather than cutting a second one
 # of the same branch: git allows one checkout per branch, and the branch is what
-# the run commits and pushes.
+# the run commits and pushes. `scripts/vibe-guard.sh` (+ `vibe-guard-hooks.toml`)
+# turns that into a `pre_tool` denial rather than an instruction.
 # `scripts/vibe-harness.sh` assembles the agent's prompt from the brief. Vibe's
 # `/goal` is Unified Harness only and not available in `-p`, so the durable goal
 # is the outer loop: the brief states "done", `--max-turns` bounds one attempt,

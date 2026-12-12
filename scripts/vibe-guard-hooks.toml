@@ -1,0 +1,17 @@
+# vibe-guard-hooks.toml — copy into a repository's `.vibe/hooks.toml` when you
+# run slices against it, or into `~/.vibe/hooks.toml` to apply everywhere.
+#
+# A run's session starts inside a worktree of the target repository, and a
+# worktree session is implicitly trusted, so hooks committed at
+# `.vibe/hooks.toml` on the branch apply to it. That is how a repository gets
+# to say "not from this session" in a way the agent cannot talk its way past.
+#
+# `command` must be an absolute path: hooks run with the session's working
+# directory as cwd, which is the worktree, not this repository.
+
+[[hooks]]
+name = "slice-guard"
+type = "pre_tool"
+match = "re:bash|process_start"
+command = "/absolute/path/to/facty/scripts/vibe-guard.sh"
+description = "No pushing, committing, history rewriting, or a second worktree inside a run."
