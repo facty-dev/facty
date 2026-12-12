@@ -342,7 +342,7 @@ pub fn describe(
     out.push(String::new());
     out.push("---".to_string());
     out.push(format!(
-        "Attempt {attempt} of {max_attempts}. Work in this worktree. Do not push."
+        "Attempt {attempt} of {max_attempts}. Work in this worktree. The branch is yours to push and open a draft pull request from; merging is not."
     ));
     if failures.is_empty() {
         out.push("Nothing has run yet, so there is no failure to work from.".into());
@@ -761,8 +761,8 @@ RS"#;
         assert!(brief.contains("Attempt 2 of 3"), "{brief}");
         assert!(brief.contains("error[E1]: boom"), "{brief}");
         assert!(
-            brief.contains("Do not push"),
-            "the loop never pushes: {brief}"
+            brief.contains("merging is not"),
+            "the brief names what the loop must not decide: {brief}"
         );
     }
 

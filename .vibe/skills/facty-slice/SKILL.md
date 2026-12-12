@@ -183,9 +183,37 @@ An unattended run has two loops, and it helps to know which one you are in.
   typing `/goal`: the text goes to the model as a prompt, and the reply looks
   like a goal without being one.
 
-What you must never do on your own initiative: commit, push, open or merge a
-pull request, or mark an experiment `met`. A person decides what happens to a
-branch, and the artifact decides whether a measurement passed.
+What you must never do: **merge** a pull request, rewrite history
+(`git reset --hard`), or mark an experiment `met`. The merge belongs to a person
+or the auto-merge policy, history is evidence of what was attempted, and the
+artifact decides whether a measurement passed.
+
+Committing, pushing the run's branch and opening a pull request are part of the
+work and allowed when the brief or the slice needs them. `facty run` commits what
+you leave behind with a message that names the slice, so a commit of your own is
+fine and a no-op final commit is fine too; it records HEAD either way.
+
+## Working with the remote
+
+There is no skill for this, so here is the whole of it:
+
+```bash
+git push -u origin facty/EXP-n                 # the run's branch, never main
+gh pr create --draft --base main \
+  --title "feat(EXP-n): <the slice statement>" \
+  --body "Serves OPP-n; passes when <the signal>. The gate judges this diff."
+gh pr checks                                    # watch CI without leaving the loop
+```
+
+- **Draft first.** A run opens a draft; a person marks it ready when the gate says
+  `ready`. Opening a ready-for-review PR that the gate would refuse spends a
+  reviewer's attention on nothing.
+- **The body names the slice**, because the review card and the gate both look for
+  it: `EXP-n`, the problem it serves, and what the pass signal reads.
+- **`gh pr merge` is denied** by the guard, and should be: if you believe the PR
+  is ready, say so and stop. The gate and a person decide.
+- `gh` needs a token; if it is not signed in, `gh auth status` says so. Do not
+  paste a token into a file or a command — say the branch is pushed and stop.
 
 ## What to report
 
