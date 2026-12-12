@@ -12,7 +12,7 @@ fn repo_root() -> PathBuf {
 
 #[test]
 fn every_corpus_case_decision_matches_its_snapshot() {
-    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.json"))
+    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.corpus.json"))
         .expect("load ontology");
     let cache = SenseCache::new(&repo_root().join("tests/gate-corpus/.cache-rs"));
     let dir = repo_root().join("tests/gate-corpus");

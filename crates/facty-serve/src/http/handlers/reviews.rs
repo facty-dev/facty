@@ -28,7 +28,7 @@ pub struct Index {
 }
 
 fn index_data() -> Index {
-    let (rows, root, problem) = match root::find() {
+    let (rows, root, problem) = match root::configured() {
         Ok(dir) => match reviews::list(&dir) {
             Ok(rows) => (rows, dir.display().to_string(), None),
             Err(e) => (Vec::new(), dir.display().to_string(), Some(e.to_string())),
@@ -83,14 +83,14 @@ pub async fn index_json() -> Json<serde_json::Value> {
 /// One review. A missing record is a 404 rather than an empty card, because a
 /// screenshot of a card that never existed would be a claim about a verdict.
 pub async fn show(Params((key, number)): Params<(String, u64)>) -> laravel::Result<View> {
-    let found = root::find().map_err(|e| laravel::abort_with(503, e.to_string()))?;
+    let found = root::configured().map_err(|e| laravel::abort_with(503, e.to_string()))?;
     let card = reviews::card(&found, &key, number)
         .map_err(|e| laravel::abort_with(404, format!("no review of {key} #{number}: {e}")))?;
     Ok(view("review", card))
 }
 
 pub async fn show_json(Params((key, number)): Params<(String, u64)>) -> laravel::Result<Json<ReviewCard>> {
-    let found = root::find().map_err(|e| laravel::abort_with(503, e.to_string()))?;
+    let found = root::configured().map_err(|e| laravel::abort_with(503, e.to_string()))?;
     let card = reviews::card(&found, &key, number)
         .map_err(|e| laravel::abort_with(404, format!("no review of {key} #{number}: {e}")))?;
     Ok(Json(card))

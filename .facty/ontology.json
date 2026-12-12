@@ -1,57 +1,58 @@
 {
-  "repo": "facty",
-  "source": {
-    "path_pattern": "{.agents/**,crates/**}",
-    "language": "rust"
-  },
-  "tests": {
-    "path_pattern": "crates/**/tests/**",
-    "extra_patterns": [],
-    "framework": "cargo test",
-    "assertion_tokens": [
-      "assert!",
-      "assert_eq!",
-      "assert_ne!",
-      "#[test]"
-    ]
-  },
-  "config": {
-    "path_patterns": [
-      "*.md",
-      "*.rst",
-      "*.txt",
-      "build/**",
-      ".github/**",
-      ".git*",
-      "AUTHORS",
-      "LICENSE",
-      "CHANGELOG*",
-      "HISTORY*",
-      ".mailmap",
-      ".editorconfig",
-      ".eslintignore",
-      ".eslintrc*",
-      ".npmrc",
-      ".prettierrc*",
-      "Makefile",
-      "*.lock",
-      "*.toml",
-      "*.yml",
-      "*.yaml",
-      "docs/**",
-      "examples/**",
-      "Dockerfile*",
-      "docker-compose*",
-      "compose.yaml",
-      ".python-version",
-      ".gitignore",
-      ".dockerignore",
-      "Cargo.toml",
-      "Cargo.lock",
-      "README.md",
-      "rust-toolchain.toml",
-      "AGENTS.md"
-    ]
-  },
-  "other": []
+ "version": "1",
+ "repo": "facty",
+ "source": {
+  "path_pattern": "{.agents/**,crates/**}",
+  "language": "rust"
+ },
+ "tests": {
+  "path_pattern": "crates/**/tests/**",
+  "extra_patterns": [],
+  "framework": "cargo test",
+  "assertion_tokens": [
+   "assert!",
+   "assert_eq!",
+   "assert_ne!",
+   "#[test]"
+  ]
+ },
+ "config": {
+  "path_patterns": [
+   "*.md",
+   "*.rst",
+   "*.txt",
+   "build/**",
+   ".github/**",
+   ".git*",
+   "AUTHORS",
+   "LICENSE",
+   "CHANGELOG*",
+   "HISTORY*",
+   ".mailmap",
+   ".editorconfig",
+   ".eslintignore",
+   ".eslintrc*",
+   ".npmrc",
+   ".prettierrc*",
+   "Makefile",
+   "*.lock",
+   "*.toml",
+   "*.yml",
+   "*.yaml",
+   "docs/**",
+   "examples/**",
+   "Dockerfile*",
+   "docker-compose*",
+   "compose.yaml",
+   ".python-version",
+   ".gitignore",
+   ".dockerignore",
+   "Cargo.toml",
+   "Cargo.lock",
+   "README.md",
+   "rust-toolchain.toml",
+   "AGENTS.md"
+  ]
+ },
+ "other": []
 }

@@ -62,7 +62,7 @@ ok "adopt wrote ontology + report, and did not opt the repo in"
 CASE="$PROJECT_DIR/tests/gate-corpus/03-unparseable-diff"
 info "gate a broken changeset"
 set +e
-OUT="$("$BIN" gate "$CASE" --ontology "$PROJECT_DIR/.facty/ontologies/facty-dev-facty.json" --mechanical-only)"
+OUT="$("$BIN" gate "$CASE" --ontology "$PROJECT_DIR/.facty/ontologies/facty-dev-facty.corpus.json" --mechanical-only)"
 CODE=$?
 set -e
 [ "$CODE" -eq 0 ] || { err "gate exited $CODE"; exit 1; }
@@ -73,7 +73,7 @@ ok "the mechanical rule blocked it without a model call"
 CASE="$PROJECT_DIR/tests/gate-corpus/04-claim-vs-diff"
 mkdir -p "$WORK/empty-cache"
 info "gate with nothing pinned"
-OUT="$("$BIN" gate "$CASE" --ontology "$PROJECT_DIR/.facty/ontologies/facty-dev-facty.json" --cache "$WORK/empty-cache")"
+OUT="$("$BIN" gate "$CASE" --ontology "$PROJECT_DIR/.facty/ontologies/facty-dev-facty.corpus.json" --cache "$WORK/empty-cache")"
 echo "$OUT" | grep -q '"verdict": "unproven"' || { err "expected unproven"; echo "$OUT"; exit 1; }
 echo "$OUT" > "$WORK/decision.json"
 ok "unpinned claims abstain"

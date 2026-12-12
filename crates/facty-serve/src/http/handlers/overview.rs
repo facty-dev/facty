@@ -21,7 +21,7 @@ pub struct Overview {
 }
 
 fn data() -> Overview {
-    let found = root::find();
+    let found = root::configured();
     let problem = found.as_ref().err().map(|e| e.to_string());
     let bundles = found.as_deref().map(catalog::bundles).unwrap_or_default();
     Overview {

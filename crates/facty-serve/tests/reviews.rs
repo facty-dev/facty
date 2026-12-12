@@ -161,3 +161,43 @@ async fn the_review_api_answers_with_a_count(app: Application) {
         "the index reports how many reviews it holds: {body}"
     );
 }
+
+/// An exemption the ontology records rides beside the verdict as an explanation,
+/// with the pull request that shows it in use — and never among the reasons,
+/// which are what the rules decided.
+#[tokio::test]
+async fn an_exemption_explains_the_review_without_joining_the_reasons() {
+    let root = scratch("explained");
+    let mut record = ReviewRecord {
+        repo: "facty-dev/facty".into(),
+        number: 43,
+        head: None,
+        experiment: None,
+        at: "2026-12-11T09:14:07Z".into(),
+        decision: decision("blocked", &["hollow-test"]),
+    };
+    record.decision.explanations = vec![facty_gate::Explanation {
+        claim: "docs-only changes are merged without tests".into(),
+        source: "PR #7529 (Readme.md only)".into(),
+    }];
+    ReviewStore::open(&root)
+        .save(&record, None)
+        .expect("seed an explained review");
+
+    let card = reviews::card(&root, "facty-dev-facty", 43).expect("card");
+    assert_eq!(card.explanations.len(), 1);
+    assert_eq!(
+        card.row.reasons.len(),
+        1,
+        "the reason is still the rule's, not the exemption's"
+    );
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", root.to_str().unwrap())
+        .create();
+    app.get("/reviews/facty-dev-facty/43")
+        .await
+        .assert_ok()
+        .assert_see("What this repository already lets through")
+        .assert_see("PR #7529");
+}

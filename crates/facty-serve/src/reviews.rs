@@ -50,12 +50,26 @@ pub struct CheckRow {
     pub detail: String,
 }
 
+/// One sentence about this repository's own habit, and the case that shows it.
+#[derive(Serialize, Clone)]
+pub struct ExplanationRow {
+    pub claim: String,
+    pub source: String,
+}
+
 /// The review card: the row plus the evidence a reviewer needs.
 #[derive(Serialize, Clone)]
 pub struct ReviewCard {
-    #[serde(flatten)]
+    /// The row, nested rather than flattened: the template reads `row.repo`, and
+    /// `checks`, `trace` and the explanations beside it. Flattening the row made
+    /// `row` undefined and the detail page unrenderable.
     pub row: ReviewRow,
     pub checks: Vec<CheckRow>,
+    /// What this repository already knows about a change like this one: an
+    /// exemption that covers every path in it, with the pull request that shows
+    /// it in use. Beside the verdict, never among the reasons — it explains what
+    /// the rules decided, it does not join them.
+    pub explanations: Vec<ExplanationRow>,
     pub trace: Vec<String>,
     /// Model calls and tokens the verdict cost. Zero on a replay is the point.
     pub calls: u32,
@@ -100,6 +114,15 @@ pub fn card(root: &Path, key: &str, number: u64) -> Result<ReviewCard, StoreErro
         row: row(&record),
         experiment_statement,
         checks: record.decision.checks.iter().map(check).collect(),
+        explanations: record
+            .decision
+            .explanations
+            .iter()
+            .map(|explanation| ExplanationRow {
+                claim: explanation.claim.clone(),
+                source: explanation.source.clone(),
+            })
+            .collect(),
         trace: record.decision.trace.clone(),
         calls: record.decision.calls,
         tokens: record.decision.tokens,

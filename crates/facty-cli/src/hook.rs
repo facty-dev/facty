@@ -589,7 +589,7 @@ mod tests {
         std::fs::create_dir_all(dir.join(".facty/ontologies")).unwrap();
         write_ontology(&dir.join(".facty/ontology.json"), "crates/**", "cargo test");
         write_ontology(
-            &dir.join(".facty/ontologies/facty-dev-facty.json"),
+            &dir.join(".facty/ontologies/facty-dev-facty.corpus.json"),
             "src/**",
             "pytest",
         );

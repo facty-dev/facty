@@ -50,6 +50,24 @@
     {% endif %}
 </section>
 
+{% if explanations | length > 0 %}
+<section>
+    <h2>What this repository already lets through</h2>
+    <p class="muted">
+        The ontology records these as exemptions, with the pull request that shows each one in
+        use. They explain the change; the verdict above is still the rules'.
+    </p>
+    <ul class="reasons">
+    {% for explanation in explanations %}
+        <li>
+            <strong>{{ explanation.claim }}</strong>
+            {% if explanation.source %}<p>Seen in {{ explanation.source }}</p>{% endif %}
+        </li>
+    {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
 <section>
     <h2>What the review checked</h2>
     <ul class="checks">

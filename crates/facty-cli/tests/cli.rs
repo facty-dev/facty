@@ -96,7 +96,7 @@ fn the_gate_is_keyless_and_prints_json() {
         "gate",
         "tests/gate-corpus/03-unparseable-diff",
         "--ontology",
-        ".facty/ontologies/facty-dev-facty.json",
+        ".facty/ontologies/facty-dev-facty.corpus.json",
         "--mechanical-only",
     ]);
     assert_eq!(code, 0, "{text}");

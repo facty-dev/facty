@@ -54,7 +54,7 @@ fn corpus_has_six_cases() {
 
 #[test]
 fn every_case_replays_its_frozen_verdict() {
-    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.json"))
+    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.corpus.json"))
         .expect("load ontology");
     let cache = SenseCache::new(&repo_root().join("tests/gate-corpus/.cache-rs"));
     let mut failures = Vec::new();
@@ -95,7 +95,7 @@ fn every_case_replays_its_frozen_verdict() {
 
 #[test]
 fn a_ready_verdict_is_as_auditable_as_a_blocked_one() {
-    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.json"))
+    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.corpus.json"))
         .expect("load ontology");
     let cache = SenseCache::new(&repo_root().join("tests/gate-corpus/.cache-rs"));
     let case = cases()
@@ -122,7 +122,7 @@ fn a_ready_verdict_is_as_auditable_as_a_blocked_one() {
 
 #[test]
 fn replay_is_byte_identical() {
-    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.json"))
+    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.corpus.json"))
         .expect("load ontology");
     let cache = SenseCache::new(&repo_root().join("tests/gate-corpus/.cache-rs"));
     for case in cases() {
@@ -142,7 +142,7 @@ fn a_cache_miss_abstains_instead_of_crashing() {
     // Production mode: no live call at merge time. A claim that is not pinned
     // means the verdict cannot be replayed, so the gate says so and the caller
     // routes it to a person.
-    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.json"))
+    let onto = Ontology::load(&repo_root().join(".facty/ontologies/facty-dev-facty.corpus.json"))
         .expect("load ontology");
     let empty = std::env::temp_dir().join(format!("facty-empty-cache-{}", std::process::id()));
     std::fs::create_dir_all(&empty).expect("cache dir");
