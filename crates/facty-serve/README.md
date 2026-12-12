@@ -9,19 +9,53 @@ The skills under `../../.agents/skills/` are the conventions it follows.
 
 ## What it does today
 
-One screen and two JSON routes, all read-only:
+The dashboard reads artifacts the engine committed and writes only through the
+same model methods the CLI uses, so a browser and a terminal cannot disagree
+about whether an edit is allowed.
 
 | Route | What it answers |
 |---|---|
 | `GET /` | every signed bundle on disk: version, kind, signing key, evidence count, and whether the signature verifies |
-| `GET /api/bundles` | the same rows as JSON |
-| `GET /api/version` | the framework version |
+| `GET /strategy` | the intent tree: the outcome, the problems, the bets, the slices, the product's rung, and what is wrong with the tree |
+| `GET /strategy/slices/{id}` | one slice: its spec, runs, reviews, the reading of its pass signal, its stage and half of the loop, and one next step |
+| `GET /reviews` | every judged pull request, newest first, and what the gate keeps refusing, counted across them |
+| `GET /reviews/{key}/{number}` | one verdict: the claims, the evidence that retired them, the remedy |
+| `POST /strategy/{problems,bets,slices,evidence,evaluate}` | the edits, through `StrategyStore::edit` |
+| `POST /strategy/slices/{id}/{spec,run,stage,turn}` | derive the spec, start a run, move the rung, turn the loop |
+| `GET /api/…` | the same data as JSON: `bundles`, `strategy`, `strategy/slices/{id}`, `strategy/problems/{id}`, `reviews` |
 | `GET /up` | health check |
 
 A bundle that fails verification is listed as **unverified with the reason**,
 never as signed. That rule is the same one the gate applies to a pull request
-it could not sense, and it is what makes the dashboard worth trusting: it
-reports what it can prove and nothing else.
+it could not sense.
+
+## The schema
+
+The dashboard owns the relational schema; `facty-model` owns the shape
+([ADR-0025](../../docs/adr/0025-dashboard-owns-the-relational-schema.md)). Tables,
+one migration each, all projections of an artifact:
+
+| Table | Projection of |
+|---|---|
+| `strategy_goals`, `strategy_opportunities`, `strategy_solutions`, `strategy_experiments`, `strategy_evidence` | `strategy/tree.json` |
+| `judgement_runs`, `judgement_frames` | `.facty/reviews/<repo>/<n>/record.json` |
+| `ontologies` | the signed ontology pack under `bundles/` |
+
+Three things keep it honest, and each is a test rather than a promise:
+`tests/schema.rs` fails when an artifact grows a field with no column;
+`tests/projection.rs` proves a synced tree reads back as the tree; and the
+ontology row exists only for a pack whose signature verified.
+
+Trees carry their whole ancestry as an `ltree` path (`goal_1.opp_2.sol_1.exp_1`)
+with a GiST index on the cast, and a frame's slots are an `hstore` with a GIN
+index — the two reasons a subtree query or a claim census is one statement
+rather than a walk.
+
+```bash
+cargo xtask serve migrate   # create or update the tables
+cargo xtask serve sync      # project the tree and the review records
+cargo xtask serve seed      # the demo user, and the ontology from its signed pack
+```
 
 ## Running it
 

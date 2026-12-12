@@ -190,9 +190,10 @@ if [ -n "${FACTY_SLICE:-}" ]; then
 fi
 
 # The project registers `facty mcp` as a stdio server, and a worktree inherits
-# that config but not the built binary. `./facty` honours FACTY_BIN first, so
-# pointing it at this checkout's binary is what makes the typed tools (propose,
-# sense, gate) available to an agent working in a worktree.
+# that config but not the built binary. `./facty` finds this checkout's build
+# through the git common dir, so the server starts there without help; FACTY_BIN
+# is exported as well for the agent's own shell calls, because an MCP child does
+# not inherit this script's environment (measured 2026-12-12).
 if [ -z "${FACTY_BIN:-}" ]; then
     for candidate in "$PROJECT_DIR/target/release/facty" "$PROJECT_DIR/target/debug/facty"; do
         if [ -x "$candidate" ]; then

@@ -175,6 +175,11 @@ An unattended run has two loops, and it helps to know which one you are in.
   does forbid is spending it twice on the same action: if two tries produce the
   same output, the third has to change something — a smaller step, a different
   read of the failure, or a report that says what blocked you.
+- **A hang ends the attempt, and is not retried.** Your process group is killed at
+  a deadline (`FACTY_RUN_TIMEOUT`, `FACTY_TEST_TIMEOUT`), and the loop stops rather
+  than trying again — so a command that never finishes is a result, not a step.
+  If something needs longer than that, say so; do not work around it by splitting
+  a test run in ways the repository does not.
 - **Across attempts** the outer loop is `facty run`: it re-invokes the harness
   with the new failure output, and it stops on attempts or on rounds that change
   nothing. That loop *is* the durable goal. Vibe has a `/goal` command, but a

@@ -504,8 +504,10 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 - **The harness calls facty's own tools, and so does a person.** The project
   config registers `./facty mcp` as a stdio server (eleven model-callable
   operations, including `ost_slice`, which answers why a slice exists), and
-  `scripts/vibe-harness.sh` exports `FACTY_BIN` so it resolves inside a worktree,
-  which has the config but not the binary. One operation spends a bounded model
+  `./facty` finds this checkout's build through the git common dir, so the server
+  starts inside a worktree too — the case that matters, since `facty run` works
+  in one. Nothing depends on an exported variable, which is as well: an MCP child
+  is spawned with twelve environment variables and cannot see the session's. One operation spends a bounded model
   call of its own: `facty_ost_propose_slices` proposes slices, the tree refuses
   the ones that break the contract, the answer is pinned by prompt.
   Both surfaces run `auto-approve` — the harness by flag, an interactive session
@@ -533,6 +535,12 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   conventions and the deterministic tools the session may call. One slice is the
   goal; everything above it stays top of mind without the agent reading a tree a
   worktree may not hold.
+- **A child has a deadline, because a hang is not a failure.** `process::run_bounded`
+  spawns each attempt in its own process group, drains both pipes, and kills the
+  group at `FACTY_RUN_TIMEOUT` (45 min) or `FACTY_TEST_TIMEOUT` (20 min). A timeout
+  ends the attempt loop instead of being retried as a test failure — retrying a
+  hang is how a run spends an hour learning nothing. Adopted `process-wrap` 11.1.0
+  after a spike; the prototype that proved the grandchild dies is a test.
 - **Agent work is a harness, not a library call.** `facty run` loops
   `scripts/vibe-harness.sh`, which invokes the Vibe CLI (`vibe -p --trust
   --approval-policy … --max-turns …`) in the slice's worktree. The model comes

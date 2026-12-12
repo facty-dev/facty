@@ -78,6 +78,11 @@ two together.**
 - `create extension if not exists ltree` and `hstore` run in the migrations. Both
   are trusted extensions, so a database owner can install them without a
   superuser; a CI database needs the same two lines to have run.
+- The ontology is a row too, from the signed pack rather than from a file read:
+  `ontologies(id, version, repo, signed_by, doc jsonb)` is seeded by
+  `cargo xtask serve seed` through `Bundle::load`, so a row exists only for
+  conventions a signature covered. Its document stays whole in `jsonb` — a column
+  per field would bake in a format that is still moving.
 - The projection is an index over the artifacts, not a second source of truth.
   Deleting every table costs a `facty:sync`, not data.
 - Refreshing is what `facty:sync` does; no page load triggers it. When a job
