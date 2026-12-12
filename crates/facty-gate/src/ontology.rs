@@ -433,71 +433,14 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
 
     let assertion_tokens = assertion_tokens(language, &language_counts);
 
-    let mut config = ConfigTree::default().path_patterns;
-    config.extend(
-        [
-            "Dockerfile*",
-            "docker-compose*",
-            "compose.yaml",
-            ".python-version",
-            ".gitignore",
-            ".dockerignore",
-        ]
-        .iter()
-        .map(|s| s.to_string()),
+    let config = config_patterns(&paths);
+    let other = other_patterns(
+        &paths,
+        &source_pattern,
+        &tests_pattern,
+        &test_extras,
+        &config,
     );
-    // Root-level config files observed in the tree: the matcher only handles
-    // prefix globs, so a root file has to be named literally (this is why the
-    // hand-authored ontologies list `pyproject.toml`, `uv.lock`, ...).
-    for path in &paths {
-        if path.contains('/') {
-            continue;
-        }
-        let lower = path.to_lowercase();
-        let config_like = [
-            ".toml", ".lock", ".yml", ".yaml", ".md", ".rst", ".txt", ".json", ".cfg", ".ini",
-        ]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
-            || [
-                "makefile",
-                "dockerfile",
-                "license",
-                "changelog",
-                ".gitignore",
-                ".dockerignore",
-                ".editorconfig",
-                "authors",
-                "manifest.in",
-            ]
-            .iter()
-            .any(|name| lower.starts_with(name));
-        if config_like && !config.contains(path) {
-            config.push(path.clone());
-        }
-    }
-
-    let mut other: Vec<String> = Vec::new();
-    for path in &paths {
-        if extension(path).is_none() {
-            continue;
-        }
-        let known = glob_match(&source_pattern, path)
-            || glob_match(&tests_pattern, path)
-            || test_extras.iter().any(|p| glob_match(p, path))
-            || config.iter().any(|p| glob_match(p, path));
-        if known {
-            continue;
-        }
-        let pattern = match path.split_once('/') {
-            Some((top, _)) => format!("{top}/**"),
-            None => path.clone(),
-        };
-        if !other.contains(&pattern) {
-            other.push(pattern);
-        }
-    }
-    other.sort();
 
     Ok(Ontology {
         other,
@@ -690,4 +633,87 @@ pub(crate) fn assertion_tokens(language: &str, counts: &BTreeMap<&str, usize>) -
         }
     }
     tokens
+}
+
+/// The config patterns this tree needs. The matcher only handles prefix globs,
+/// so a root-level file has to be named literally, which is why the
+/// hand-authored ontologies list `pyproject.toml`, `uv.lock`, and so on.
+fn config_patterns(paths: &[String]) -> Vec<String> {
+    let mut config = ConfigTree::default().path_patterns;
+    config.extend(
+        [
+            "Dockerfile*",
+            "docker-compose*",
+            "compose.yaml",
+            ".python-version",
+            ".gitignore",
+            ".dockerignore",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    for path in paths {
+        if !path.contains('/') && is_root_config(path) && !config.contains(path) {
+            config.push(path.clone());
+        }
+    }
+    config
+}
+
+/// Whether a root-level file is configuration by extension or by name.
+fn is_root_config(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    let by_extension = [
+        ".toml", ".lock", ".yml", ".yaml", ".md", ".rst", ".txt", ".json", ".cfg", ".ini",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext));
+    let by_name = [
+        "makefile",
+        "dockerfile",
+        "license",
+        "changelog",
+        ".gitignore",
+        ".dockerignore",
+        ".editorconfig",
+        "authors",
+        "manifest.in",
+    ]
+    .iter()
+    .any(|name| lower.starts_with(name));
+    by_extension || by_name
+}
+
+/// The trees this ontology does not know about, recorded by their top directory
+/// so drift can name them without listing every file. A path matching any known
+/// pattern is somebody else's business.
+fn other_patterns(
+    paths: &[String],
+    source: &str,
+    tests: &str,
+    extras: &[String],
+    config: &[String],
+) -> Vec<String> {
+    let mut other: Vec<String> = Vec::new();
+    for path in paths {
+        if extension(path).is_none() {
+            continue;
+        }
+        let known = glob_match(source, path)
+            || glob_match(tests, path)
+            || extras.iter().any(|p| glob_match(p, path))
+            || config.iter().any(|p| glob_match(p, path));
+        if known {
+            continue;
+        }
+        let pattern = match path.split_once('/') {
+            Some((top, _)) => format!("{top}/**"),
+            None => path.clone(),
+        };
+        if !other.contains(&pattern) {
+            other.push(pattern);
+        }
+    }
+    other.sort();
+    other
 }
