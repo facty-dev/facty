@@ -473,24 +473,29 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   the evidence into one prompt, reads the reply through the same cache, and hands
   it to the engine to accept or refuse (`facty strategy propose-slices`,
   ADR-0026). The engine is the judge; the model only offers.
-- **The harness can reach facty's tools; headless calls are gated.** The project
+- **The harness calls facty's own tools, and so does a person.** The project
   config registers `./facty mcp` as a stdio server (eleven model-callable
-  operations, including `ost_slice`, which answers why a slice exists), and `scripts/vibe-harness.sh` exports `FACTY_BIN` so it resolves
-  inside a worktree, which has the config but not the binary. One operation
-  spends a bounded model call of its own: `facty_ost_propose_slices` proposes
-  slices, the tree refuses the ones that break the contract, the answer is pinned
-  by prompt. **But** under the harness's default `accept-edits` policy a headless
-  MCP call is denied — nobody is there to approve it — so a loop reaches facty
-  through `./facty …` in the shell instead. In an interactive session, approve
-  the tool once and the typed path works. Do not claim the loop is calling the
-  MCP tools until that gate is settled (ADR-0026).
+  operations, including `ost_slice`, which answers why a slice exists), and
+  `scripts/vibe-harness.sh` exports `FACTY_BIN` so it resolves inside a worktree,
+  which has the config but not the binary. One operation spends a bounded model
+  call of its own: `facty_ost_propose_slices` proposes slices, the tree refuses
+  the ones that break the contract, the answer is pinned by prompt.
+  Both surfaces run `auto-approve` — the harness by flag, an interactive session
+  by `default_approval_policy` in `.vibe/config.toml` — because a headless run has
+  nobody to answer a prompt, and this repo would rather the two modes behave
+  alike. What makes that defensible is elsewhere: the hooks below, the guard
+  script when it is wired, and the gate on the diff. It does **not** make a
+  session sandboxed.
 - **Hooks keep a long run grounded, every turn.** `.vibe/hooks.toml` wires four:
   `pre_tool` denies an edit that orphans a closer (R9), `post_agent` runs the
   mechanical gate over the turn's cumulative diff and, inside a run, measures
   the Rust it touched with `pmat` and leaves the count in
   `.facty/tmp/quality.json`, `pre_agent` repeats the slice and that measurement
   before each model call, and `session_start` injects the stack, the measured
-  conventions and the tool list. The measurement is advisory and never denies:
+  conventions and the tool list. All four fire in an interactive session too
+  (this repo is a trusted folder), and the slice comes from `FACTY_SLICE` when a
+  run sets it and otherwise from a `facty/EXP-n` branch. The measurement is
+  advisory and never denies:
   a function already over the ceiling stays over it, and a retry loop cannot fix
   code it did not write. The gate is the part that refuses.
 - **A session opens with the stack, not just the task.** `facty run` builds the

@@ -226,12 +226,14 @@ Three things the CLI offers that a headless run does not:
   found: the harness exports `FACTY_SLICE`, and a person working a `facty/EXP-n`
   branch — in the run's worktree or after checking that branch out to steer —
   gets it from the branch. Set `FACTY_SLICE=EXP-3` yourself to steer a slice from
-  another checkout. Two differences worth expecting: `accept-edits` (the
-  interactive default) asks once before an MCP call, which a headless run cannot
-  answer; and `scripts/vibe-guard.sh` refuses `git push`, `git commit`,
-  `git reset --hard`, a second `git worktree add` and `rm -rf /` through
-  `sh -c` — wire it with `scripts/vibe-guard-hooks.toml` when you want the same
-  walls a run has.
+  another checkout. This repository's config sets
+  `default_approval_policy = "auto-approve"`, so an interactive session here does
+  not stop at approval prompts for MCP calls either — the boundary is the hooks
+  and the gate, exactly as in a run. In a checkout without that line the default
+  is `accept-edits`: a file edit proceeds and a tool call asks first.
+  `scripts/vibe-guard.sh` refuses `git push`, `git commit`, `git reset --hard`, a
+  second `git worktree add` and `rm -rf /` through `sh -c` — wire it with
+  `scripts/vibe-guard-hooks.toml` when you want the publishing walls a run has.
 
 ## When a run is stuck, and you want it in your hands
 

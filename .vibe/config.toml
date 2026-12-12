@@ -21,6 +21,16 @@ active_model = "deepseek-v4-1-flash-1017"
 # it is not a Vibe setting and warns at startup.
 include_commit_signature = false
 
+# Interactive sessions run unattended-in-spirit: this repo is the dogfooding
+# target, and the boundary is the hooks and the gate rather than a prompt (the
+# same choice `scripts/vibe-harness.sh` makes for `vibe -p`, where nobody could
+# answer one). The `pre_tool` edit guard still denies, `scripts/vibe-guard.sh`
+# adds the publishing walls when it is wired, and the gate judges the diff —
+# none of which is relaxed by skipping the approval prompt.
+# Scope note: `--approval-policy` on the command line still wins, and a session
+# keeps the policy it started with.
+default_approval_policy = "auto-approve"
+
 # GLM 5.3 — the PO's default dev model (served by Mistral's API, catalogue id
 # zai-glm-5-3). Same window/threshold as the other rows; thinking "max" is the
 # highest level it lists.
