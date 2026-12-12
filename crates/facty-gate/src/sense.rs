@@ -332,36 +332,38 @@ pub fn behavioral_src_files(diff: &str, src_files: &[String]) -> Vec<String> {
         let Some(path) = block_path(block) else {
             continue;
         };
-        if !src_files.contains(&path) {
-            continue;
-        }
-        for line in block.lines() {
-            let rest = if let Some(r) = line.strip_prefix('+') {
-                r
-            } else if let Some(r) = line.strip_prefix('-') {
-                r
-            } else {
-                continue;
-            };
-            if line.starts_with("+++") || line.starts_with("---") {
-                continue;
-            }
-            if rest.trim().is_empty() {
-                continue;
-            }
-            let trimmed = rest.trim_start();
-            if trimmed.starts_with("//")
-                || trimmed.starts_with("/*")
-                || trimmed.starts_with('*')
-                || trimmed.starts_with('#')
-            {
-                continue;
-            }
-            out.push(path.clone());
-            break;
+        if src_files.contains(&path) && has_behavioral_line(block) {
+            out.push(path);
         }
     }
     out
+}
+
+/// Whether a block changes a line that does something. A blank line, a comment
+/// and a `+++`/`---` header all change nothing a reader would call behaviour.
+fn has_behavioral_line(block: &str) -> bool {
+    block.lines().any(|line| {
+        let Some(rest) = changed_line(line) else {
+            return false;
+        };
+        let trimmed = rest.trim();
+        !trimmed.is_empty() && !is_comment(trimmed)
+    })
+}
+
+/// The content of an added or removed line; `None` for context and headers.
+fn changed_line(line: &str) -> Option<&str> {
+    if line.starts_with("+++") || line.starts_with("---") {
+        return None;
+    }
+    line.strip_prefix('+').or_else(|| line.strip_prefix('-'))
+}
+
+fn is_comment(trimmed: &str) -> bool {
+    trimmed.starts_with("//")
+        || trimmed.starts_with("/*")
+        || trimmed.starts_with('*')
+        || trimmed.starts_with('#')
 }
 
 /// `json.dumps(list, indent=1)` — the byte shape the cached prompt used.
