@@ -1,9 +1,10 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{ontology, overview, reviews, strategy};
+use crate::http::handlers::{bundles, needs, ontology, reviews, strategy};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", overview::show);
+    route.get("/", needs::show);
+    route.get("/bundles", bundles::show);
     route.get("/reviews", reviews::index);
     route.get("/reviews/{key}/{number}", reviews::show);
     route.get("/strategy", strategy::show);

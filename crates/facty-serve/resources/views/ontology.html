@@ -32,6 +32,7 @@
 {% endif %}
 
 {% if problems | length > 0 %}
+<section>
 <h2>What needs fixing</h2>
 <ul class="problems">
     {% for issue in problems %}
@@ -40,10 +41,12 @@
     </li>
     {% endfor %}
 </ul>
+</section>
 {% else %}
 <p class="note ok">Nothing is missing and nothing contradicts itself.</p>
 {% endif %}
 
+<section>
 <h2>The shape</h2>
 <table>
     <tbody>
@@ -85,18 +88,21 @@
         {% endif %}
     </tbody>
 </table>
+</section>
 
-<p class="signal">
-    <span class="eyebrow">Not code</span>
-    {% for pattern in config %}<span class="mono">{{ pattern }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
-</p>
-{% if other | length > 0 %}
-<p class="signal">
-    <span class="eyebrow">Other trees</span>
-    {% for pattern in other %}<span class="mono">{{ pattern }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
-</p>
-{% endif %}
+<section>
+    <h2>What counts as code</h2>
+    <p class="signal">Everything else is read as configuration, prose or tooling.</p>
+    <p class="chips">{% for pattern in config %}<span class="chip mono">{{ pattern }}</span>{% endfor %}</p>
+    {% if other | length > 0 %}
+    <p class="chips">
+        <span class="eyebrow">Other trees it knows</span>
+        {% for pattern in other %}<span class="chip mono">{{ pattern }}</span>{% endfor %}
+    </p>
+    {% endif %}
+</section>
 
+<section>
 <h2>What this repository does</h2>
 {% if priors | length == 0 %}
     <p class="signal">No habit has been measured. An unmeasured repository is not a well-behaved one.</p>
@@ -123,6 +129,9 @@
 </table>
 {% endif %}
 
+</section>
+
+<section>
 <h2>What it lets through</h2>
 {% if exemptions | length == 0 %}
     <p class="signal">No exemption is recorded, so every change is judged by the general rule.</p>

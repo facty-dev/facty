@@ -5,21 +5,45 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{% block title %}{{ app_name }}{% endblock %}</title>
         <link rel="stylesheet" href="/app.css">
+        <link rel="icon" href="/favicon.ico">
     </head>
     <body>
-        <header class="bar">
-            <a class="brand" href="/">facty<span class="dot">.</span></a>
-            <nav>
-                <a href="/" class="{% block nav_overview %}{% endblock %}">Overview</a>
-                <a href="/reviews" class="{% block nav_reviews %}{% endblock %}">Reviews</a>
-                <a href="/strategy" class="{% block nav_strategy %}{% endblock %}">Strategy</a>
-                <a href="/ontology" class="{% block nav_ontology %}{% endblock %}">Ontology</a>
-            </nav>
-            <span class="motto">Evidence in, verdict out</span>
-        </header>
-        <main>
-            {% block content %}{% endblock %}
-        </main>
-        <footer>This page reads artifacts the engine committed. It never writes one.</footer>
+        <a class="skip" href="#main">Skip to content</a>
+        <div class="shell">
+            {# Every entry names the question its screen answers. A reader who has
+               never seen Facty can pick the door without learning our words. #}
+            <aside class="rail">
+                <a class="brand" href="/">facty<span class="dot">.</span></a>
+                <nav aria-label="Sections">
+                    <a class="nav-link {% block nav_needs %}{% endblock %}" href="/">
+                        <span class="nav-label">Needs you</span>
+                        <span class="nav-ask">what is waiting on a person</span>
+                    </a>
+                    <a class="nav-link {% block nav_strategy %}{% endblock %}" href="/strategy">
+                        <span class="nav-label">Strategy</span>
+                        <span class="nav-ask">why we are building this</span>
+                    </a>
+                    <a class="nav-link {% block nav_reviews %}{% endblock %}" href="/reviews">
+                        <span class="nav-label">Reviews</span>
+                        <span class="nav-ask">what the gate judged</span>
+                    </a>
+                    <a class="nav-link {% block nav_ontology %}{% endblock %}" href="/ontology">
+                        <span class="nav-label">Ontology</span>
+                        <span class="nav-ask">what this repository knows</span>
+                    </a>
+                    <a class="nav-link {% block nav_bundles %}{% endblock %}" href="/bundles">
+                        <span class="nav-label">Bundles</span>
+                        <span class="nav-ask">the signed packs</span>
+                    </a>
+                </nav>
+                <p class="rail-note">
+                    Evidence in, verdict out. Every screen reads artifacts the
+                    engine committed; none of them writes one.
+                </p>
+            </aside>
+            <main id="main">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
     </body>
 </html>

@@ -7,6 +7,7 @@ pub mod http;
 pub mod jobs;
 pub mod listeners;
 pub mod models;
+pub mod needs;
 pub mod ontology;
 pub mod proposals;
 pub mod reviews;

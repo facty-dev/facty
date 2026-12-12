@@ -1,12 +1,13 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{ontology, overview, reviews, strategy};
+use crate::http::handlers::{bundles, needs, ontology, reviews, strategy};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || {
         Json(serde_json::json!({ "laravel": laravel::VERSION }))
     });
-    route.get("/bundles", overview::json);
+    route.get("/bundles", bundles::json);
+    route.get("/needs", needs::json);
     route.get("/reviews", reviews::index_json);
     route.get("/reviews/{key}/{number}", reviews::show_json);
     route.get("/strategy", strategy::json);

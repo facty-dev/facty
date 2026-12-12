@@ -13,16 +13,23 @@ The dashboard reads artifacts the engine committed and writes only through the
 same model methods the CLI uses, so a browser and a terminal cannot disagree
 about whether an edit is allowed.
 
+The front door is the queue, not the catalog. A catalog answers "what exists",
+which nobody arrives with; the queue answers "what is waiting on me". The
+reasoning behind the screens, and the projects they were read against, is
+[the UI review](../../docs/research/ui-ux-review-2026-12-12.md); the visual
+grammar lives in one hand-written file, `public/app.css`.
+
 | Route | What it answers |
 |---|---|
-| `GET /` | every signed bundle on disk: version, kind, signing key, evidence count, and whether the signature verifies |
+| `GET /` | what needs a person now: verdicts the gate would not settle alone, slices whose attempt stopped, and slices no pull request has claimed |
+| `GET /bundles` | every signed bundle on disk: version, kind, signing key, evidence count, and whether the signature verifies |
 | `GET /strategy` | the intent tree: the outcome, the problems, the bets, the slices, the product's rung, and what is wrong with the tree |
 | `GET /strategy/slices/{id}` | one slice: its spec, runs, reviews, the reading of its pass signal, its stage and half of the loop, and one next step |
-| `GET /reviews` | every judged pull request, newest first, and what the gate keeps refusing, counted across them |
+| `GET /reviews` | every judged pull request, split by whether a person has to act, and what the gate keeps refusing, counted across them |
 | `GET /reviews/{key}/{number}` | one verdict: the claims, the evidence that retired them, the remedy |
 | `POST /strategy/{problems,bets,slices,evidence,evaluate}` | the edits, through `StrategyStore::edit` |
 | `POST /strategy/slices/{id}/{spec,run,stage,turn}` | derive the spec, start a run, move the rung, turn the loop |
-| `GET /api/…` | the same data as JSON: `bundles`, `strategy`, `strategy/slices/{id}`, `strategy/problems/{id}`, `reviews` |
+| `GET /api/…` | the same data as JSON: `needs`, `bundles`, `strategy`, `strategy/slices/{id}`, `strategy/problems/{id}`, `reviews` |
 | `GET /up` | health check |
 
 A bundle that fails verification is listed as **unverified with the reason**,

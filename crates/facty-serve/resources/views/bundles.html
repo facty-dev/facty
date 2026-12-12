@@ -1,13 +1,15 @@
 {% extends "layouts.app" %}
 
-{% block title %}Overview · {{ app_name }}{% endblock %}
-{% block nav_overview %}current{% endblock %}
+{% block title %}Bundles · {{ app_name }}{% endblock %}
+{% block nav_bundles %}current{% endblock %}
 
 {% block content %}
 <h1>Signed bundles</h1>
 <p class="lede">
-    {{ count }} bundles in the catalog, {{ total_evidence }} pieces of evidence in total.
-    A bundle that fails verification is listed as unverified with the reason, never as signed.
+    {{ count }} bundles in the catalog, {{ total_evidence }} pieces of evidence in
+    total. A pack, a case's starting pack and a demo are the same artifact, so
+    this is the whole catalog rather than a list of demos. A bundle that fails
+    verification is listed as unverified with the reason, never as signed.
 </p>
 
 {% if problem %}
@@ -38,7 +40,7 @@
             <td class="mono">{{ bundle.version }}</td>
             <td>{{ bundle.kind }}</td>
             <td class="mono muted">{{ bundle.fingerprint }}</td>
-            <td class="mono muted">{{ bundle.created }}</td>
+            <td class="mono muted" title="{{ bundle.created }}">{{ bundle.created_on }}</td>
             <td class="num">{{ bundle.evidence }}</td>
             <td>
                 {% if bundle.verified %}

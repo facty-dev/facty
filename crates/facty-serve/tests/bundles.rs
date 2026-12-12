@@ -1,8 +1,8 @@
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn the_overview_lists_the_signed_bundles(app: Application) {
-    app.get("/")
+async fn the_catalog_lists_the_signed_bundles(app: Application) {
+    app.get("/bundles")
         .await
         .assert_ok()
         .assert_see("Signed bundles")

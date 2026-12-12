@@ -665,6 +665,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 | [docs/adr/0005-cleanroom-stack-replaces-poc.md](docs/adr/0005-cleanroom-stack-replaces-poc.md) | ADR-0005: the cleanroom stack (SmolVM + Vibe CLI), with an update block recording where the Rust port landed |
 | [docs/CLEANROOM-METHOD.md](docs/CLEANROOM-METHOD.md) | methodology → cleanroom mapping + triage of not-yet-native reasoning patterns (T1–T10) |
 | [docs/research/stack-survey.md](docs/research/stack-survey.md) | backend survey + cleanroom proposal |
+| [docs/research/ui-ux-review-2026-12-12.md](docs/research/ui-ux-review-2026-12-12.md) | the dashboard's screens read against the projects they compete with: what we borrow, what we refuse |
 | [docs/research/deps-log.md](docs/research/deps-log.md) | dependency docs log (rule 8): versions, what was read, live-verified divergences |
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | install, adopt, shadow mode, enabling and disabling merge |
 | [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) | the roadmap to public launch, slice by slice |

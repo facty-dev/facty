@@ -1,0 +1,111 @@
+{% extends "layouts.app" %}
+
+{% block title %}What needs you now · {{ app_name }}{% endblock %}
+{% block nav_needs %}current{% endblock %}
+
+{% block content %}
+<h1>What needs you now</h1>
+<p class="lede">
+    A verdict the gate reached on its own is settled, and so is a slice whose
+    attempt passed. What is left is the work only a person can do.
+</p>
+
+{% if problem %}
+    <p class="note bad">{{ problem }}</p>
+{% endif %}
+
+<section class="queue">
+    <div class="queue-head">
+        <h2>Verdicts waiting on you</h2>
+        <span class="count">{{ verdicts | length }}</span>
+    </div>
+    {% if verdicts | length == 0 %}
+        <p class="empty">
+            No verdict is waiting. The gate either passed what it judged or has
+            not judged anything yet; the
+            <a href="/reviews">reviews</a> page has every record either way.
+        </p>
+    {% else %}
+    <ul class="rows">
+        {% for row in verdicts %}
+        <li class="row {{ row.tone }}">
+            <a class="row-title" href="/reviews/{{ row.key }}/{{ row.number }}">{{ row.headline }}</a>
+            <p class="row-meta">
+                <span class="mono">{{ row.repo }} #{{ row.number }}</span>
+                <span class="tag {{ row.tone }}">{{ row.verdict }}</span>
+                {% for reason in row.reasons %}
+                    <span class="why">{{ reason.title }}</span>
+                {% endfor %}
+            </p>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</section>
+
+<section class="queue">
+    <div class="queue-head">
+        <h2>Slices whose attempt stopped</h2>
+        <span class="count">{{ stopped | length }}</span>
+    </div>
+    {% if stopped | length == 0 %}
+        <p class="empty">
+            No attempt has stopped. A slice nobody has tried is listed below
+            under work to start, because a first attempt is a different job from
+            a second one.
+        </p>
+    {% else %}
+    <ul class="rows">
+        {% for slice in stopped %}
+        <li class="row {{ slice.tone }}">
+            <a class="row-title" href="/strategy/slices/{{ slice.id }}">{{ slice.statement }}</a>
+            <p class="row-meta">
+                <span class="mono">{{ slice.id }}</span>
+                <span>{{ slice.stage }}</span>
+                {% if slice.attempt %}<span>{{ slice.attempt }}</span>{% endif %}
+            </p>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</section>
+
+<section class="queue">
+    <div class="queue-head">
+        <h2>Work to start</h2>
+        <span class="count">{{ unclaimed | length }}</span>
+    </div>
+    {% if settled.slices == 0 %}
+        <p class="empty">
+            The tree has no slices yet. A slice is the smallest piece of the
+            outcome that a person can walk through and judge; <a href="/strategy">Strategy</a>
+            is where one starts.
+        </p>
+    {% elif unclaimed | length == 0 %}
+        <p class="empty">
+            Every slice in the tree has a pull request naming it. Nothing is
+            waiting for somebody to build it.
+        </p>
+    {% else %}
+    <ul class="rows">
+        {% for slice in unclaimed %}
+        <li class="row {{ slice.tone }}">
+            <a class="row-title" href="/strategy/slices/{{ slice.id }}">{{ slice.statement }}</a>
+            <p class="row-meta">
+                <span class="mono">{{ slice.id }}</span>
+                <span>{{ slice.stage }}</span>
+                {% if slice.attempt %}<span>{{ slice.attempt }}</span>{% endif %}
+            </p>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</section>
+
+<p class="settled">
+    Settled: {{ settled.ready }} of {{ settled.verdicts }} verdicts came out ready,
+    and {{ settled.met }} of {{ settled.slices }} slices met the signal they
+    stated.
+    {% if root %}<span class="mono">Read from {{ root }}</span>{% endif %}
+</p>
+{% endblock %}
