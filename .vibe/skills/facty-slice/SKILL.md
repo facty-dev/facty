@@ -210,19 +210,28 @@ account". That sentence is what the next attempt reads.
 
 Three things the CLI offers that a headless run does not:
 
-- **`/goal <objective>`** — the durable goal. Unified Harness only; it is
-  documented as unavailable in `vibe -p`, so an unattended run uses the outer
-  loop instead. Interactive, set it to the stopping condition in one sentence,
-  for example `/goal make the golden-journey test for EXP-1 pass, and leave the
+- **`/goal <objective>`** — the durable goal, interactive only. A headless
+  session is built with `goals=not options.headless`, so an unattended run uses
+  the outer loop instead; sending `/goal ...` to `vibe -p` reaches the model as
+  prose and creates nothing. Interactive, set it to the stopping condition in one
+  sentence: `/goal make the golden-journey test for EXP-1 pass, and leave the
   change one the gate would not refuse`.
 - **`/vibe:worktree`** — a managed checkout under `$VIBE_HOME/worktrees`. Useful
   outside a run. Inside one it fights the run's branch; see below.
-- **Hooks** — `pre_tool` can deny a command outright, which is stronger than
-  being told not to run it. `scripts/vibe-guard.sh` refuses `git push`,
-  `git commit`, `git reset --hard`, a second `git worktree add`, and `rm -rf /`,
-  including through `sh -c`. Wire it up with `scripts/vibe-guard-hooks.toml` (a
-  repository's `.vibe/hooks.toml` applies to a run, because a worktree session
-  is implicitly trusted).
+- **The same hooks, and the same MCP tools, as a run.** This repository is a
+  trusted folder, so `.vibe/hooks.toml` applies to an interactive session too:
+  `pre_tool` still denies an edit that orphans a closer, `post_agent` still runs
+  the mechanical gate and the complexity measurement, and `pre_agent` still
+  repeats the slice before each model call. What differs is only how the slice is
+  found: the harness exports `FACTY_SLICE`, and a person working a `facty/EXP-n`
+  branch — in the run's worktree or after checking that branch out to steer —
+  gets it from the branch. Set `FACTY_SLICE=EXP-3` yourself to steer a slice from
+  another checkout. Two differences worth expecting: `accept-edits` (the
+  interactive default) asks once before an MCP call, which a headless run cannot
+  answer; and `scripts/vibe-guard.sh` refuses `git push`, `git commit`,
+  `git reset --hard`, a second `git worktree add` and `rm -rf /` through
+  `sh -c` — wire it with `scripts/vibe-guard-hooks.toml` when you want the same
+  walls a run has.
 
 ## When a run is stuck, and you want it in your hands
 

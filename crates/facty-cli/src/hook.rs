@@ -113,8 +113,9 @@ fn post_agent(payload: &Value) -> Value {
     if diff.trim().is_empty() {
         return json!({"decision": "allow"});
     }
-    // Inside a run, measure what the turn touched. Advisory: it never denies.
-    if std::env::var("FACTY_SLICE").is_ok() {
+    // Inside a run — or a session steering one — measure what the turn touched.
+    // Advisory: it never denies.
+    if slice_id(cwd).is_some() {
         let _ = record_quality(cwd, &diff);
     }
     let broken = facty_gate::orphans(&diff);
@@ -141,8 +142,9 @@ fn post_agent(payload: &Value) -> Value {
 /// `pre_agent` runs before each model call, so this is the cheapest place to
 /// keep a long run grounded. It reads; it measures nothing, because the analyzer
 /// runs once per turn in `post_agent` and leaves its answer behind.
-fn pre_agent(_payload: &Value) -> Value {
-    let Ok(id) = std::env::var("FACTY_SLICE") else {
+fn pre_agent(payload: &Value) -> Value {
+    let cwd = payload["cwd"].as_str().unwrap_or(".");
+    let Some(id) = slice_id(cwd) else {
         return json!({});
     };
     let mut parts = vec![format!(
@@ -299,7 +301,7 @@ fn session_start(payload: &Value) -> Value {
 
     // The slice a run is working, when the harness says which: the stack above
     // it, so the session's goal is one slice and it does not lose the why.
-    if let Ok(id) = std::env::var("FACTY_SLICE")
+    if let Some(id) = slice_id(cwd)
         && let Some(block) = slice_block(cwd, &id)
     {
         parts.push(block);
@@ -350,6 +352,36 @@ fn conventions(cwd: &str) -> Option<String> {
         "Behaviour changes need covering test changes; the review gate blocks a changeset whose source changes are not accounted for by tests or by the described change.\n",
     );
     Some(ctx)
+}
+
+/// Which slice this session is working, if any.
+///
+/// The harness exports `FACTY_SLICE`; a person steering a run does not, so the
+/// branch does the telling. Working a `facty/EXP-n` branch — in its worktree, or
+/// after checking it out to steer — is the same statement as being handed that
+/// brief, and it means a human session gets the same hooks an agent one does.
+fn slice_id(cwd: &str) -> Option<String> {
+    if let Ok(id) = std::env::var("FACTY_SLICE")
+        && !id.trim().is_empty()
+    {
+        return Some(id.trim().to_string());
+    }
+    let branch = std::process::Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(cwd)
+        .output()
+        .ok()?;
+    slice_from_branch(&String::from_utf8_lossy(&branch.stdout))
+}
+
+/// `facty/EXP-7` is a slice; `main` is not.
+fn slice_from_branch(branch: &str) -> Option<String> {
+    let name = branch.trim();
+    let id = name.strip_prefix("facty/")?;
+    match id.starts_with("EXP-") && id.len() > 4 {
+        true => Some(id.to_string()),
+        false => None,
+    }
 }
 
 /// The stack above one slice, as prose, when the tree states it.
@@ -522,6 +554,20 @@ mod tests {
         })));
         assert_eq!(reply.0, 0);
         assert_eq!(reply.1, json!({}));
+    }
+
+    /// A branch is how a person says which slice they are steering: the harness
+    /// exports an env var, and a human checks out the run's branch.
+    #[test]
+    fn a_run_branch_names_its_slice_and_anything_else_does_not() {
+        assert_eq!(slice_from_branch("facty/EXP-7\n").as_deref(), Some("EXP-7"));
+        assert_eq!(
+            slice_from_branch("facty/EXP-12"),
+            Some("EXP-12".to_string())
+        );
+        assert_eq!(slice_from_branch("main"), None);
+        assert_eq!(slice_from_branch("facty/feature-1"), None);
+        assert_eq!(slice_from_branch("facty/"), None);
     }
 
     #[test]
