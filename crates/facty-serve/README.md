@@ -5,7 +5,7 @@ engine already committed ([ADR-0023](../docs/adr/0023-web-stack-laravel-rust-tem
 
 It is a Laravel Rust application laid out the way the framework's own skeleton
 lays one out, so a `laravel-rust` bump moves the skeleton rather than this code.
-The skills under `../.agents/skills/` are the conventions it follows.
+The skills under `../../.agents/skills/` are the conventions it follows.
 
 ## What it does today
 
@@ -30,15 +30,19 @@ This machine has `postgresql@17` from Homebrew; the cluster lives at
 `/opt/homebrew/var/postgresql@17` and the superuser is the OS user, so the
 database URL is `postgres://chart@127.0.0.1:5432/facty`.
 
-From the repository root:
+From the repository root (this crate must be started from its own directory —
+the framework resolves `.env`, `resources/` and `database/` from the working
+directory, which the `serve` tasks do for you):
 
 ```bash
-make serve-db        # start postgres if it is not already up
-make serve-migrate   # create the tables (once, and after new migrations)
-make serve           # http://127.0.0.1:8000
-make serve-test      # cargo test inside serve/
-make serve-stop      # stop a running dashboard
+cargo xtask serve db        # start postgres if it is not already up
+cargo xtask serve migrate   # create the tables (once, and after new migrations)
+cargo xtask serve run       # http://127.0.0.1:8000
+cargo xtask serve test      # this crate's tests
+cargo xtask serve stop      # stop a running dashboard
 ```
+
+Those tasks live in `crates/xtask`; `cargo xtask --help` is the reference.
 
 Or by hand, from this directory:
 

@@ -261,11 +261,13 @@ Python implementation was deleted when the port finished, so `sense`, `ingest`,
 (`crates/facty-cli/src/mcp.rs`): it serves the registry's model-callable
 operations on stdio, generated from the same `ops.rs` table the CLI dispatches.
 
-The **dashboard** is a separate Rust application at [`serve/`](serve/README.md) —
-a Laravel Rust app with its own Cargo project, run with `cargo run` from that
-directory. It is not a `facty` subcommand yet. It needs Postgres: `cargo run --
-key:generate --force`, then `cargo run -- migrate`, then `cargo run`. Its tests
-are `cargo test` inside `serve/`, separate from `cargo test --workspace`.
+The **dashboard** is the application crate
+[`crates/facty-serve`](crates/facty-serve/README.md) (ADR-0023) — a Laravel Rust
+app inside the workspace, not a `facty` subcommand. Start it from its own
+directory, because the framework resolves `.env`, `resources/` and `database/`
+from the working directory: `cargo xtask serve db`, then `cargo xtask serve
+migrate`, then `cargo xtask serve run`. It needs Postgres. Its tests are
+`cargo xtask serve test`, outside `cargo test --workspace`.
 
 Phase vocabularies differ by surface: the decision agent uses
 `discovery|prd|bdd|review`; branch names use `ost|prd|bdd|impl`
@@ -307,6 +309,22 @@ Phase vocabularies differ by surface: the decision agent uses
 - Secrets: `MISTRAL_API_KEY` and `GITHUB_TOKEN` (or `GH_TOKEN`) come from the
   environment, never from the repo. Keys live in `~/.facty/keys`
   (`FACTY_KEYS_DIR` overrides) as PKCS#8 v1 PEM plus a base64 raw public key.
+- **A judgement is claims, falsifiers and survivors** (ADR-0024). A function
+  that returns a verdict names its claims as data, says what evidence would
+  falsify each, eliminates the falsified ones in one pass, and reports the
+  survivors. A claim whose falsifier was never evaluated is `unproven`, not a
+  pass. Mechanical facts are materialised first (`facty-gate/src/facts.rs`) so a
+  falsifier has something to match. Applied in `facty-gate::decide` and
+  `facty-bundle::trust`; deliberately not applied to guard clauses, which answer
+  different questions rather than falsifying one claim. The word is `falsifier`,
+  not "killer" — evidence, not outcome.
+- `facty-gate` is split by the question each module answers: `diff.rs` (does the
+  changeset parse), `ontology.rs` (what shape is this repository), `facts.rs`
+  (what does the patch say, counted), `sense.rs` (what does the model read),
+  `pmat.rs` (what did the analyzer count), `observe.rs` (how does the tree
+  drift), `reasons.rs` (what a person reads). `lib.rs` holds the claims and the
+  verdict, and is for wiring otherwise. New code goes in the module that answers
+  its question.
 - Dependency policy: current major, maintained (no unmaintained advisories),
   popular enough to have a future. Every decision is logged in
   [docs/research/deps-log.md](docs/research/deps-log.md) with what was read.
@@ -447,6 +465,7 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 | [docs/INVESTIGATION-TYPES.md](docs/INVESTIGATION-TYPES.md) | The seven judgement-driven investigation families + the case-prefix convention |
 | [docs/PROVIDERS.md](docs/PROVIDERS.md) | Custom LLM providers — contemplated design (config, auth flow, workbench UI) |
 | [docs/adr/](docs/adr/) | Decision records (start at ADR-0001; ADR-0001's gondolin session rules retired by ADR-0005) |
+| [ADR-0024](docs/adr/0024-a-judgement-is-claims-and-falsifiers.md) | How a judgement is written: claims, falsifiers, survivors; `unproven` is a verdict |
 | [docs/adr/0005-cleanroom-stack-replaces-poc.md](docs/adr/0005-cleanroom-stack-replaces-poc.md) | ADR-0005: cleanroom stack (TerminusDB + SmolVM + Vibe CLI + pydantic-ai) is primary |
 | [docs/CLEANROOM-METHOD.md](docs/CLEANROOM-METHOD.md) | methodology → cleanroom mapping + triage of not-yet-native reasoning patterns (T1–T10) |
 | [docs/research/stack-survey.md](docs/research/stack-survey.md) | backend survey + cleanroom proposal |
