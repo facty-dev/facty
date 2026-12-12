@@ -1,0 +1,16 @@
+{
+  "contents": {
+    "README.md": "2e5a78fb74e113106b2cae559dc80c684df9063a5a0b222f5ca8690de581a461",
+    "bundle.json": "83f0ff8368c5e1d8537e5add16d0eba2737045073fcb7af73d282d1d57733897"
+  },
+  "created": "2026-12-12T16:49:29.424819+00:00",
+  "engine": {
+    "name": "facty",
+    "version": "0.1.0"
+  },
+  "fingerprint": "c50ed3ed27662dd3",
+  "id": "ontology-facty-dev",
+  "kind": "ontology",
+  "publicKey": "CmfoOCNWShBIojQMIBc7rZz0KeGI11mwi29c63zPweg=",
+  "version": "1.0.0"
+}

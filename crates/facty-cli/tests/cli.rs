@@ -315,3 +315,61 @@ fn an_unported_command_says_where_it_lives() {
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("calibrate-prs"), "{text}");
 }
+
+/// The ontology this repository judges with is a signed pack, so a contributor
+/// loads exactly what the gate uses. Seeding verifies first: an unsigned copy is
+/// refused rather than written.
+#[test]
+fn a_signed_ontology_pack_seeds_a_checkout() {
+    let dir = scratch("seed");
+    let target = dir.join("ontology.json");
+    let (code, text) = facty(&[
+        "bundle",
+        "seed",
+        "bundles/ontology-facty-dev",
+        "--to",
+        target.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("seeded"), "{text}");
+
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&target).expect("the seeded file"))
+            .expect("valid JSON");
+    assert_eq!(written["@type"], "Ontology");
+    assert_eq!(written["repo"], "facty");
+    assert!(
+        written["tests"]["path_pattern"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("tests"),
+        "the seeded ontology says where tests live: {written}"
+    );
+
+    // The refusal matters more than the success: a checkout must not end up
+    // judging with an ontology nobody signed.
+    let unsigned = scratch("seed-unsigned");
+    for file in ["bundle.json", "manifest.json", "README.md"] {
+        std::fs::copy(
+            repo_root().join("bundles/ontology-facty-dev").join(file),
+            unsigned.join(file),
+        )
+        .expect("copy the pack");
+    }
+    let (code, text) = facty(&[
+        "bundle",
+        "seed",
+        unsigned.to_str().unwrap(),
+        "--to",
+        dir.join("never.json").to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("unsigned"), "{text}");
+    assert!(
+        !dir.join("never.json").exists(),
+        "a refused seed writes nothing"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&unsigned).ok();
+}

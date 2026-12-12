@@ -1,0 +1,62 @@
+[
+  {
+    "@type": "Ontology",
+    "config": {
+      "path_patterns": [
+        "*.md",
+        "*.rst",
+        "*.txt",
+        "build/**",
+        ".github/**",
+        ".git*",
+        "AUTHORS",
+        "LICENSE",
+        "CHANGELOG*",
+        "HISTORY*",
+        ".mailmap",
+        ".editorconfig",
+        ".eslintignore",
+        ".eslintrc*",
+        ".npmrc",
+        ".prettierrc*",
+        "Makefile",
+        "*.lock",
+        "*.toml",
+        "*.yml",
+        "*.yaml",
+        "docs/**",
+        "examples/**",
+        "Dockerfile*",
+        "docker-compose*",
+        "compose.yaml",
+        ".python-version",
+        ".gitignore",
+        ".dockerignore",
+        "Cargo.toml",
+        "Cargo.lock",
+        "README.md",
+        "rust-toolchain.toml",
+        "AGENTS.md"
+      ]
+    },
+    "id": "facty-dev",
+    "note": "This repository as a target: where its source, tests and config live, and what a well-formed change to it looks like. Signed so a contributor loads the same ontology the gate judges with.",
+    "other": [],
+    "repo": "facty",
+    "source": {
+      "language": "rust",
+      "path_pattern": "{.agents/**,crates/**}"
+    },
+    "tests": {
+      "assertion_tokens": [
+        "assert!",
+        "assert_eq!",
+        "assert_ne!",
+        "#[test]"
+      ],
+      "extra_patterns": [],
+      "framework": "cargo test",
+      "path_pattern": "crates/**/tests/**"
+    }
+  }
+]

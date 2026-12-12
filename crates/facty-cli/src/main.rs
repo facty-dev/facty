@@ -822,6 +822,13 @@ enum BundleCmd {
     },
     /// Verify fingerprint, content hashes and signature
     Verify { bundle: PathBuf },
+    /// Load a signed pack's ontology into a checkout, after verifying the bundle
+    Seed {
+        bundle: PathBuf,
+        /// Where the ontology is written (default: .facty/ontology.json)
+        #[arg(long)]
+        to: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1272,6 +1279,7 @@ fn main() -> Result<()> {
         }
         Cmd::Bundle { cmd } => {
             match cmd {
+                BundleCmd::Seed { bundle, to } => bundle_seed(&bundle, to)?,
                 BundleCmd::Sign { bundle, key, dir } => {
                     let dir = dir.unwrap_or_else(facty_bundle::keys::keys_dir);
                     let key = facty_bundle::keys::load_private(key.as_deref(), &dir)?;
@@ -1477,6 +1485,49 @@ const CASES: &[Case] = &[
 fn read_json<T: for<'de> serde::Deserialize<'de>>(path: &Path) -> Result<T> {
     let text = std::fs::read_to_string(path)?;
     Ok(serde_json::from_str(&text)?)
+}
+
+/// Load a signed pack's ontology into a checkout.
+///
+/// Loading verifies the signature, the hashes and the key, so a checkout cannot
+/// end up judging with an ontology nobody signed. Extracted from the dispatcher
+/// because the error paths alone were a complexity violation, which is the
+/// ratchet doing its job.
+fn bundle_seed(bundle: &Path, to: Option<PathBuf>) -> Result<()> {
+    let loaded = Bundle::load(bundle).map_err(|e| anyhow::anyhow!("{}: {e}", bundle.display()))?;
+    let doc = loaded
+        .docs
+        .iter()
+        .find(|doc| doc["@type"] == "Ontology")
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "{} carries no ontology document; it has {}. A case pack is replayed with `facty selftest`, not seeded.",
+                bundle.display(),
+                loaded
+                    .docs
+                    .iter()
+                    .filter_map(|doc| doc["@type"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+    let onto: Ontology = serde_json::from_value(doc.clone())
+        .map_err(|e| anyhow::anyhow!("the ontology does not parse: {e}"))?;
+    let target = to.unwrap_or_else(|| PathBuf::from(".facty/ontology.json"));
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&target, format!("{}\n", serde_json::to_string_pretty(doc)?))?;
+    println!(
+        "seeded {} from {}@{} — source {}, tests {} ({})",
+        target.display(),
+        loaded.manifest.id,
+        loaded.manifest.version,
+        onto.source.path_pattern,
+        onto.tests.path_pattern,
+        onto.tests.framework
+    );
+    Ok(())
 }
 
 fn selftest(root: &Path) -> Result<()> {

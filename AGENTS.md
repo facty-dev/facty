@@ -59,7 +59,7 @@ The repo is the engine + typed demo cases + the pack factory:
   deterministic engine), `facty-bundle` (signed packs), `facty-store` (the git-backed
   stores), `facty-git`, `facty-gate` (the review gate and sensing), `facty-author`,
   `facty-forge`, `facty-cli` (the binary) and `facty-serve` (the dashboard, ADR-0023)
-- `bundles/` — the signed bundles (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays them all
+- `bundles/` — the signed bundles (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays the case packs. `ontology-facty-dev` is the repository's own ontology as a signed pack, kind `ontology`: a starting pack for a checkout, seeded with `./facty bundle seed bundles/ontology-facty-dev --to .facty/ontology.json`, never replayed
 - `scripts/*.sh` — git-native pipeline, asset sync, e2e demo (bash)
 - `templates/sdlc/` — pack-factory templates + agent role prompts (`agents/decision.md`, `agents/coding.md`)
 - `docs/` — architecture, discovery, PRDs, ADRs (heavily cross-referenced — follow links)

@@ -28,6 +28,23 @@ One binary. No database, no server, no Python. From a clone of this repository,
 `cargo build --release` produces the same binary
 at `target/release/facty`.
 
+## 1a. In this repository, the ontology is a signed pack
+
+Facty dogfoods itself: the ontology this repository is judged by is committed as
+a signed bundle rather than as a loose JSON file. After a fresh clone, load it —
+seeding verifies the signature first, so a checkout cannot end up judging with an
+ontology nobody signed:
+
+```bash
+./facty bundle verify bundles/ontology-facty-dev
+./facty bundle seed   bundles/ontology-facty-dev --to .facty/ontology.json
+```
+
+Regenerating it is the same three steps whenever the repository's shape changes:
+`./facty ontology induce --repo . --out .facty/ontology.json`, rebuild
+`bundle.json`, then `./facty bundle sign bundles/ontology-facty-dev`. The README in
+that directory carries the detail.
+
 ## 2. Adopt your repository
 
 Point it at a checkout:
