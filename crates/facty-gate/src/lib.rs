@@ -22,9 +22,11 @@ pub use observe::{Drift, Observation, drift, observe};
 pub use sense::SenseCache;
 
 mod diff;
+mod facts;
 mod ontology;
 
 pub(crate) use diff::balance;
+pub use facts::facts_from_diff;
 pub(crate) use ontology::*;
 pub use ontology::{ConfigTree, Ontology, TestTree, glob_match, induce_ontology};
 
