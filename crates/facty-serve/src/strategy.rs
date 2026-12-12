@@ -910,6 +910,21 @@ fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
         )];
     }
 
+    if let Some(blocked) = page.reviews.iter().find(|pull| pull.verdict == "blocked") {
+        return vec![command(
+            "The gate blocked the pull request: read what it named, fix it, and push again",
+            format!("open {} in the review screen", blocked.href),
+        )];
+    }
+
+    if let Some(unproven) = page.reviews.iter().find(|pull| pull.verdict == "unproven") {
+        return vec![command(
+            "The gate could not sense this change, so it is neither proven nor refused: \
+             pin its claims and judge it again",
+            format!("open {} in the review screen", unproven.href),
+        )];
+    }
+
     if page.signal.passing.is_none() {
         return vec![command(
             "Read the pass signal: it decides whether the slice moved anything",
@@ -1046,6 +1061,52 @@ mod slice_tests {
         let page = slice(&dir, "EXP-1");
 
         assert!(page.next[0].what.contains("Nothing was committed"), "{:?}", page.next);
+    }
+
+    #[test]
+    fn a_blocked_pull_request_is_what_needs_doing_not_the_signal() {
+        let dir = root("blocked");
+        seed(&dir);
+        std::fs::create_dir_all(dir.join("strategy/specs")).unwrap();
+        std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
+        StrategyStore::open(&dir)
+            .edit(|tree| {
+                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                Ok(())
+            })
+            .unwrap();
+        run(&dir, true);
+        facty_store::review::ReviewStore::open(&dir)
+            .save(
+                &facty_store::review::ReviewRecord {
+                    repo: "facty-dev/facty".into(),
+                    number: 7,
+                    head: None,
+                    experiment: Some("EXP-1".into()),
+                    at: "2026-12-11T10:00:00Z".into(),
+                    decision: facty_gate::Decision {
+                        verdict: "blocked".into(),
+                        reasons: vec!["hollow-test".into()],
+                        summary: "Blocked.".into(),
+                        checks: Vec::new(),
+                        trace: Vec::new(),
+                        calls: 0,
+                        tokens: 0,
+                    },
+                },
+                None,
+            )
+            .unwrap();
+
+        let page = slice(&dir, "EXP-1");
+
+        assert_eq!(page.next.len(), 1);
+        assert!(
+            page.next[0].what.contains("blocked the pull request"),
+            "{:?}",
+            page.next
+        );
+        assert!(page.next[0].command.contains("/reviews/"), "{:?}", page.next);
     }
 
     #[test]
