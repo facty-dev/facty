@@ -30,9 +30,14 @@
 # loop reads the tests and the gate, not this exit code; the harness log keeps
 # both so a person can tell which happened.
 #
-# Why not `/goal`: Vibe's durable goal command is Unified Harness only and is
-# documented as unavailable in programmatic mode (`vibe -p`), which is what an
-# unattended harness has to use. The durable goal here is the *outer* loop: the
+# Why not `/goal`: a headless run has none. Confirmed in the installed source
+# rather than taken from docs — `vibe` builds its session with
+# `goals=not options.headless` ("Goals start work without the user, like loops,
+# so a headless run has none", app_server/_runtime.py) and `goals_available()`
+# says the same in app_server/_goal.py. Sending "/goal ..." to `vibe -p` does
+# not create one: the text goes to the model, which complies with it as prose.
+# Verified 2026-12-12 with three probes (`/goal`, `/config`, and a goal whose
+# answer looked right, which a plain instruction also produces). The durable goal here is the *outer* loop: the
 # brief says what "done" is, `--max-turns` is a circuit breaker on one attempt,
 # and `facty run` re-invokes the harness with the new failure output when an
 # attempt falls short. Two loops, each with a named stopping condition, instead

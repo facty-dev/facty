@@ -158,9 +158,11 @@ An unattended run has two loops, and it helps to know which one you are in.
   read of the failure, or a report that says what blocked you.
 - **Across attempts** the outer loop is `facty run`: it re-invokes the harness
   with the new failure output, and it stops on attempts or on rounds that change
-  nothing. Your session's own goal facility, where the app offers one, can hold
-  the slice's objective for the duration of a session; Vibe's `/goal` is not
-  available in headless mode (`vibe -p`), so there the outer loop is the goal.
+  nothing. That loop *is* the durable goal. Vibe has a `/goal` command, but a
+  headless session has none — the app builds it with `goals=not
+  options.headless` — so do not expect one and do not try to create one by
+  typing `/goal`: the text goes to the model as a prompt, and the reply looks
+  like a goal without being one.
 
 What you must never do on your own initiative: commit, push, open or merge a
 pull request, or mark an experiment `met`. A person decides what happens to a
