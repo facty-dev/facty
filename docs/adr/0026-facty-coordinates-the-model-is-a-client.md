@@ -50,7 +50,16 @@ needs a framework.**
    (`--max-attempts`, `--max-stalled`, plus the gate and the ontology's
    source-and-tests rule), never the model's own judgement about being done.
 
-5. **Provider choice is the one overlap worth an experiment.** Not a framework
+5. **The typed call follows the session's model.** The reason is coherence, not
+   neutrality: a proposal facty makes should come from the model the agent is
+   reasoning with, or the two disagree by accident. `sense.rs` therefore resolves
+   its model as `FACTY_MODEL`, then `active_model` in the project's
+   `.vibe/config.toml`, then a built-in default — from the *file*, because a
+   child process does not inherit the session's environment (measured
+   2026-12-12). `FACTY_PROVIDER_BASE_URL` moves the endpoint off Mistral, which
+   is the whole of the local-serving story for now.
+
+6. **Provider choice is the one overlap worth an experiment.** Not a framework
    adoption: a shim. Two providers behind one small trait of facty's own, the
    pinned corpus replayed through both, and the verdicts compared. `rig` covers
    this today (20+ providers, a release this month, pre-1.0 with breaking

@@ -46,8 +46,7 @@ impl SenseCache {
         SenseCache {
             dir: dir.to_path_buf(),
             backend,
-            model: std::env::var("FACTY_MODEL")
-                .unwrap_or_else(|_| "deepseek-v4-1-flash-1017".into()),
+            model: model_from_project(),
             live: std::env::var("FACTY_SENSE")
                 .map(|v| v == "live")
                 .unwrap_or(false),
@@ -135,6 +134,18 @@ impl SenseCache {
         self.dir.join(format!("{}.json", &hex[..16]))
     }
 
+    /// The endpoint, overridable for a local or self-hosted provider.
+    ///
+    /// The shim's point is coherence, not fashion: facty's own typed calls should
+    /// be made by the model the session is working with, so a proposal and the
+    /// agent reading it do not disagree by accident. Provider choice beyond that
+    /// is ADR-0026's open experiment; this is the one line that makes a local
+    /// server possible today.
+    fn endpoint(&self) -> String {
+        std::env::var("FACTY_PROVIDER_BASE_URL")
+            .unwrap_or_else(|_| "https://api.mistral.ai/v1".to_string())
+    }
+
     /// The shared HTTP agent: one connection pool, a 240 s budget per call,
     /// and 4xx/5xx left as responses so the caller can quote the API's message.
     fn agent() -> ureq::Agent {
@@ -179,7 +190,7 @@ impl SenseCache {
                 // `Error::StatusCode` carries the code only).
                 let agent = Self::agent();
                 let mut response = match agent
-                    .post("https://api.mistral.ai/v1/chat/completions")
+                    .post(format!("{}/chat/completions", self.endpoint()))
                     .header("Authorization", &format!("Bearer {key}"))
                     .header("Content-Type", "application/json")
                     .send_json(&body)
@@ -504,6 +515,61 @@ mod tests {
         assert!(corroborated(r#"{"confirmed": true}"#));
         assert!(!corroborated(r#"{"confirmed": false}"#));
         assert!(!corroborated("no json here"));
+    }
+}
+
+/// The model to call: explicit, then the session's, then the built-in default.
+///
+/// `FACTY_MODEL` is the explicit override and wins. Without it, the project's
+/// `.vibe/config.toml` names the model the harness is pinned to — read from the
+/// file rather than the environment, because an MCP child does not inherit the
+/// session's environment (measured 2026-12-12). Coherence between the typed call
+/// and the agent is the reason to prefer the session's model over a default.
+pub fn model_from_project() -> String {
+    if let Ok(model) = std::env::var("FACTY_MODEL")
+        && !model.trim().is_empty()
+    {
+        return model;
+    }
+    std::env::var("FACTY_ROOT")
+        .ok()
+        .and_then(|root| {
+            std::fs::read_to_string(std::path::Path::new(&root).join(".vibe/config.toml")).ok()
+        })
+        .and_then(|text| active_model(&text))
+        .unwrap_or_else(|| "deepseek-v4-1-flash-1017".to_string())
+}
+
+/// `active_model = "…"`, the one line of Vibe's config that names the model a
+/// session runs on.
+pub fn active_model(config: &str) -> Option<String> {
+    config.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("active_model")?.trim_start();
+        let value = rest.strip_prefix('=')?.trim();
+        let value = value.strip_prefix('"')?.split('"').next()?;
+        match value.trim().is_empty() {
+            true => None,
+            false => Some(value.to_string()),
+        }
+    })
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::active_model;
+
+    /// The session's model is one line of Vibe's config, and it is read from the
+    /// file because a child process does not inherit the session's environment.
+    #[test]
+    fn the_sessions_model_is_read_from_its_config() {
+        let config = "# a comment\nactive_model = \"deepseek-v4-1-flash-1017\"\n";
+        assert_eq!(
+            active_model(config).as_deref(),
+            Some("deepseek-v4-1-flash-1017")
+        );
+        assert_eq!(active_model(""), None);
+        assert_eq!(active_model("active_model = \"\""), None);
+        assert_eq!(active_model("[models]\nname = \"x\""), None);
     }
 }
 

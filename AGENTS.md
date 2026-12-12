@@ -288,6 +288,7 @@ cargo xtask adopt <checkout> [--remote owner/repo]
 # The dashboard (crates/facty-serve)
 cargo xtask serve db / migrate / run / test / stop
 cargo xtask serve sync            # project the tree and the review records into Postgres
+cargo xtask serve seed            # the demo user, and the ontology from its signed pack
 
 # Assets and the git-native pipeline
 cargo xtask asset init / status / sync
@@ -464,11 +465,15 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   client, `POST https://api.mistral.ai/v1/chat/completions`, `temperature 0`,
   `reasoning_effort: max`, a token budget that climbs 8k → 16k → 32k → 64k over
   two rounds, and every answer cached under `sha256("<backend>|text|<prompt>")`
-  so a replay costs nothing. The knobs are `FACTY_MODEL` (default
-  `deepseek-v4-1-flash-1017`), `FACTY_SENSE=live` to fetch a miss, and
-  `FACTY_SENSE_BACKEND` (default `pydantic` — it namespaces the existing cache
-  keys, and nothing Python runs). A miss without `--live` is `unproven`, never a
-  guess.
+  so a replay costs nothing. The knobs are `FACTY_MODEL` (explicit override),
+  `FACTY_PROVIDER_BASE_URL` (default `https://api.mistral.ai/v1`),
+  `FACTY_SENSE=live` to fetch a miss, and `FACTY_SENSE_BACKEND` (default
+  `pydantic` — it namespaces the existing cache keys, and nothing Python runs).
+  Without `FACTY_MODEL`, the model is the one the session is pinned to:
+  `active_model` from the repository's `.vibe/config.toml`, read from the file
+  because an MCP child does not inherit the session's environment. Coherence is
+  the point — a proposal and the agent reading it are the same model unless
+  somebody says otherwise. A miss without `--live` is `unproven`, never a guess.
 - **Proposing is the same client.** `facty-gate::propose` puts a task, a shape and
   the evidence into one prompt, reads the reply through the same cache, and hands
   it to the engine to accept or refuse (`facty strategy propose-slices`,
