@@ -1249,7 +1249,7 @@ and why the dashboard has its own command. Use those two. If a gate snapshot eve
 fails on key order alone, check how the tests were invoked before touching the
 snapshot.
 
-## Process management — surveyed 2026-12-12, NOT adopted
+## Process management — `process-wrap` 11.1.0 adopted 2026-12-12
 
 `docs/research/process-management-spike.md` holds the inventory of what facty
 spawns, the five failure modes (`no deadline`, no process-group kill, a timeout
@@ -1266,3 +1266,11 @@ bounds the wait, not the tree.
 
 Adoption is gated on a prototype that proves the grandchild dies and the verdict
 distinguishes a timeout from a failure. Until then nothing in the tree changed.
+
+Read in full before adopting: `process-wrap`'s README at 11.1.0 (wrappers,
+frontends, platform matrix), and its `src/std/core.rs` for the accessor shapes
+(`stdin()/stdout()/stderr()` hand back `&mut Option<ChildStdio>`). The `Child`
+trait is not re-exported as a nameable type, which is why the helper takes the
+exit status from `try_wait` instead of holding the child in a signature.
+
+`command-group` was read too, and that is how the supersession was found.

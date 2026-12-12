@@ -9,6 +9,7 @@ mod calibrate;
 mod hook;
 mod mcp;
 mod ops;
+mod process;
 mod render;
 mod run;
 mod strategy;

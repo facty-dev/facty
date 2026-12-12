@@ -15,9 +15,7 @@
 //! A run ends at a commit on a branch. It does not push: pushing is a person's
 //! action, and the branch is the artifact they decide what to do with.
 
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use facty_gate::Ontology;
 use facty_git::TargetRepo;
@@ -111,27 +109,30 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             &worktree,
             &brief,
             &[("FACTY_SLICE", options.experiment.clone())],
+            deadline("FACTY_RUN_TIMEOUT", 2700),
         );
         // The harness's own output is kept: a harness that fails, or decides to
         // do nothing, is otherwise invisible — the tests pass because nothing
         // changed, and the run looks like a success.
         record_harness(root, &options.experiment, attempt, said.ok, &said.output);
 
-        let verdict = run_command(&test, &worktree, "", &[]);
-        if verdict.ok {
-            // Tests passing is necessary, not sufficient: "ready for review"
-            // also means the gate does not refuse the change. The gate is
-            // mechanical here — no cache, no model — so a refusal is a fact
-            // about the diff, and its reasons are what the next attempt reads.
-            match not_ready(root, &worktree, &base, &onto, options) {
-                None => {
-                    green = true;
-                    break;
-                }
-                Some(reasons) => failures = reasons,
+        let verdict = run_command(
+            &test,
+            &worktree,
+            "",
+            &[],
+            deadline("FACTY_TEST_TIMEOUT", 1200),
+        );
+        match judge_attempt(&said, &verdict, root, &worktree, &base, &onto, options) {
+            Outcome::Ready => {
+                green = true;
+                break;
             }
-        } else {
-            failures = tail(&verdict.output);
+            Outcome::Stop(reasons) => {
+                failures = reasons;
+                break;
+            }
+            Outcome::Again(reasons) => failures = reasons,
         }
 
         stalled_for = match failures == previous {
@@ -357,47 +358,75 @@ pub fn describe(
     out.join("\n")
 }
 
-struct Verdict {
-    ok: bool,
-    output: String,
+fn run_command(
+    command: &str,
+    dir: &Path,
+    stdin: &str,
+    env: &[(&str, String)],
+    timeout: std::time::Duration,
+) -> crate::process::Verdict {
+    crate::process::run_bounded(command, dir, stdin, env, timeout)
 }
 
-fn run_command(command: &str, dir: &Path, stdin: &str, env: &[(&str, String)]) -> Verdict {
-    let mut child = match Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .current_dir(dir)
-        .envs(env.iter().map(|(key, value)| (*key, value)))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            return Verdict {
-                ok: false,
-                output: format!("{command}: {error}"),
-            };
-        }
-    };
-    if let Some(handle) = child.stdin.as_mut() {
-        let _ = handle.write_all(stdin.as_bytes());
+/// What one attempt established. Three answers, because a hang is neither a
+/// pass nor a test failure and the loop treats it differently from both.
+enum Outcome {
+    /// Tests pass and the gate does not refuse the change.
+    Ready,
+    /// Try again, with these reasons attached to the next brief.
+    Again(Vec<String>),
+    /// Do not try again: something did not finish, and a retry would hang too.
+    Stop(Vec<String>),
+}
+
+/// Read one attempt: what the tests said, then what the gate said about the diff.
+///
+/// Tests passing is necessary, not sufficient — "ready for review" also means the
+/// gate does not refuse the change. The gate is mechanical here (no cache, no
+/// model), so a refusal is a fact about the diff, and its reasons are what the
+/// next attempt reads.
+fn judge_attempt(
+    said: &crate::process::Verdict,
+    verdict: &crate::process::Verdict,
+    root: &Path,
+    worktree: &Path,
+    base: &str,
+    onto: &Ontology,
+    options: &RunOptions,
+) -> Outcome {
+    if let Some(stopped) = hung(said, verdict) {
+        return Outcome::Stop(stopped);
     }
-    match child.wait_with_output() {
-        Ok(output) => {
-            let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-            text.push_str(&String::from_utf8_lossy(&output.stderr));
-            Verdict {
-                ok: output.status.success(),
-                output: text,
-            }
-        }
-        Err(error) => Verdict {
-            ok: false,
-            output: format!("{command}: {error}"),
+    if !verdict.ok {
+        return Outcome::Again(tail(&verdict.output));
+    }
+    match not_ready(root, worktree, base, onto, options) {
+        None => Outcome::Ready,
+        Some(reasons) => Outcome::Again(reasons),
+    }
+}
+
+/// Why an attempt stopped, when it stopped because something did not finish.
+fn hung(said: &crate::process::Verdict, verdict: &crate::process::Verdict) -> Option<Vec<String>> {
+    match verdict.timed_out {
+        true => Some(tail(&verdict.output)),
+        false => match said.timed_out {
+            true => Some(tail(&said.output)),
+            false => None,
         },
     }
+}
+
+/// One attempt's deadline, in seconds. The knob belongs to the operator because
+/// the number does: a large slice legitimately takes longer than a small one, and
+/// the value that matters is the one that stops a hang, not a slow build.
+fn deadline(variable: &str, default_secs: u64) -> std::time::Duration {
+    let secs = std::env::var(variable)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+        .unwrap_or(default_secs);
+    std::time::Duration::from_secs(secs)
 }
 
 fn tail(output: &str) -> Vec<String> {

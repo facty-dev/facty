@@ -1,6 +1,6 @@
 # Spike — managing the processes facty orchestrates
 
-**Date:** 2026-12-12 · **Status:** learning only; nothing adopted.
+**Date:** 2026-12-12 · **Status:** adopted the same day — see the outcome at the end. The prototype below was the gate, and it passed.
 **Question:** facty shells out to `git`, `pmat`, a proposer command and (through the
 harness) the Vibe CLI. Is `std::process` the right tool for that, or should we use
 the ecosystem crates and their conventions?
@@ -82,3 +82,31 @@ a year quieter.
 
 Nothing in the tree changed for this note. The dependency decision waits for that
 prototype, and it gets logged in [deps-log.md](deps-log.md) when it is made.
+
+## Outcome (2026-12-12, later the same day)
+
+`process-wrap` 11.1.0 (`features = ["std"]`) is in `crates/facty-cli`, behind one
+helper: `process::run_bounded(command, dir, stdin, env, timeout) -> Verdict`, where
+`Verdict` carries `timed_out` as a third answer. It wraps the child in a
+`ProcessGroup::leader()`, drains both pipes on their own threads (a chatty agent
+would otherwise block on a full pipe and look like a hang), takes stdin so the
+child sees EOF, and polls `try_wait` against the deadline.
+
+The four prototype tests are the acceptance and they all pass:
+
+| Test | What it proves |
+|---|---|
+| `stdin_reaches_the_child_and_closes` | the brief arrives and EOF happens — a pipe left open would make every attempt a timeout |
+| `a_failing_command_is_not_a_timeout` | a non-zero exit and a hang are distinguishable |
+| `a_chatty_child_is_drained_rather_than_blocking` | 200 KB of output, no deadlock |
+| `a_timeout_kills_the_grandchild_too` | 300 ms deadline, then `pgrep` finds nothing: the group died with the shell |
+
+Wired into the loop: `FACTY_RUN_TIMEOUT` (default 45 min) for the harness,
+`FACTY_TEST_TIMEOUT` (default 20 min) for the tests, and a timeout breaks the
+attempt loop rather than being retried as a test failure — retrying a hang is how
+a run spends an hour learning nothing.
+
+Still open, and unchanged by this: the dashboard's detached spawn reaps nothing
+and inherits the page's lifetime; and the pmat/author spawns are still
+`std::process`, because their worst case is a slow analyzer rather than a hung
+agent.
