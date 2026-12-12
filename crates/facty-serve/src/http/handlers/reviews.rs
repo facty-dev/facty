@@ -18,6 +18,8 @@ use crate::services::judgement::{self, ClaimRow};
 pub struct Index {
     pub rows: Vec<ReviewRow>,
     pub count: usize,
+    /// How many of them the gate did not settle on its own.
+    pub waiting: usize,
     pub root: String,
     pub problem: Option<String>,
     /// Every claim the gate has evaluated, counted across the reviews that were
@@ -36,6 +38,7 @@ fn index_data() -> Index {
         Err(e) => (Vec::new(), String::new(), Some(e.to_string())),
     };
     Index {
+        waiting: rows.iter().filter(|row| row.waiting).count(),
         count: rows.len(),
         rows,
         root,

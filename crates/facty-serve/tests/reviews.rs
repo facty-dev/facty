@@ -82,6 +82,29 @@ fn the_card_names_every_reason_in_plain_words() {
     assert_eq!(card.calls, 3);
 }
 
+/// A check that did not fire must read as the claim that held. Repeating the
+/// failure phrasing with the word "clean" beside it tells a reader the opposite
+/// of what happened.
+#[test]
+fn a_check_that_did_not_fire_reads_as_the_claim_that_held() {
+    let root = scratch("held");
+    seed(&root, 11, "ready", &[]);
+
+    let card = reviews::card(&root, "facty-dev-facty", 11).expect("card");
+    let clean = card
+        .checks
+        .iter()
+        .find(|check| check.title == "The changeset does not parse")
+        .expect("the parse check is listed");
+
+    assert!(!clean.fired);
+    assert_eq!(clean.title, "The changeset does not parse");
+    assert_eq!(
+        clean.held, "Changeset parses",
+        "a clean row states what held, not what would have failed"
+    );
+}
+
 #[test]
 fn a_rule_outside_the_registry_is_named_in_prose_not_as_a_code() {
     let root = scratch("unregistered");

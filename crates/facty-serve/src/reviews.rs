@@ -28,7 +28,12 @@ pub struct ReviewRow {
     pub headline: String,
     /// Why, in the registry's words.
     pub reasons: Vec<ReasonRow>,
+    /// The same instant, phrased for a table cell. `at` stays exact.
+    pub when: String,
     pub at: String,
+    /// True unless the gate settled it on its own. The list splits on this,
+    /// because a person's attention is the thing the page is spending.
+    pub waiting: bool,
     /// The first seven characters of the judged commit, or a dash.
     pub head: String,
     pub experiment: Option<String>,
@@ -45,7 +50,12 @@ pub struct ReasonRow {
 /// showing: "we looked and found nothing" is a different claim from silence.
 #[derive(Serialize, Clone)]
 pub struct CheckRow {
+    /// What fired, when it fired: a failure, in the words a person reads.
     pub title: String,
+    /// What the check asserts when it does not fire, as a positive claim. A
+    /// clean row that repeats the failure phrasing tells a reader the opposite
+    /// of what happened.
+    pub held: String,
     pub fired: bool,
     pub detail: String,
 }
@@ -147,7 +157,9 @@ fn row(record: &ReviewRecord) -> ReviewRow {
                 remedy: reasons::remedy(slug).to_string(),
             })
             .collect(),
+        when: crate::strategy::when(&record.at),
         at: record.at.clone(),
+        waiting: record.decision.verdict != "ready",
         head: record.head.as_deref().map(short).unwrap_or_else(|| "—".into()),
         experiment: record.experiment.clone(),
     }
@@ -156,8 +168,19 @@ fn row(record: &ReviewRecord) -> ReviewRow {
 fn check(check: &facty_gate::Check) -> CheckRow {
     CheckRow {
         title: human(&check.rule),
+        held: held(&check.rule),
         fired: check.fired,
         detail: check.detail.clone(),
+    }
+}
+
+/// The registry's positive phrasing for a rule that did not fire. An unknown
+/// rule keeps its prose name rather than inventing a claim it cannot support.
+fn held(slug: &str) -> String {
+    let said = reasons::condition(slug);
+    match said == slug {
+        true => human(slug),
+        false => said.to_string(),
     }
 }
 

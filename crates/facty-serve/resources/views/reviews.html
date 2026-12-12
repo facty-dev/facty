@@ -6,8 +6,8 @@
 {% block content %}
 <h1>Reviews</h1>
 <p class="lede">
-    Every pull request the gate has judged in this checkout, newest first.
-    A verdict is kept as a document rather than console output, so reading one
+    Every pull request the gate has judged in this checkout, newest first. A
+    verdict is kept as a document rather than console output, so reading one
     again costs nothing and replays the same words.
 </p>
 
@@ -25,49 +25,94 @@
     {% endif %}
 {% else %}
 <p class="where">Read from <span class="mono">{{ root }}</span></p>
-<table>
-    <thead>
-        <tr>
-            <th scope="col">Pull request</th>
-            <th scope="col">Verdict</th>
-            <th scope="col">Why</th>
-            <th scope="col">Judged commit</th>
-            <th scope="col">When</th>
-        </tr>
-    </thead>
-    <tbody>
-    {% for row in rows %}
-        <tr>
-            <td>
-                <a class="pr" href="/reviews/{{ row.key }}/{{ row.number }}">
-                    <span class="mono">{{ row.repo }}</span> #{{ row.number }}
-                </a>
-                <span class="reason">{{ row.headline }}</span>
-            </td>
-            <td><span class="tag {{ row.tone }}">{{ row.verdict }}</span></td>
-            <td>
-                {% if row.reasons | length == 0 %}
-                    <span class="muted">No rule fired</span>
-                {% else %}
-                    {% for reason in row.reasons %}
-                        <span class="why">{{ reason.title }}</span>
-                    {% endfor %}
-                {% endif %}
-            </td>
-            <td class="mono muted">{{ row.head }}</td>
-            <td class="mono muted">{{ row.at }}</td>
-        </tr>
-    {% endfor %}
-    </tbody>
-</table>
+
+<section>
+    <div class="queue-head">
+        <h2>Waiting on a person</h2>
+        <span class="count">{{ waiting }}</span>
+    </div>
+    {% if waiting == 0 %}
+        <p class="empty">
+            The gate settled every verdict on this list without asking. The
+            queue on the <a href="/">front page</a> is empty for the same reason.
+        </p>
+    {% else %}
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Pull request</th>
+                <th scope="col">Verdict</th>
+                <th scope="col">Why</th>
+                <th scope="col">Judged commit</th>
+                <th scope="col">When</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for row in rows %}{% if row.waiting %}
+            <tr>
+                <td>
+                    <a class="pr" href="/reviews/{{ row.key }}/{{ row.number }}">
+                        <span class="mono">{{ row.repo }}</span> #{{ row.number }}
+                    </a>
+                    <span class="reason">{{ row.headline }}</span>
+                </td>
+                <td><span class="tag {{ row.tone }}">{{ row.verdict }}</span></td>
+                <td>
+                    {% if row.reasons | length == 0 %}
+                        <span class="muted">No rule fired</span>
+                    {% else %}
+                        {% for reason in row.reasons %}
+                            <span class="why">{{ reason.title }}</span>
+                        {% endfor %}
+                    {% endif %}
+                </td>
+                <td class="mono muted">{{ row.head }}</td>
+                <td class="when" title="{{ row.at }}">{{ row.when }}</td>
+            </tr>
+        {% endif %}{% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</section>
+
+{% if count > waiting %}
+<section>
+    <div class="queue-head">
+        <h2>Settled by the gate</h2>
+        <span class="count">{{ count - waiting }}</span>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Pull request</th>
+                <th scope="col">Verdict</th>
+                <th scope="col">Judged commit</th>
+                <th scope="col">When</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for row in rows %}{% if not row.waiting %}
+            <tr>
+                <td>
+                    <a class="pr" href="/reviews/{{ row.key }}/{{ row.number }}">
+                        <span class="mono">{{ row.repo }}</span> #{{ row.number }}
+                    </a>
+                    <span class="reason">{{ row.headline }}</span>
+                </td>
+                <td><span class="tag {{ row.tone }}">{{ row.verdict }}</span></td>
+                <td class="mono muted">{{ row.head }}</td>
+                <td class="when" title="{{ row.at }}">{{ row.when }}</td>
+            </tr>
+        {% endif %}{% endfor %}
+        </tbody>
+    </table>
+</section>
 {% endif %}
 
-    </tbody>
-</table>
-
 {% if claims | length > 0 %}
+<section>
 <h2>What the gate keeps refusing</h2>
-<p class="where">
+<p class="lede">
     Counted across every verdict in the projection. A claim whose evidence
     retired it is doing its job; a claim that has never been retired is the one
     to argue about, and a claim nobody could evaluate is why a verdict came out
@@ -97,7 +142,10 @@
     {% endfor %}
     </tbody>
 </table>
+</section>
 {% elif claims_note %}
 <p class="note">{{ claims_note }}</p>
+{% endif %}
+
 {% endif %}
 {% endblock %}

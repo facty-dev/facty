@@ -16,17 +16,19 @@
 
 <dl class="meta">
     <div><dt>Judged commit</dt><dd class="mono">{{ row.head }}</dd></div>
-    <div><dt>Judged at</dt><dd class="mono">{{ row.at }}</dd></div>
+    <div><dt>Judged at</dt><dd class="mono" title="{{ row.at }}">{{ row.when }}</dd></div>
     <div>
         <dt>What it cost</dt>
-        <dd>{{ calls }} model calls, {{ tokens }} tokens</dd>
+        <dd>{{ calls }} model call{% if calls != 1 %}s{% endif %}, {{ tokens }} tokens</dd>
     </div>
     <div>
         <dt>The slice it serves</dt>
         <dd>
             {% if row.experiment %}
-                <a class="cite-link" href="/strategy">{{ experiment_statement or row.experiment }}</a>
-                <span class="mono muted">{{ row.experiment }}</span>
+                <a class="cite-link" href="/strategy/slices/{{ row.experiment }}">{{ experiment_statement or row.experiment }}</a>
+                {% if experiment_statement %}
+                    <span class="mono muted">{{ row.experiment }}</span>
+                {% endif %}
             {% else %}
                 <span class="muted">Nobody has claimed one</span>
             {% endif %}
@@ -74,7 +76,7 @@
     {% for check in checks %}
         <li class="{% if check.fired %}fired{% else %}clean{% endif %}">
             <span class="mark">{% if check.fired %}fired{% else %}clean{% endif %}</span>
-            <span class="what">{{ check.title }}</span>
+            <span class="what">{% if check.fired %}{{ check.title }}{% else %}{{ check.held }}{% endif %}</span>
             {% if check.detail %}<span class="detail">{{ check.detail }}</span>{% endif %}
         </li>
     {% endfor %}
