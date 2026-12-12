@@ -1,17 +1,59 @@
 #!/bin/sh
-# facty — the CLI (the product). Build it once:
-#   cargo build --release
+# facty — the CLI (the product), run from this checkout without installing.
+#
+#   ./facty <args>                            newest of release, then debug
+#   FACTY_BIN=/path/to/facty ./facty <args>   pin an exact binary
 #
 # The workspace root is this directory and every crate lives under crates/.
 # The dashboard is a separate application crate (crates/facty-serve, ADR-0023)
 # and is not reached through this wrapper.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
-for BIN in "$DIR/target/release/facty" "$DIR/target/debug/facty"; do
-    if [ -x "$BIN" ]; then
-        exec "$BIN" "$@"
+
+choose() {
+    if [ -n "${FACTY_BIN:-}" ]; then
+        if [ -x "$FACTY_BIN" ]; then
+            printf '%s\n' "$FACTY_BIN"
+            return 0
+        fi
+        printf 'facty: FACTY_BIN is set to %s, which is not executable\n' "$FACTY_BIN" >&2
+        return 1
     fi
+
+    release="$DIR/target/release/facty"
+    debug="$DIR/target/debug/facty"
+
+    # Newest wins. Preferring release unconditionally runs a stale binary after
+    # a plain `cargo build`, which is the one build you least want to debug with.
+    if [ -x "$release" ] && [ -x "$debug" ]; then
+        if [ "$debug" -nt "$release" ]; then
+            printf '%s\n' "$debug"
+        else
+            printf '%s\n' "$release"
+        fi
+    elif [ -x "$release" ]; then
+        printf '%s\n' "$release"
+    elif [ -x "$debug" ]; then
+        printf '%s\n' "$debug"
+    else
+        printf 'facty: no build found. Build it first:\n' >&2
+        printf '  cargo build            # debug\n' >&2
+        printf '  cargo build --release  # release\n' >&2
+        return 1
+    fi
+}
+
+BIN="$(choose)"
+
+# Say which build answered. An installed `facty` and `./facty` can be different
+# commits, and their version output is otherwise identical.
+for arg in "$@"; do
+    case "$arg" in
+        -V | --version)
+            printf '%s (%s)\n' "$("$BIN" "$@")" "${BIN#"$DIR/"}"
+            exit 0
+            ;;
+    esac
 done
-echo "facty: no build found. Build it first:" >&2
-echo "  cargo build --release --manifest-path $DIR/Cargo.toml" >&2
-exit 1
+
+exec "$BIN" "$@"

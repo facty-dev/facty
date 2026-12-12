@@ -7,9 +7,12 @@ architecture — this file covers how to *operate* in the repo without
 breaking it.
 
 > **There is one implementation: the Rust workspace at the repository root.**
-> `./facty` execs `target/{release,debug}/facty`. Every crate lives under
-> `crates/`, including the dashboard application `crates/facty-serve`
-> (ADR-0023). The Python implementation and its tooling were deleted on
+> `./facty` execs the newest of `target/release/facty` and `target/debug/facty`.
+> `FACTY_BIN` pins an exact binary, and `--version` reports which one answered,
+> because an installed `facty` and `./facty` can be different commits. Every
+> crate lives under `crates/`, including the dashboard application
+> `crates/facty-serve` (ADR-0023). The Python implementation and its tooling
+> were deleted on
 > 2026-12-10 when the port finished; commands it owned that are not ported yet
 > (`sense`, `ingest`, `turn`, `interview`) are roadmap items in
 > [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md), not
