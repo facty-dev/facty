@@ -21,6 +21,7 @@ pub mod sense;
 pub use observe::{Drift, Observation, drift, observe};
 pub use sense::SenseCache;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -829,27 +830,8 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     let tests: Vec<String> = code.iter().filter(|p| is_test_path(p)).cloned().collect();
     let source: Vec<String> = code.iter().filter(|p| !is_test_path(p)).cloned().collect();
 
-    let mut language_counts: std::collections::BTreeMap<&str, usize> =
-        std::collections::BTreeMap::new();
-    for path in &code {
-        if let Some(ext) = extension(path) {
-            *language_counts.entry(ext).or_insert(0) += 1;
-        }
-    }
-    let by_count = language_counts
-        .iter()
-        .max_by_key(|(_, count)| **count)
-        .map(|(ext, _)| *ext)
-        .unwrap_or("js");
-    // A manifest outranks a file count. A repository can hold a Rust engine and
-    // a larger JavaScript UI; the engine's Cargo.toml is the stronger signal
-    // about what the project *is*, and guessing "javascript" from volume gave a
-    // Rust workspace jest tokens and a mocha framework.
-    let language = if language_counts.contains_key("rs") && has_manifest(&paths, "Cargo.toml") {
-        "rs"
-    } else {
-        by_count
-    };
+    let language_counts = count_languages(&code);
+    let language = language_of(&paths, &language_counts);
 
     // Multiple source roots are legal (src/ + rust/ + web/): brace-expand
     // them, `glob_match` understands `{a,b}/**`. Files at the repo root mean
@@ -859,45 +841,7 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     let source_pattern = pattern_for(&source, true);
     let (tests_pattern, test_extras) = test_patterns_for(&tests);
 
-    let mut assertion_tokens: Vec<String> = match language {
-        "py" => vec!["assert ", "assert(", "pytest.raises", "self.assert"],
-        "go" => vec!["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
-        "rs" => vec!["assert!", "assert_eq!", "assert_ne!", "#[test]"],
-        "ts" | "tsx" => vec![
-            "expect(",
-            "toBe(",
-            "toEqual(",
-            "toContain(",
-            "assert",
-            "===",
-            "!==",
-            "vi.fn(",
-        ],
-        _ => vec!["assert", "expect(", "===", "!==", "ok("],
-    }
-    .into_iter()
-    .map(str::to_string)
-    .collect();
-    // A mixed repository keeps the tokens of every language it holds: the
-    // hollow-test rule reads test files, and a Rust test next to a Jest test
-    // should not lose its assertions.
-    for ext in language_counts.keys().copied() {
-        let extra: &[&str] = match ext {
-            "rs" => &["assert!", "assert_eq!", "assert_ne!", "#[test]"],
-            "py" => &["assert ", "assert(", "pytest.raises", "self.assert"],
-            "go" => &["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
-            "ts" | "tsx" | "js" | "jsx" => {
-                &["expect(", "toBe(", "toEqual(", "toContain(", "===", "!=="]
-            }
-            _ => &[],
-        };
-        for token in extra {
-            let token = token.to_string();
-            if !assertion_tokens.contains(&token) {
-                assertion_tokens.push(token);
-            }
-        }
-    }
+    let assertion_tokens = assertion_tokens(language, &language_counts);
 
     let mut config = ConfigTree::default().path_patterns;
     config.extend(
@@ -1711,6 +1655,74 @@ fn starts_a_value(rest: &str) -> bool {
             .next()
             .map(|c| c == '!' || c.is_alphanumeric() || c == '_')
             .unwrap_or(false)
+}
+
+/// How many files each extension contributes. The count is a fallback signal;
+/// a manifest outranks it.
+fn count_languages<'a>(code: &'a [String]) -> BTreeMap<&'a str, usize> {
+    let mut counts: BTreeMap<&'a str, usize> = BTreeMap::new();
+    for path in code {
+        if let Some(ext) = extension(path) {
+            *counts.entry(ext).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// What this repository is, judged by its strongest signal rather than its
+/// loudest one. A repository can hold a Rust engine and a larger JavaScript UI;
+/// the engine's Cargo.toml says what the project *is*, and guessing
+/// "javascript" from volume once gave a Rust workspace jest tokens and a mocha
+/// framework.
+fn language_of<'a>(paths: &[String], counts: &BTreeMap<&'a str, usize>) -> &'a str {
+    if counts.contains_key("rs") && has_manifest(paths, "Cargo.toml") {
+        return "rs";
+    }
+    counts
+        .iter()
+        .max_by_key(|(_, count)| **count)
+        .map(|(ext, _)| *ext)
+        .unwrap_or("js")
+}
+
+/// The tokens that mean "this can fail" in a language, plus the tokens of every
+/// other language the repository holds: a Rust test next to a Jest test should
+/// lose neither vocabulary.
+fn assertion_tokens(language: &str, counts: &BTreeMap<&str, usize>) -> Vec<String> {
+    let base: &[&str] = match language {
+        "py" => &["assert ", "assert(", "pytest.raises", "self.assert"],
+        "go" => &["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
+        "rs" => &["assert!", "assert_eq!", "assert_ne!", "#[test]"],
+        "ts" | "tsx" => &[
+            "expect(",
+            "toBe(",
+            "toEqual(",
+            "toContain(",
+            "assert",
+            "===",
+            "!==",
+            "vi.fn(",
+        ],
+        _ => &["assert", "expect(", "===", "!==", "ok("],
+    };
+    let mut tokens: Vec<String> = base.iter().map(|t| t.to_string()).collect();
+    for ext in counts.keys().copied() {
+        let extra: &[&str] = match ext {
+            "rs" => &["assert!", "assert_eq!", "assert_ne!", "#[test]"],
+            "py" => &["assert ", "assert(", "pytest.raises", "self.assert"],
+            "go" => &["t.Errorf", "t.Fatalf", "t.Fatal", ".Error("],
+            "ts" | "tsx" | "js" | "jsx" => {
+                &["expect(", "toBe(", "toEqual(", "toContain(", "===", "!=="]
+            }
+            _ => &[],
+        };
+        for token in extra {
+            if !tokens.iter().any(|t| t == token) {
+                tokens.push(token.to_string());
+            }
+        }
+    }
+    tokens
 }
 
 #[cfg(test)]
