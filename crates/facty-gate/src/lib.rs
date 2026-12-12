@@ -1592,86 +1592,125 @@ struct HollowStats {
     test_scaffolding: usize,
 }
 
-fn hollow_test(diff: &str, onto: &Ontology) -> HollowStats {
-    static SCAFFOLD: OnceLock<Regex> = OnceLock::new();
-    static COMMENT: OnceLock<Regex> = OnceLock::new();
-    static FUNC: OnceLock<Regex> = OnceLock::new();
-    static DATA: OnceLock<Regex> = OnceLock::new();
-    let scaffold = SCAFFOLD.get_or_init(|| {
-        Regex::new(
-            r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\(|def\s+test_|class\s+Test|@pytest\.mark|@pytest\.fixture|func\s+Test\w*\s*\(|t\.Run\(|#\[test\]|#\[tokio::test\]|mod\s+tests)\s*[(\w:]",
-        )
-        .unwrap()
-    });
-    let comment = COMMENT.get_or_init(|| Regex::new(r"^\s*(//|/\*|\*|#)").unwrap());
-    let func = FUNC.get_or_init(|| Regex::new(r"function\s*\(|=>\s*\{").unwrap());
-    let data = DATA.get_or_init(|| Regex::new(r"^\s*[\w$.]+\s*:\s*").unwrap());
+/// The four shapes the test-file scan needs, compiled once.
+struct Patterns {
+    scaffold: Regex,
+    comment: Regex,
+    func: Regex,
+    data: Regex,
+}
 
-    let starts: Vec<usize> = block_re().find_iter(diff).map(|m| m.start()).collect();
-    if starts.is_empty() {
-        return HollowStats::default();
+impl Patterns {
+    fn get() -> &'static Patterns {
+        static PATTERNS: OnceLock<Patterns> = OnceLock::new();
+        PATTERNS.get_or_init(|| Patterns {
+            scaffold: Regex::new(
+                r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\(|def\s+test_|class\s+Test|@pytest\.mark|@pytest\.fixture|func\s+Test\w*\s*\(|t\.Run\(|#\[test\]|#\[tokio::test\]|mod\s+tests)\s*[(\w:]",
+            )
+            .expect("scaffold pattern"),
+            comment: Regex::new(r"^\s*(//|/\*|\*|#)").expect("comment pattern"),
+            func: Regex::new(r"function\s*\(|=>\s*\{").expect("func pattern"),
+            data: Regex::new(r"^\s*[\w$.]+\s*:\s*").expect("data pattern"),
+        })
     }
-    let mut bounds = starts.clone();
-    bounds.push(diff.len());
+}
+
+/// What a test-bearing diff adds, and how much of it could fail. Hollow means
+/// tests were touched but nothing in them could ever be wrong.
+fn hollow_test(diff: &str, onto: &Ontology) -> HollowStats {
+    let patterns = Patterns::get();
     let mut stats = HollowStats::default();
-    for pair in bounds.windows(2) {
-        let block = &diff[pair[0]..pair[1]];
-        let first_line = block.lines().next().unwrap_or("");
-        let path = path_re()
-            .captures(first_line)
-            .map(|c| c[1].to_string())
-            .unwrap_or_default();
-        if !onto.tests.touches(&[path]) {
-            continue;
-        }
-        stats.test_files += 1;
-        if scaffold.is_match(block) {
-            stats.test_scaffolding += 1;
-        }
-        for line in block.lines() {
-            if line.starts_with('-') && !line.starts_with("---") {
-                stats.test_deletions += 1;
-                continue;
-            }
-            if !line.starts_with('+') || line.starts_with("+++") {
-                continue;
-            }
-            let body = &line[1..];
-            if !body.trim().is_empty() {
-                stats.added_test_any += 1;
-            }
-            if comment.is_match(body)
-                || func.is_match(body)
-                || scaffold.is_match(body)
-                || body.trim().is_empty()
-            {
-                continue;
-            }
-            stats.added_test_lines += 1;
-            if onto
-                .tests
-                .assertion_tokens
-                .iter()
-                .any(|token| body.contains(token))
-            {
-                stats.assertion_calls += 1;
-            }
-            if let Some(m) = data.find(body) {
-                let rest = &body[m.end()..];
-                let starts_value = rest.starts_with('[')
-                    || rest.starts_with('{')
-                    || rest
-                        .chars()
-                        .next()
-                        .map(|c| c == '!' || c.is_alphanumeric() || c == '_')
-                        .unwrap_or(false);
-                if !rest.starts_with("function") && starts_value {
-                    stats.data_entries += 1;
-                }
-            }
-        }
+    for block in test_blocks(diff) {
+        count_test_block(block, onto, patterns, &mut stats);
     }
     stats
+}
+
+/// The diff, split at each file header.
+fn test_blocks(diff: &str) -> Vec<&str> {
+    let mut bounds: Vec<usize> = block_re().find_iter(diff).map(|m| m.start()).collect();
+    bounds.push(diff.len());
+    bounds
+        .windows(2)
+        .map(|pair| &diff[pair[0]..pair[1]])
+        .collect()
+}
+
+/// One file's worth of diff. A file the ontology does not call a test tree is
+/// not this rule's business.
+fn count_test_block(block: &str, onto: &Ontology, patterns: &Patterns, stats: &mut HollowStats) {
+    let first_line = block.lines().next().unwrap_or("");
+    let path = path_re()
+        .captures(first_line)
+        .map(|c| c[1].to_string())
+        .unwrap_or_default();
+    if !onto.tests.touches(&[path]) {
+        return;
+    }
+
+    stats.test_files += 1;
+    if patterns.scaffold.is_match(block) {
+        stats.test_scaffolding += 1;
+    }
+    for line in block.lines() {
+        count_test_line(line, onto, patterns, stats);
+    }
+}
+
+/// One diff line: a removal, or an addition that may carry an assertion.
+fn count_test_line(line: &str, onto: &Ontology, patterns: &Patterns, stats: &mut HollowStats) {
+    if line.starts_with('-') && !line.starts_with("---") {
+        stats.test_deletions += 1;
+        return;
+    }
+    if !line.starts_with('+') || line.starts_with("+++") {
+        return;
+    }
+
+    let body = &line[1..];
+    if !body.trim().is_empty() {
+        stats.added_test_any += 1;
+    }
+    if is_boilerplate(body, patterns) {
+        return;
+    }
+
+    stats.added_test_lines += 1;
+    if onto
+        .tests
+        .assertion_tokens
+        .iter()
+        .any(|token| body.contains(token))
+    {
+        stats.assertion_calls += 1;
+    }
+    if let Some(found) = patterns.data.find(body)
+        && starts_a_value(&body[found.end()..])
+    {
+        stats.data_entries += 1;
+    }
+}
+
+/// A line that declares a test rather than asserting in one, or is blank.
+fn is_boilerplate(body: &str, patterns: &Patterns) -> bool {
+    patterns.comment.is_match(body)
+        || patterns.func.is_match(body)
+        || patterns.scaffold.is_match(body)
+        || body.trim().is_empty()
+}
+
+/// Whether what follows `key:` looks like a value rather than a function.
+fn starts_a_value(rest: &str) -> bool {
+    if rest.starts_with("function") {
+        return false;
+    }
+    rest.starts_with('[')
+        || rest.starts_with('{')
+        || rest
+            .chars()
+            .next()
+            .map(|c| c == '!' || c.is_alphanumeric() || c == '_')
+            .unwrap_or(false)
 }
 
 #[cfg(test)]
