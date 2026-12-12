@@ -446,6 +446,24 @@ mod tests {
     }
 
     #[test]
+    fn a_measured_experiment_shows_the_value_it_was_measured_at() {
+        let dir = root("measured");
+        let mut tree = tree();
+        tree.evaluate("EXP-1", Some("0"), "2026-12-11T10:00:00Z", "json:r.json#/misses")
+            .expect("evaluate");
+        StrategyStore::open(&dir).save(&tree).unwrap();
+
+        let page = page(&dir);
+        let experiment = &page.opportunities[0].solutions[0].experiments[0];
+        assert_eq!(experiment.status, "met");
+        assert_eq!(
+            experiment.measured.as_deref(),
+            Some("0"),
+            "the page shows what the signal read, not only whether it passed"
+        );
+    }
+
+    #[test]
     fn a_pull_request_with_a_review_links_to_it_and_one_without_does_not() {
         let dir = root("evidence");
         let mut tree = tree();

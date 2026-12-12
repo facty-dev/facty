@@ -176,6 +176,34 @@ pub fn experiment_create(
     ))
 }
 
+/// Read an experiment's signal and record what it said.
+///
+/// The reading is mechanical, so this is the one status change that needs no
+/// judgement: the artifact decides. `inconclusive` is a real answer and is left
+/// visible rather than retried into something that looks like a result.
+pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
+    let mut tree = load(root)?;
+    let source = tree
+        .experiments
+        .iter()
+        .find(|e| e.id == experiment)
+        .map(|e| e.pass_signal.source.clone())
+        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+
+    let reading = facty_store::signal::read(root, &source);
+    let status = tree.evaluate(experiment, reading.measured.as_deref(), at, &source)?;
+    save(root, &tree)?;
+    Ok(format!(
+        "{experiment}  {}  — {}. {}",
+        status.as_str(),
+        reading.detail,
+        reading.measured.map_or_else(
+            || "Nothing to compare, so the experiment is inconclusive.".to_string(),
+            |value| format!("Measured {value} against {}.", source)
+        )
+    ))
+}
+
 pub fn evidence_attach(
     root: &Path,
     node: &str,

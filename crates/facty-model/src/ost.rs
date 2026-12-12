@@ -709,6 +709,43 @@ impl OstTree {
         ))
     }
 
+    /// Read the signal and move the experiment to what the reading says.
+    ///
+    /// Three outcomes, not two: a value that passes is `met`, a value that does
+    /// not is `missed`, and a signal nobody could read is `inconclusive`.
+    /// Reporting an unreadable signal as missed would blame the work for a
+    /// missing file.
+    pub fn evaluate(
+        &mut self,
+        experiment: &str,
+        measured: Option<&str>,
+        at: &str,
+        artifact: &str,
+    ) -> Result<ExperimentStatus, String> {
+        let target = self
+            .experiments
+            .iter_mut()
+            .find(|e| e.id == experiment)
+            .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+
+        let (status, value) = match measured {
+            Some(value) if target.pass_signal.threshold.passes(value) => {
+                (ExperimentStatus::Met, value.to_string())
+            }
+            Some(value) => (ExperimentStatus::Missed, value.to_string()),
+            None => (ExperimentStatus::Inconclusive, String::new()),
+        };
+
+        target.status = status;
+        target.outcome = Some(Outcome {
+            at: at.to_string(),
+            measured: value,
+            status,
+            artifact: artifact.to_string(),
+        });
+        Ok(status)
+    }
+
     /// The committed artifact shape: `@type` on the tree and on every node,
     /// matching the rest of the artifact model. Attached at the boundary, so
     /// the structs carry content and the discriminator is written once, here.
@@ -1097,6 +1134,59 @@ mod tests {
         assert!(OstTree::parse_threshold("most 3").is_err());
         assert!(OstTree::parse_threshold("at most").is_err());
         assert!(OstTree::parse_threshold("at most lots").is_err());
+    }
+
+    #[test]
+    fn a_reading_moves_the_experiment_and_is_recorded_with_what_it_read() {
+        let mut tree = tree();
+        tree.experiments[0].pass_signal.threshold = Threshold::AtMost(0.0);
+
+        let met = tree
+            .evaluate(
+                "EXP-1",
+                Some("0"),
+                "2026-12-11T10:00:00Z",
+                "json:report.json#/misses",
+            )
+            .unwrap();
+        assert_eq!(met, ExperimentStatus::Met);
+        let outcome = tree.experiments[0].outcome.as_ref().unwrap();
+        assert_eq!(outcome.measured, "0");
+        assert_eq!(outcome.artifact, "json:report.json#/misses");
+
+        let missed = tree
+            .evaluate(
+                "EXP-1",
+                Some("3"),
+                "2026-12-11T10:01:00Z",
+                "json:report.json#/misses",
+            )
+            .unwrap();
+        assert_eq!(missed, ExperimentStatus::Missed);
+    }
+
+    #[test]
+    fn a_signal_nobody_could_read_is_inconclusive_rather_than_missed() {
+        let mut tree = tree();
+
+        let status = tree
+            .evaluate("EXP-1", None, "2026-12-11T10:00:00Z", "json:gone.json#/x")
+            .unwrap();
+
+        assert_eq!(status, ExperimentStatus::Inconclusive);
+        assert_eq!(
+            tree.experiments[0].outcome.as_ref().unwrap().status,
+            ExperimentStatus::Inconclusive
+        );
+    }
+
+    #[test]
+    fn evaluating_something_that_is_not_an_experiment_is_refused() {
+        let mut tree = tree();
+        assert!(
+            tree.evaluate("EXP-404", Some("0"), "now", "x").is_err(),
+            "a typo must not write an outcome onto nothing"
+        );
     }
 
     #[test]

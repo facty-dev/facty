@@ -259,6 +259,29 @@ pub const OPS: &[Op] = &[
         run: ost_evidence_attach,
     },
     Op {
+        name: "ost_experiment_evaluate",
+        cli: &["strategy", "experiment-evaluate"],
+        summary: "Read an experiment's pass signal from the artifact it names and record met, \
+                  missed or inconclusive. No model call: the measurement belongs to the artifact, \
+                  and not to the party being measured.",
+        params: &[
+            Param {
+                name: "experiment",
+                description: "The experiment id, as in EXP-1",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "repo",
+                description: "The checkout holding strategy/tree.json (default: the current directory)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: false,
+        run: ost_experiment_evaluate,
+    },
+    Op {
         name: "why",
         cli: &["why"],
         summary: "Explain a case in plain language: the verdict, the chain of conclusions that \
@@ -470,6 +493,14 @@ fn ost_evidence_attach(args: &Value) -> Result<String, String> {
         &text_arg(args, "kind")?,
         &text_arg(args, "reference")?,
         optional_arg(args, "note"),
+    )
+}
+
+fn ost_experiment_evaluate(args: &Value) -> Result<String, String> {
+    crate::strategy::experiment_evaluate(
+        &repo_root(args),
+        &text_arg(args, "experiment")?,
+        &jiff::Timestamp::now().to_string(),
     )
 }
 

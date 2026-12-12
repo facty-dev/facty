@@ -28,6 +28,7 @@
 //! slice can swap the plumbing for gitoxide without changing this surface.
 
 pub mod review;
+pub mod signal;
 pub mod strategy;
 
 use std::collections::BTreeMap;

@@ -294,6 +294,11 @@ enum StrategyCmd {
         #[arg(long)]
         journey: Option<String>,
     },
+    /// Read an experiment's pass signal and record what it said
+    ExperimentEvaluate {
+        /// The experiment id
+        experiment: String,
+    },
     /// Attach evidence to any node
     EvidenceAttach {
         /// The node id: GOAL-1, OPP-2, SOL-1, EXP-3
@@ -342,6 +347,10 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             root, &solution, &statement, &threshold, &measure, &source, journey,
         )
         .map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::ExperimentEvaluate { experiment } => {
+            let at = jiff::Timestamp::now().to_string();
+            strategy::experiment_evaluate(root, &experiment, &at).map_err(|e| anyhow::anyhow!(e))?
+        }
         StrategyCmd::EvidenceAttach {
             node,
             kind,
