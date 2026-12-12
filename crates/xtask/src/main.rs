@@ -205,9 +205,14 @@ fn main() -> ExitCode {
 fn run(task: Task) -> Result<(), String> {
     match task {
         Task::Build => build(),
-        Task::Test => sh(
+        // `FACTY_SENSE=cache` is not decoration: the run loop senses by default
+        // when a key is present, and a test suite must never reach a provider —
+        // no network, no spend, and the same answer on a machine with a key as
+        // on one without.
+        Task::Test => sh_env(
             "cargo",
             &["test", "--workspace", "--exclude", "facty-serve"],
+            &[("FACTY_SENSE", "cache")],
         ),
         Task::Lint => {
             sh("cargo", &["fmt", "--all", "--check"])?;
@@ -565,8 +570,29 @@ fn refs(args: &[String]) -> Vec<&str> {
 }
 
 fn sh(program: &str, args: &[&str]) -> Result<(), String> {
+    sh_env(program, args, &[])
+}
+
+/// Run a command with extra environment, for the calls whose behaviour depends
+/// on it rather than on an argument.
+fn sh_env(program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
     let root = root();
-    sh_in(&root, program, args)
+    let status = Command::new(program)
+        .args(args)
+        .envs(env.iter().copied())
+        .current_dir(&root)
+        .status()
+        .map_err(|e| format!("run {program}: {e}"))?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{program} {}` exited with {}",
+            args.join(" "),
+            status.code().unwrap_or(1)
+        ))
+    }
 }
 
 fn sh_in(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {

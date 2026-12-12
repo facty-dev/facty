@@ -12,6 +12,14 @@
 //! of a loop that is busy without getting anywhere. Both stop the run rather
 //! than letting a spend continue against no progress.
 //!
+//! The check an attempt is judged by senses when it can. A change that passes
+//! the tests still has to satisfy the gate, and the gate's sensed claims are the
+//! ones a reviewer will see — so the loop reads them, pins them, and reports
+//! what it cost. The model never decides: `facty_gate::decide` turns the claims
+//! into a verdict, and a claim it could not read is `unproven`, never a pass.
+//! Without a key there is nothing to sense with, so the mechanical layer judges
+//! alone and says so.
+//!
 //! A run ends at a commit on a branch. It does not push: pushing is a person's
 //! action, and the branch is the artifact they decide what to do with.
 
@@ -36,6 +44,10 @@ pub struct RunOptions {
     /// Consecutive rounds with unchanged failures before stopping. Zero leaves
     /// only `max_attempts`.
     pub max_stalled: usize,
+    /// Whether the self-check senses. On unless `FACTY_SENSE` says otherwise;
+    /// stated rather than read here, so a test does not have to mutate the
+    /// environment to mean "spend nothing".
+    pub sense: bool,
 }
 
 pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunRecord, String> {
@@ -123,7 +135,18 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             &[],
             deadline("FACTY_TEST_TIMEOUT", 1200),
         );
-        match judge_attempt(&said, &verdict, root, &worktree, &base, &onto, options) {
+        match judge_attempt(
+            &said,
+            &verdict,
+            root,
+            &worktree,
+            &base,
+            &onto,
+            Attempt {
+                options,
+                statement: &experiment.statement,
+            },
+        ) {
             Outcome::Ready => {
                 green = true;
                 break;
@@ -174,16 +197,22 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
 
 /// Why what the loop produced is not ready, if it is not.
 ///
-/// Two questions, in order. Did the change touch the slice at all — a diff of
+/// Three questions, in order. Did the change touch the slice at all — a diff of
 /// lockfiles and logs passes every test in the repository because there is no
-/// code in it to fail. And does the gate refuse it: the mechanical layer, no
-/// model, judged against the repository's own ontology.
+/// code in it to fail. What does the gate make of it, sensed when there is a key
+/// to sense with. And if the gate refuses, in what words a person would say so.
+///
+/// The verdict is the engine's, always: the model reads evidence into claims,
+/// `decide` turns claims into a decision, and a claim it could not read makes the
+/// decision `unproven` rather than a pass. That is what keeps a loop from
+/// grading its own homework with the same model that did the work.
 fn not_ready(
     root: &Path,
     worktree: &Path,
     base: &str,
     onto: &Ontology,
     options: &RunOptions,
+    statement: &str,
 ) -> Option<Vec<String>> {
     // The loop commits after it decides, so at this point the work is in the
     // working tree: stage it and diff the index against the base, or the gate
@@ -196,6 +225,14 @@ fn not_ready(
     let evidence = case.join("evidence");
     std::fs::create_dir_all(&evidence).ok()?;
     std::fs::write(evidence.join("diff.patch"), &diff).ok()?;
+    // The title is the hypothesis the attempt was given. The gate's description
+    // claim reads it, and a diff of an unstated change has nothing to check a
+    // description against.
+    std::fs::write(
+        evidence.join("title.txt"),
+        format!("{}: {}\n", options.experiment, statement.trim()),
+    )
+    .ok()?;
     std::fs::write(
         evidence.join("body.md"),
         format!("Worked by `facty run {}`.\n", options.experiment),
@@ -217,7 +254,17 @@ fn not_ready(
         )]);
     }
 
-    let decision = facty_gate::decide(&case, onto, None).ok()?;
+    let decision = match consult(root, &case, onto, options.sense) {
+        Ok(decision) => decision,
+        // The gate was asked and could not answer. A self-check that cannot run
+        // must not report "ready": say so, and let a person decide what the
+        // attempt is worth.
+        Err(error) => {
+            return Some(vec![format!(
+                "the gate could not judge this change ({error}), so nothing here is a verdict"
+            )]);
+        }
+    };
     if decision.verdict != "blocked" {
         return None;
     }
@@ -225,6 +272,13 @@ fn not_ready(
         "the tests pass, but the gate refuses this change ({}): {}",
         decision.verdict, decision.summary
     )];
+    if decision.calls > 0 {
+        reasons.push(format!(
+            "- {} claim(s) were read from the model to reach that verdict, and are pinned so the \
+             same change replays",
+            decision.calls
+        ));
+    }
     for reason in &decision.reasons {
         reasons.push(format!(
             "- {}: {}",
@@ -236,6 +290,41 @@ fn not_ready(
         reasons.push(format!("- {}: {}", check.rule, check.detail));
     }
     Some(reasons)
+}
+
+/// Whether the loop senses, given the `FACTY_SENSE` setting.
+///
+/// On by default, because the verdict an attempt is judged by should be the
+/// verdict a reviewer gets, and the mechanical layer alone is the weaker claim.
+/// `cache`, `replay` or `off` turns it off for a machine that means to spend
+/// nothing — and then a claim nobody pinned reads as `unproven`, not as a pass.
+pub(crate) fn senses(setting: Option<&str>) -> bool {
+    !matches!(setting, Some("cache" | "replay" | "off"))
+}
+
+/// Ask the gate to judge one changeset.
+///
+/// Sensed when the loop can sense: nothing forbids it and a key is available.
+/// The answers are pinned in the checkout's cache — the same one a terminal and
+/// the dashboard read — so an attempt that changes nothing replays for free, and
+/// every fetch lands in the spend ledger under `run_gate`. Without a key there is
+/// nothing to sense with, so the mechanical layer answers alone and the verdict
+/// is the one the gate would reach from a parser's counts.
+fn consult(
+    root: &Path,
+    case: &Path,
+    onto: &Ontology,
+    sense: bool,
+) -> Result<facty_gate::Decision, String> {
+    let cache = (sense && facty_gate::sense::api_key().is_some()).then(|| {
+        let mut cache = facty_gate::SenseCache::new(&root.join(".facty/claims"));
+        // Live on purpose: a pinned claim still costs nothing, and a claim that
+        // is not pinned should be read rather than reported as unproven.
+        cache.live = true;
+        cache.op = "run_gate".into();
+        cache
+    });
+    facty_gate::decide(case, onto, cache.as_ref()).map_err(|error| error.to_string())
 }
 
 /// Keep what the harness said, so a silent one leaves a trace.
@@ -379,12 +468,22 @@ enum Outcome {
     Stop(Vec<String>),
 }
 
+/// What the loop knows about an attempt besides the two commands it just ran.
+///
+/// The statement is here because the case the gate judges has to be titled with
+/// the hypothesis it was given: a diff of an unstated change has nothing for a
+/// description claim to check.
+struct Attempt<'a> {
+    options: &'a RunOptions,
+    statement: &'a str,
+}
+
 /// Read one attempt: what the tests said, then what the gate said about the diff.
 ///
 /// Tests passing is necessary, not sufficient — "ready for review" also means the
-/// gate does not refuse the change. The gate is mechanical here (no cache, no
-/// model), so a refusal is a fact about the diff, and its reasons are what the
-/// next attempt reads.
+/// gate does not refuse the change. That check senses when it is allowed to, so
+/// the loop reads the claims a reviewer will read; the engine still decides, and
+/// its reasons are what the next attempt reads.
 fn judge_attempt(
     said: &crate::process::Verdict,
     verdict: &crate::process::Verdict,
@@ -392,7 +491,7 @@ fn judge_attempt(
     worktree: &Path,
     base: &str,
     onto: &Ontology,
-    options: &RunOptions,
+    attempt: Attempt<'_>,
 ) -> Outcome {
     if let Some(stopped) = hung(said, verdict) {
         return Outcome::Stop(stopped);
@@ -400,7 +499,15 @@ fn judge_attempt(
     if !verdict.ok {
         return Outcome::Again(tail(&verdict.output));
     }
-    match not_ready(root, worktree, base, onto, options) {
+    let judged = not_ready(
+        root,
+        worktree,
+        base,
+        onto,
+        attempt.options,
+        attempt.statement,
+    );
+    match judged {
         None => Outcome::Ready,
         Some(reasons) => Outcome::Again(reasons),
     }
@@ -519,6 +626,18 @@ mod tests {
         dir
     }
 
+    /// The loop senses by default and stops when told to. The switch exists
+    /// because a machine that intends to spend nothing still has to be able to
+    /// run the loop, and `cargo xtask test` sets it for exactly that reason.
+    #[test]
+    fn the_loop_senses_unless_it_is_told_not_to() {
+        assert!(senses(None), "unset means read a claim rather than abstain");
+        assert!(senses(Some("live")));
+        for off in ["cache", "replay", "off"] {
+            assert!(!senses(Some(off)), "{off} means spend nothing");
+        }
+    }
+
     /// A repository with a tree holding one slice that has a happy path.
     fn prepared(name: &str) -> std::path::PathBuf {
         let root = scratch(name);
@@ -610,6 +729,9 @@ RS"#;
             test: Some("test -f done".into()),
             max_attempts: 3,
             max_stalled: 2,
+            // Stated, not inherited: a test must never reach a provider, and a
+            // developer running `cargo test` has a key in ~/.vibe/.env.
+            sense: false,
         }
     }
 
@@ -735,6 +857,18 @@ RS"#;
             "{:?}",
             run.last_output
         );
+
+        // The case the verdict was reached from is complete, which is what the
+        // sensed path needs: a diff, a title and a body. The test above runs the
+        // check with sensing off, so this is the half that would have been
+        // missing the first time a key was present.
+        let evidence = root.join(".facty/runs/EXP-1-case/evidence");
+        for file in ["title.txt", "body.md", "diff.patch"] {
+            assert!(
+                evidence.join(file).exists(),
+                "the gate's evidence is incomplete: {file} is missing"
+            );
+        }
     }
 
     #[test]

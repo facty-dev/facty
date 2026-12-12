@@ -422,6 +422,10 @@ fn cmd_run(args: RunArgs) -> Result<()> {
             test: args.test.clone(),
             max_attempts: args.max_attempts.max(1),
             max_stalled: args.max_stalled,
+            // Sensing is the default here, unlike every other command: this
+            // check decides whether the loop is done, and a verdict a person
+            // will read is worth the calls.
+            sense: run::senses(std::env::var("FACTY_SENSE").ok().as_deref()),
         },
     )
     .map_err(|e| anyhow::anyhow!(e))?;

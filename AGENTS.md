@@ -571,6 +571,16 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   opening a pull request are allowed: that is the loop's work, and a run that
   cannot push cannot watch its own CI. Merging stays a person's decision (or the
   auto-merge policy's).
+- **A run's self-check senses.** `facty run` judges each attempt twice: the
+  repository's own tests decide, and then the gate does. That second check senses
+  when it can — the claims a reviewer will read, read while the work is still in
+  the loop — and `facty_gate::decide` turns them into the verdict. The model never
+  decides: a claim it could not read is `unproven`, never a pass, and the run's
+  feedback names how many claims were read and that they are pinned for replay.
+  No key means the mechanical layer judges alone, which is a weaker verdict and
+  says so. `FACTY_SENSE=cache` (or `replay`, `off`) turns sensing off; `cargo
+  xtask test` and `scripts/e2e-slice.sh` set it, so neither the suite nor the
+  proof ever reaches a provider.
 - **`.vibe/config.toml` is shared on purpose.** The CLI, the harness and a person
   at a terminal read the same file, so keep it to runtime-safe settings (models,
   providers, agent profiles; secrets stay in `~/.vibe/.env`). Several `[[models]]`

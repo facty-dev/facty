@@ -12,6 +12,11 @@
 # Env     : none required. Everything happens in a temporary checkout.
 set -euo pipefail
 
+# The loop senses when it has a key, and this script promises no network. Pin the
+# setting rather than trusting the machine running it: a developer with a key in
+# ~/.vibe/.env would otherwise turn the proof into a live call.
+export FACTY_SENSE=cache
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 

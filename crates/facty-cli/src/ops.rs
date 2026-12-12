@@ -762,6 +762,7 @@ fn ost_run(args: &Value) -> Result<String, String> {
             test: optional_arg(args, "test"),
             max_attempts: number("max_attempts", 3).max(1),
             max_stalled: number("max_stalled", 2),
+            sense: crate::run::senses(std::env::var("FACTY_SENSE").ok().as_deref()),
         },
     )?;
     Ok(match (&run.committed, run.green, run.stalled) {
