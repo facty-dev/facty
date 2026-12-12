@@ -22,10 +22,11 @@
         <dd>{{ calls }} model calls, {{ tokens }} tokens</dd>
     </div>
     <div>
-        <dt>Experiment</dt>
+        <dt>The slice it serves</dt>
         <dd>
             {% if row.experiment %}
-                <span class="mono">{{ row.experiment }}</span>
+                <a class="cite-link" href="/strategy">{{ experiment_statement or row.experiment }}</a>
+                <span class="mono muted">{{ row.experiment }}</span>
             {% else %}
                 <span class="muted">Nobody has claimed one</span>
             {% endif %}

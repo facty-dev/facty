@@ -17,7 +17,7 @@ use facty_model::ost::{
     Evidence, EvidenceKind, Experiment, ExperimentStatus, Goal, GoalStatus, Opportunity, OpportunityStatus, OstTree,
     Solution, SolutionStatus,
 };
-use facty_store::review::ReviewStore;
+use facty_store::review::{ReviewRecord, ReviewStore};
 use facty_store::strategy::StrategyStore;
 use serde::Serialize;
 
@@ -106,7 +106,20 @@ pub struct ExperimentView {
     pub source: String,
     pub spec: Option<String>,
     pub measured: Option<String>,
+    /// The pull requests that named this experiment. Empty means nobody has
+    /// claimed this slice yet, which is worth seeing.
+    pub served_by: Vec<ServedBy>,
     pub evidence: Vec<EvidenceView>,
+}
+
+/// One pull request that says it serves a slice.
+#[derive(Serialize)]
+pub struct ServedBy {
+    pub repo: String,
+    pub number: u64,
+    pub verdict: String,
+    pub tone: &'static str,
+    pub href: String,
 }
 
 #[derive(Serialize)]
@@ -158,7 +171,8 @@ pub fn unavailable(problem: String) -> Strategy {
 }
 
 fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
-    let mut opportunities = subtree(tree, None, reviews);
+    let records = reviews.list().unwrap_or_default();
+    let mut opportunities = subtree(tree, None, reviews, &records);
 
     // A solution whose opportunity does not exist would be invisible: the walk
     // is over opportunities. Show it under its own heading rather than losing
@@ -168,7 +182,7 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
         .solutions
         .iter()
         .filter(|s| !known.contains(&s.opportunity.as_str()))
-        .map(|s| solution_view(s, tree, reviews))
+        .map(|s| solution_view(s, tree, reviews, &records))
         .collect();
     if !orphans.is_empty() {
         opportunities.push(OpportunityView {
@@ -224,16 +238,21 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
 }
 
 /// One level of the tree, with its descendants nested inside it.
-fn subtree(tree: &OstTree, parent: Option<&str>, reviews: &ReviewStore) -> Vec<OpportunityView> {
+fn subtree(
+    tree: &OstTree,
+    parent: Option<&str>,
+    reviews: &ReviewStore,
+    records: &[ReviewRecord],
+) -> Vec<OpportunityView> {
     tree.opportunities
         .iter()
         .filter(|o| o.parent.as_deref() == parent)
         .map(|opportunity| {
             let mut view = opportunity_view(opportunity, reviews);
-            view.children = subtree(tree, Some(&opportunity.id), reviews);
+            view.children = subtree(tree, Some(&opportunity.id), reviews, records);
             view.solutions = tree
                 .solutions_for(&opportunity.id)
-                .map(|solution| solution_view(solution, tree, reviews))
+                .map(|solution| solution_view(solution, tree, reviews, records))
                 .collect();
             view
         })
@@ -274,7 +293,7 @@ fn opportunity_view(opportunity: &Opportunity, reviews: &ReviewStore) -> Opportu
     }
 }
 
-fn solution_view(solution: &Solution, tree: &OstTree, reviews: &ReviewStore) -> SolutionView {
+fn solution_view(solution: &Solution, tree: &OstTree, reviews: &ReviewStore, records: &[ReviewRecord]) -> SolutionView {
     SolutionView {
         id: solution.id.clone(),
         statement: solution.statement.clone(),
@@ -286,11 +305,14 @@ fn solution_view(solution: &Solution, tree: &OstTree, reviews: &ReviewStore) -> 
             SolutionStatus::Abandoned => "mute",
         },
         evidence: evidence_views(&solution.evidence, reviews),
-        experiments: tree.experiments_for(&solution.id).map(experiment_view).collect(),
+        experiments: tree
+            .experiments_for(&solution.id)
+            .map(|experiment| experiment_view(experiment, records))
+            .collect(),
     }
 }
 
-fn experiment_view(experiment: &Experiment) -> ExperimentView {
+fn experiment_view(experiment: &Experiment, records: &[ReviewRecord]) -> ExperimentView {
     ExperimentView {
         id: experiment.id.clone(),
         statement: experiment.statement.clone(),
@@ -309,9 +331,31 @@ fn experiment_view(experiment: &Experiment) -> ExperimentView {
         ),
         source: experiment.pass_signal.source.clone(),
         spec: experiment.spec.clone(),
+        served_by: served_by(experiment, records),
         measured: experiment.outcome.as_ref().map(|outcome| outcome.measured.clone()),
         evidence: Vec::new(),
     }
+}
+
+/// The reviews that named this experiment, newest pull request first.
+fn served_by(experiment: &Experiment, records: &[ReviewRecord]) -> Vec<ServedBy> {
+    let mut serving: Vec<ServedBy> = records
+        .iter()
+        .filter(|record| record.experiment.as_deref() == Some(experiment.id.as_str()))
+        .map(|record| ServedBy {
+            repo: record.repo.clone(),
+            number: record.number,
+            verdict: record.decision.verdict.clone(),
+            tone: match record.decision.verdict.as_str() {
+                "ready" => "ok",
+                "blocked" => "bad",
+                _ => "warn",
+            },
+            href: format!("/reviews/{}/{}", record.key(), record.number),
+        })
+        .collect();
+    serving.sort_by(|a, b| b.number.cmp(&a.number));
+    serving
 }
 
 fn evidence_views(evidence: &[Evidence], reviews: &ReviewStore) -> Vec<EvidenceView> {

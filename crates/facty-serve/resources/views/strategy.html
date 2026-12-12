@@ -127,6 +127,15 @@
             {% if experiment.spec %}
                 <p class="signal"><span class="eyebrow">Spec</span> <span class="mono">{{ experiment.spec }}</span></p>
             {% endif %}
+            {% if experiment.served_by | length > 0 %}
+                <p class="signal">
+                    <span class="eyebrow">Served by</span>
+                    {% for pull in experiment.served_by %}
+                        <a class="cite-link" href="{{ pull.href }}">{{ pull.repo }} #{{ pull.number }}</a>
+                        <span class="tag {{ pull.tone }}">{{ pull.verdict }}</span>
+                    {% endfor %}
+                </p>
+            {% endif %}
             <form class="inline" method="post" action="/strategy/evaluate">
                 {{ csrf_field() }}
                 <input type="hidden" name="experiment" value="{{ experiment.id }}">

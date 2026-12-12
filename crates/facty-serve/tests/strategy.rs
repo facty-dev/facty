@@ -152,3 +152,73 @@ async fn the_browser_can_read_a_signal_and_see_the_new_status() {
         .expect("a tree");
     assert_eq!(tree.experiments[0].status, facty_model::ost::ExperimentStatus::Met);
 }
+
+/// Both directions of the link PRD-008 §6 asks for: a review names the slice it
+/// serves, and the slice lists the reviews that named it.
+#[test]
+fn a_review_and_its_slice_point_at_each_other() {
+    use facty_model::ost::{PassSignal, Threshold};
+
+    let dir = scratch("two-way");
+    let store = facty_store::strategy::StrategyStore::open(&dir);
+    store
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the verdict is invisible",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", None)?;
+            tree.add_experiment(
+                "SOL-1",
+                "a veto can be found after the fact",
+                None,
+                PassSignal {
+                    measure: "false rejections".into(),
+                    threshold: Threshold::AtMost(0.0),
+                    source: "reviews:blocked".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed");
+
+    facty_store::review::ReviewStore::open(&dir)
+        .save(
+            &facty_store::review::ReviewRecord {
+                repo: "facty-dev/facty".into(),
+                number: 42,
+                head: Some("a1b2c3d".into()),
+                experiment: Some("EXP-1".into()),
+                at: "2026-12-11T09:14:07Z".into(),
+                decision: facty_gate::Decision {
+                    verdict: "ready".into(),
+                    reasons: Vec::new(),
+                    summary: "Ready.".into(),
+                    checks: Vec::new(),
+                    trace: Vec::new(),
+                    calls: 0,
+                    tokens: 0,
+                },
+            },
+            None,
+        )
+        .expect("save the review");
+
+    // From the review to the slice: the statement, not just the id.
+    let card = app::reviews::card(&dir, "facty-dev-facty", 42).expect("card");
+    assert_eq!(card.row.experiment.as_deref(), Some("EXP-1"));
+    assert_eq!(
+        card.experiment_statement.as_deref(),
+        Some("a veto can be found after the fact")
+    );
+
+    // From the slice to the review: a link a person can follow.
+    let page = app::strategy::page(&dir);
+    let served = &page.opportunities[0].solutions[0].experiments[0].served_by;
+    assert_eq!(served.len(), 1);
+    assert_eq!(served[0].number, 42);
+    assert_eq!(served[0].href, "/reviews/facty-dev-facty/42");
+    assert_eq!(served[0].tone, "ok");
+}

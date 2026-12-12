@@ -138,6 +138,10 @@ enum Cmd {
         /// `.facty/auto-merge.json` is read
         #[arg(long)]
         repo_dir: Option<PathBuf>,
+        /// The experiment this change serves, as in EXP-1. Recorded with the
+        /// verdict, so a merge can be traced to the slice it was meant to move.
+        #[arg(long)]
+        experiment: Option<String>,
     },
     /// Adopt a checkout: induce its ontology, calibrate on its merged PRs, write a report
     Adopt {
@@ -873,6 +877,7 @@ fn main() -> Result<()> {
             ignore_ci,
             ignore_checks,
             repo_dir,
+            experiment,
         } => gate_pr(GatePrArgs {
             repo,
             number,
@@ -886,6 +891,7 @@ fn main() -> Result<()> {
             ignore_ci,
             ignore_checks,
             repo_dir,
+            experiment,
         }),
         Cmd::Adopt {
             dir,
@@ -1361,6 +1367,7 @@ struct GatePrArgs {
     ignore_ci: bool,
     ignore_checks: Vec<String>,
     repo_dir: Option<PathBuf>,
+    experiment: Option<String>,
 }
 
 fn gate_pr(args: GatePrArgs) -> Result<()> {
@@ -1377,6 +1384,7 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         ignore_ci,
         ignore_checks,
         repo_dir,
+        experiment,
     } = args;
 
     let onto = Ontology::load(&ontology)?;
@@ -1415,7 +1423,7 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         repo: repo.clone(),
         number,
         head: pr.head.as_ref().map(|h| h.sha.clone()),
-        experiment: None,
+        experiment,
         at: jiff::Timestamp::now().to_string(),
         decision: decision.clone(),
     };

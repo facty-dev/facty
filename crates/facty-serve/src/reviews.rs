@@ -62,6 +62,9 @@ pub struct ReviewCard {
     pub tokens: u64,
     /// The changeset, when the run kept one.
     pub diff: Option<String>,
+    /// What the experiment the record names says it is testing, when the tree
+    /// still holds it. The id alone would be a code on a page about words.
+    pub experiment_statement: Option<String>,
 }
 
 /// Every record on disk, newest first.
@@ -79,8 +82,23 @@ pub fn list(root: &Path) -> Result<Vec<ReviewRow>, StoreError> {
 pub fn card(root: &Path, key: &str, number: u64) -> Result<ReviewCard, StoreError> {
     let store = ReviewStore::open(root);
     let record = store.read_key(key, number)?;
+    // The id the record names, in the words the tree states it in. A tree that
+    // has moved on leaves the id rather than nothing.
+    let experiment_statement = record.experiment.as_deref().and_then(|id| {
+        facty_store::strategy::StrategyStore::open(root)
+            .load()
+            .ok()
+            .flatten()
+            .and_then(|tree| {
+                tree.experiments
+                    .into_iter()
+                    .find(|experiment| experiment.id == id)
+                    .map(|experiment| experiment.statement)
+            })
+    });
     Ok(ReviewCard {
         row: row(&record),
+        experiment_statement,
         checks: record.decision.checks.iter().map(check).collect(),
         trace: record.decision.trace.clone(),
         calls: record.decision.calls,
