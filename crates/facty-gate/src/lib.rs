@@ -146,98 +146,188 @@ pub fn delimiter_balance(lang: &str, text: &str) -> i32 {
 
 /// Delimiter balance of a stream of code lines, string/comment aware.
 /// A faithful port, including the Python triple-quote state machine.
+/// Where the scanner is. One value rather than three parallel flags, so the
+/// combinations that cannot happen cannot be built.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Scan {
+    Code,
+    LineComment,
+    /// `/* ... */`. Rust block comments nest, so this carries depth.
+    BlockComment(usize),
+    /// A quoted string. `width` is 3 for Python's triple quotes; `escapes` is
+    /// false for languages that take backslashes literally inside a string.
+    Quoted {
+        close: char,
+        width: usize,
+        escapes: bool,
+    },
+    /// A Rust raw string, `r#"..."#`. `hashes` is how many `#` close it, and
+    /// nothing inside is escaped.
+    Raw {
+        hashes: usize,
+    },
+}
+
+/// The net bracket balance of `lines`, counting only the brackets a reader of
+/// that language would see: those outside strings and comments.
+///
+/// Zero means the brackets close. This answers one question and no other —
+/// whether the changeset parses — so it does not try to build a syntax tree.
+///
+/// It scans characters, never byte offsets, so a diff carrying an em-dash
+/// behaves exactly like an ASCII one.
 fn balance(lang: &str, lines: &[String]) -> i32 {
     let text = lines.join("\n");
     let chars: Vec<char> = text.chars().collect();
-    let n = chars.len();
-    let mut i = 0usize;
+    let mut state = Scan::Code;
     let mut balance = 0i32;
-    let mut quote: Option<String> = None;
-    let mut triple = false;
-    let mut block_comment = false;
-    while i < n {
+    let mut i = 0usize;
+
+    // `c_style` is the whole language distinction that matters here.
+    let c_style = matches!(lang, "js" | "rust" | "go");
+
+    while i < chars.len() {
         let ch = chars[i];
-        let nxt = if i + 1 < n { chars[i + 1] } else { '\0' };
-        if let Some(q) = quote.clone() {
-            if ch == '\\' && !triple && q != "`" {
-                i += 2;
-                continue;
+        let next = chars.get(i + 1).copied().unwrap_or('\0');
+        let after = chars.get(i + 2).copied().unwrap_or('\0');
+        let ahead = chars.get(i + 3).copied().unwrap_or('\0');
+
+        match state {
+            Scan::LineComment => {
+                if ch == '\n' {
+                    state = Scan::Code;
+                }
             }
-            if triple {
-                let close: String = q.repeat(3);
-                let rest: String = chars[i..].iter().collect();
-                if rest.starts_with(&close) {
-                    i += 3;
-                    quote = None;
-                    triple = false;
+            Scan::BlockComment(depth) => {
+                if lang == "rust" && ch == '/' && next == '*' {
+                    state = Scan::BlockComment(depth + 1);
+                    i += 2;
                     continue;
                 }
-            } else if ch.to_string() == q {
-                quote = None;
-            }
-        } else if block_comment {
-            if ch == '*' && nxt == '/' {
-                i += 2;
-                block_comment = false;
-                continue;
-            }
-        } else if lang == "js" || lang == "rust" || lang == "go" {
-            if ch == '/' && nxt == '/' {
-                match text[i..].find('\n') {
-                    Some(pos) => {
-                        i += pos;
-                        continue;
-                    }
-                    None => break,
-                }
-            } else if ch == '/' && nxt == '*' {
-                block_comment = true;
-                i += 2;
-                continue;
-            } else if lang == "rust" && ch == '\'' {
-                let nn = if i + 2 < n { chars[i + 2] } else { '\0' };
-                if nxt == '\\' || nn == '\'' {
-                    quote = Some("'".into());
-                } else {
-                    i += 1;
+                if ch == '*' && next == '/' {
+                    state = if depth > 1 {
+                        Scan::BlockComment(depth - 1)
+                    } else {
+                        Scan::Code
+                    };
+                    i += 2;
                     continue;
                 }
-            } else if ch == '\'' || ch == '"' || ch == '`' {
-                quote = Some(ch.to_string());
             }
-        } else {
-            // python
-            if ch == '#' {
-                match text[i..].find('\n') {
-                    Some(pos) => {
-                        i += pos;
+            Scan::Raw { hashes } => {
+                if ch == '"' && closes_raw(&chars[i + 1..], hashes) {
+                    state = Scan::Code;
+                    i += 1 + hashes;
+                    continue;
+                }
+            }
+            Scan::Quoted {
+                close,
+                width,
+                escapes,
+            } => {
+                if width == 3 {
+                    if ch == close && next == close && after == close {
+                        state = Scan::Code;
+                        i += 3;
                         continue;
                     }
-                    None => break,
+                } else if escapes && ch == '\\' {
+                    i += 2;
+                    continue;
+                } else if ch == close {
+                    state = Scan::Code;
                 }
-            } else if i + 2 < n
-                && (ch == '"' || ch == '\'')
-                && chars[i + 1] == ch
-                && chars[i + 2] == ch
-            {
-                quote = Some(ch.to_string().repeat(3));
-                triple = true;
-                i += 3;
-                continue;
-            } else if ch == '\'' || ch == '"' {
-                quote = Some(ch.to_string());
             }
-        }
-        if quote.is_none() && !block_comment {
-            if OPEN.contains(ch) {
-                balance += 1;
-            } else if CLOSE.contains(ch) {
-                balance -= 1;
+            Scan::Code => {
+                if let Some((next_state, advance)) = opener(lang, c_style, ch, next, after, ahead) {
+                    state = next_state;
+                    i += advance;
+                    continue;
+                }
+                if OPEN.contains(ch) {
+                    balance += 1;
+                } else if CLOSE.contains(ch) {
+                    balance -= 1;
+                }
             }
         }
         i += 1;
     }
     balance
+}
+
+/// Whether `ch` starts a comment, a string or a raw string in `lang`, and how
+/// many characters that opener consumes.
+fn opener(
+    lang: &str,
+    c_style: bool,
+    ch: char,
+    next: char,
+    after: char,
+    ahead: char,
+) -> Option<(Scan, usize)> {
+    if c_style {
+        if ch == '/' && next == '/' {
+            return Some((Scan::LineComment, 2));
+        }
+        if ch == '/' && next == '*' {
+            return Some((Scan::BlockComment(1), 2));
+        }
+        if lang == "rust" && ch == 'r' && next == '#' {
+            // r#"…"# — count the hashes, then the quote opens the body.
+            let mut hashes = 0usize;
+            let mut seen_quote = false;
+            let mut j = 1;
+            while let Some(c) = [next, after, ahead].get(j - 1).copied() {
+                match c {
+                    '#' => hashes += 1,
+                    '"' => {
+                        seen_quote = true;
+                        break;
+                    }
+                    _ => break,
+                }
+                j += 1;
+            }
+            if seen_quote && hashes > 0 {
+                return Some((Scan::Raw { hashes }, 1 + hashes + 1));
+            }
+        }
+        if lang == "rust" && ch == '\'' {
+            // A lifetime (`'a`) opens nothing; a char literal does.
+            let literal = next == '\\' || after == '\'';
+            return literal.then_some((
+                Scan::Quoted {
+                    close: '\'',
+                    width: 1,
+                    escapes: true,
+                },
+                1,
+            ));
+        }
+    } else if ch == '#' {
+        return Some((Scan::LineComment, 1));
+    }
+
+    if ch == '"' || ch == '\'' || ch == '`' {
+        let triple = !c_style && ch != '`' && next == ch && after == ch;
+        return Some((
+            Scan::Quoted {
+                close: ch,
+                width: if triple { 3 } else { 1 },
+                escapes: ch != '`',
+            },
+            if triple { 3 } else { 1 },
+        ));
+    }
+    None
+}
+
+/// Whether the `hashes` characters after a quote are all `#`, closing a raw
+/// string.
+fn closes_raw(rest: &[char], hashes: usize) -> bool {
+    rest.len() >= hashes && rest[..hashes].iter().all(|c| *c == '#')
 }
 
 // ── ontology: the repo's structure (path patterns) ──────────────────────────
@@ -1912,5 +2002,57 @@ diff --git a/tests/test_app.py b/tests/test_app.py
         assert_eq!(decision.verdict, "unproven");
         assert_eq!(decision.reasons, Vec::<String>::new());
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod balance_tests {
+    use super::balance;
+
+    fn b(lang: &str, text: &str) -> i32 {
+        balance(lang, &[text.to_string()])
+    }
+
+    #[test]
+    fn a_bracket_inside_a_string_does_not_count() {
+        assert_eq!(b("rust", r#"let s = "}";"#), 0);
+        assert_eq!(b("python", "s = '}'\n"), 0);
+    }
+
+    #[test]
+    fn a_bracket_inside_a_comment_does_not_count() {
+        assert_eq!(b("rust", "// }\nlet x = 1;"), 0);
+        assert_eq!(b("python", "# }\nx = 1"), 0);
+    }
+
+    #[test]
+    fn a_rust_block_comment_nests() {
+        // The `}` sits inside two comment levels, so only `{` counts.
+        assert_eq!(b("rust", "/* /* */ } */ let x = {"), 1);
+    }
+
+    #[test]
+    fn a_rust_raw_string_is_not_code() {
+        assert_eq!(b("rust", r##"let s = r#"}"#;"##), 0);
+        assert_eq!(b("rust", r###"let s = r##"}"##;"###), 0);
+    }
+
+    #[test]
+    fn non_ascii_before_a_comment_does_not_derail_the_scan() {
+        // `i` counts characters, so slicing by it used to mis-slice or panic.
+        assert_eq!(b("rust", "let a = \"—\"; // }"), 0);
+        assert_eq!(b("rust", "// — }\nlet x = 1;"), 0);
+    }
+
+    #[test]
+    fn a_rust_lifetime_opens_no_string() {
+        assert_eq!(b("rust", "fn f<'a>(x: &'a str) {"), 1);
+        assert_eq!(b("rust", "char c = '}';"), 0);
+    }
+
+    #[test]
+    fn an_unbalanced_changeset_is_reported() {
+        assert_eq!(b("rust", "fn f() {"), 1);
+        assert_eq!(b("rust", "}"), -1);
     }
 }
