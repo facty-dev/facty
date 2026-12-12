@@ -1465,6 +1465,7 @@ fn cmd_author(cmd: AuthorCmd) -> Result<()> {
             let config = LoopConfig {
                 case,
                 max_attempts,
+                max_stalled: facty_author::DEFAULT_MAX_STALLED,
                 log_dir,
             };
             let mut proposer = CommandProposer {

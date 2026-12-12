@@ -11,7 +11,7 @@
 //! stays deterministic and testable without a model.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use facty_engine::{Pack, State, diagnose, run_phase};
@@ -30,6 +30,10 @@ pub enum AuthorError {
         attempts: usize,
         failures: Vec<Failure>,
     },
+    #[error(
+        "the loop stopped making progress after {attempts} attempt(s); it kept hitting `{signature}`"
+    )]
+    Stalled { attempts: usize, signature: String },
     #[error("{0}")]
     Invalid(String),
 }
@@ -61,10 +65,16 @@ pub struct ExpectedRanking {
     pub score: f64,
 }
 
+/// Two identical failure sets in a row is a stuck proposer, not a hard case.
+pub const DEFAULT_MAX_STALLED: usize = 2;
+
 #[derive(Debug, Clone)]
 pub struct LoopConfig {
     pub case: String,
     pub max_attempts: usize,
+    /// Consecutive rounds with an unchanged failure set before the loop stops.
+    /// Zero disables the guard and leaves only `max_attempts`.
+    pub max_stalled: usize,
     pub log_dir: PathBuf,
 }
 
@@ -273,6 +283,7 @@ pub fn run_loop(
         .map_err(|e| AuthorError::Io(config.log_dir.clone(), e))?;
     let mut pack = initial;
     let mut last_failures: Vec<Failure> = Vec::new();
+    let mut progress = Progress::default();
     for attempt in 1..=config.max_attempts {
         let failures = validate(&pack, &facts, expect, &config.case);
         let state = json!({
@@ -285,16 +296,28 @@ pub fn run_loop(
             "failures": failures,
             "accepted": failures.is_empty(),
         });
-        let log_path = config.log_dir.join(format!("attempt-{attempt:02}.json"));
-        std::fs::write(&log_path, serde_json::to_string_pretty(&state).unwrap())
-            .map_err(|e| AuthorError::Io(log_path.clone(), e))?;
+        write_log(
+            &config.log_dir.join(format!("attempt-{attempt:02}.json")),
+            &state,
+        )?;
         if failures.is_empty() {
             return Ok(LoopOutcome {
                 pack,
                 attempts: attempt,
             });
         }
-        last_failures = failures.clone();
+        // A proposer that keeps returning a pack with the same failures is not
+        // making progress, and one more round buys another model call for the
+        // same answer. Stop and name the failure it kept hitting.
+        let signature = signature(&failures);
+        if progress.exceeds(config.max_stalled, &signature) {
+            return Err(AuthorError::Stalled {
+                attempts: attempt,
+                signature,
+            });
+        }
+
+        last_failures = failures;
         if attempt == config.max_attempts {
             break;
         }
@@ -313,11 +336,12 @@ pub fn run_loop(
                     "code": "proposer",
                     "detail": error,
                 }]);
-                let path = config
-                    .log_dir
-                    .join(format!("attempt-{attempt:02}-proposer.json"));
-                std::fs::write(&path, serde_json::to_string_pretty(&with_error).unwrap())
-                    .map_err(|e| AuthorError::Io(path.clone(), e))?;
+                write_log(
+                    &config
+                        .log_dir
+                        .join(format!("attempt-{attempt:02}-proposer.json")),
+                    &with_error,
+                )?;
             }
         }
     }
@@ -379,6 +403,7 @@ mod tests {
         LoopConfig {
             case: "demo".into(),
             max_attempts: 4,
+            max_stalled: DEFAULT_MAX_STALLED,
             log_dir,
         }
     }
@@ -446,6 +471,38 @@ mod tests {
     }
 
     #[test]
+    fn a_proposer_that_repeats_itself_stops_before_the_budget() {
+        let facts = vec![fact("f1", "a", "p", json!(true))];
+        let broken = vec![json!({"@type": "Hypothesis", "id": "H1"})];
+        let expectation = Expectation {
+            derived: vec!["d1".into()],
+            ..Default::default()
+        };
+        let mut proposer = ScriptedProposer {
+            replies: vec![json!({"pack": broken.clone()})],
+            index: 0,
+        };
+        // Four attempts allowed, but one repeated failure set is enough: the
+        // second round would buy nothing the first did not.
+        let error = run_loop(
+            broken,
+            facts,
+            &expectation,
+            &LoopConfig {
+                max_attempts: 4,
+                max_stalled: 1,
+                ..config("stalls")
+            },
+            &mut proposer,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, AuthorError::Stalled { attempts: 2, .. }),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn schema_errors_are_failures_not_crashes() {
         let failures = validate(
             &[json!({"@type": "Rule"})],
@@ -483,5 +540,98 @@ mod tests {
         let log = std::fs::read_to_string(config("shell").log_dir.join("attempt-01-proposer.json"))
             .unwrap();
         assert!(log.contains("proposer exited"));
+    }
+}
+
+/// Consecutive rounds that produced the same failure set.
+#[derive(Default)]
+struct Progress {
+    last: String,
+    stalled: usize,
+}
+
+impl Progress {
+    /// Record one round. Returns how many consecutive rounds, this one
+    /// included, have produced the same failure set.
+    fn observe(&mut self, signature: &str) -> usize {
+        self.stalled = if signature == self.last {
+            self.stalled + 1
+        } else {
+            0
+        };
+        self.last = signature.to_string();
+        self.stalled
+    }
+
+    /// Whether the loop has stopped making progress. Zero disables the guard.
+    fn exceeds(&mut self, limit: usize, signature: &str) -> bool {
+        limit > 0 && self.observe(signature) >= limit
+    }
+}
+
+/// Write one audit log entry.
+///
+/// A missing log is a failed round, so the error is returned rather than
+/// swallowed. Serialising owned JSON cannot realistically fail, but a panic
+/// inside a retry loop would destroy the very trail being written.
+fn write_log(path: &Path, value: &Value) -> Result<(), AuthorError> {
+    let text = serde_json::to_string_pretty(value)
+        .map_err(|e| AuthorError::Invalid(format!("{}: {e}", path.display())))?;
+    std::fs::write(path, text).map_err(|e| AuthorError::Io(path.to_path_buf(), e))
+}
+
+/// The failure set as one comparable string. Sorted, because two rounds that
+/// produced the same failures in a different order have not progressed either.
+fn signature(failures: &[Failure]) -> String {
+    let mut parts: Vec<String> = failures
+        .iter()
+        .map(|f| format!("{}:{}", f.code, f.detail))
+        .collect();
+    parts.sort();
+    parts.join("|")
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    #[test]
+    fn the_signature_ignores_the_order_of_the_failures() {
+        let one = Failure {
+            code: "a".into(),
+            detail: "1".into(),
+        };
+        let two = Failure {
+            code: "b".into(),
+            detail: "2".into(),
+        };
+        assert_eq!(
+            signature(&[one.clone(), two.clone()]),
+            signature(&[two, one])
+        );
+    }
+
+    #[test]
+    fn a_repeated_signature_counts_as_stalling_and_a_new_one_resets_it() {
+        let mut progress = Progress::default();
+        assert_eq!(progress.observe("a"), 0);
+        assert_eq!(progress.observe("a"), 1);
+        assert_eq!(progress.observe("a"), 2);
+        assert_eq!(progress.observe("b"), 0);
+        assert!(!progress.exceeds(0, "b"), "zero disables the guard");
+        assert!(progress.exceeds(1, "b"));
+    }
+
+    #[test]
+    fn the_signature_separates_different_failures() {
+        let one = Failure {
+            code: "a".into(),
+            detail: "1".into(),
+        };
+        let two = Failure {
+            code: "a".into(),
+            detail: "2".into(),
+        };
+        assert_ne!(signature(&[one]), signature(&[two]));
     }
 }
