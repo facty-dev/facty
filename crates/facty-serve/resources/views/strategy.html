@@ -111,7 +111,7 @@
         {% for experiment in solution.experiments %}
         <div class="exp">
             <div class="exp-head">
-                <p class="statement">{{ experiment.statement }}</p>
+                <p class="statement"><a href="/strategy/slices/{{ experiment.id }}">{{ experiment.statement }}</a></p>
                 <span class="tag {{ experiment.tone }}">{{ experiment.status }}</span>
             </div>
             {% if experiment.journey %}

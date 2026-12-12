@@ -7,6 +7,7 @@ pub fn routes(route: &mut Router) {
     route.get("/reviews", reviews::index);
     route.get("/reviews/{key}/{number}", reviews::show);
     route.get("/strategy", strategy::show);
+    route.get("/strategy/slices/{id}", strategy::slice);
     route.post("/strategy/problems", strategy::create_problem);
     route.post("/strategy/bets", strategy::create_bet);
     route.post("/strategy/slices", strategy::create_slice);

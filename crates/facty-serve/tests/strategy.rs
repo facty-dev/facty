@@ -222,3 +222,68 @@ fn a_review_and_its_slice_point_at_each_other() {
     assert_eq!(served[0].href, "/reviews/facty-dev-facty/42");
     assert_eq!(served[0].tone, "ok");
 }
+
+/// One slice, end to end through HTTP, against a checkout the app was pointed
+/// at: the page renders, and the JSON says where the slice is.
+#[tokio::test]
+async fn a_slice_page_says_what_happens_next() {
+    use facty_model::ost::{PassSignal, Threshold};
+
+    let dir = scratch("slice-page");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "claims without evidence",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", Some("it will be read".into()))?;
+            tree.add_experiment(
+                "SOL-1",
+                "a veto can be found after the fact",
+                Some("open a review and read why".to_string()),
+                PassSignal {
+                    measure: "false rejections".into(),
+                    threshold: Threshold::AtMost(0.0),
+                    source: "json:report.json#/misses".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.get("/strategy/slices/EXP-1")
+        .await
+        .assert_ok()
+        .assert_see("a veto can be found after the fact")
+        .assert_see("What happens next")
+        .assert_see("./facty strategy spec EXP-1");
+
+    let body = app.get("/api/strategy/slices/EXP-1").await.json();
+    assert_eq!(body["present"], true);
+    assert_eq!(body["serves"], "claims without evidence");
+    assert_eq!(body["next"][0]["command"], "./facty strategy spec EXP-1");
+    assert_eq!(body["signal"]["passing"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn an_unknown_slice_says_so_rather_than_rendering_an_empty_page() {
+    let dir = scratch("slice-unknown");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| tree.set_goal("an outcome", None, None))
+        .expect("seed a tree");
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.get("/strategy/slices/EXP-404")
+        .await
+        .assert_ok()
+        .assert_see("EXP-404")
+        .assert_see("not a slice");
+}

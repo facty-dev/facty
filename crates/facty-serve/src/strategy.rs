@@ -41,7 +41,7 @@ pub struct Strategy {
     pub root: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Choice {
     pub id: String,
     pub label: String,
@@ -57,7 +57,7 @@ pub struct Counts {
     pub missed: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct GoalView {
     pub id: String,
     pub statement: String,
@@ -68,7 +68,7 @@ pub struct GoalView {
     pub evidence: Vec<EvidenceView>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct OpportunityView {
     pub id: String,
     pub statement: String,
@@ -82,7 +82,7 @@ pub struct OpportunityView {
     pub solutions: Vec<SolutionView>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct SolutionView {
     pub id: String,
     pub statement: String,
@@ -93,7 +93,7 @@ pub struct SolutionView {
     pub experiments: Vec<ExperimentView>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct ExperimentView {
     pub id: String,
     pub statement: String,
@@ -115,7 +115,7 @@ pub struct ExperimentView {
 }
 
 /// The last time somebody tried to build this slice.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct RunView {
     pub outcome: String,
     pub tone: &'static str,
@@ -128,7 +128,7 @@ pub struct RunView {
 }
 
 /// One pull request that says it serves a slice.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct ServedBy {
     pub repo: String,
     pub number: u64,
@@ -137,7 +137,7 @@ pub struct ServedBy {
     pub href: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct EvidenceView {
     /// The kind, in words.
     pub kind: String,
@@ -699,5 +699,376 @@ mod tests {
         let page = page(&dir);
         assert!(!page.present);
         assert!(page.problem.is_some());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// One slice, in full.
+//
+// The Strategy page answers "what is the shape of our strategy". This answers
+// "where is this slice", which is the question a person actually acts on. It is
+// the same data one level down, plus the two things that only make sense for a
+// single slice: the spec's own words, and the step that advances it.
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct SlicePage {
+    pub present: bool,
+    pub problem: Option<String>,
+    pub id: String,
+    /// The slice as the tree shows it.
+    pub experiment: Option<ExperimentView>,
+    /// The problem it serves, as the person who has it described it.
+    pub serves: Option<String>,
+    pub serves_id: String,
+    pub solution: Option<String>,
+    pub solution_id: String,
+    /// The spec, when one has been derived: where it lives and what it says.
+    pub spec_path: Option<String>,
+    pub spec: Option<String>,
+    /// Every attempt, newest first.
+    pub runs: Vec<RunView>,
+    /// The pull requests that named this slice.
+    pub reviews: Vec<ServedBy>,
+    pub signal: SignalView,
+    /// What to do next, in order. Empty means the slice is where it should be.
+    pub next: Vec<NextStep>,
+    pub root: String,
+}
+
+#[derive(Serialize)]
+pub struct SignalView {
+    pub measure: String,
+    pub threshold: String,
+    pub source: String,
+    /// What the artifact says right now, or why nothing could be read.
+    pub reading: String,
+    /// `Some(true)` when the reading passes the threshold, `Some(false)` when
+    /// it does not, `None` when there was nothing to compare.
+    pub passing: Option<bool>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct NextStep {
+    /// What this step gets you, in words.
+    pub what: String,
+    /// The command, exactly as it would be typed.
+    pub command: String,
+}
+
+/// The slice, or a page saying why there is none.
+pub fn slice(root: &Path, id: &str) -> SlicePage {
+    let mut page = SlicePage {
+        present: false,
+        problem: None,
+        id: id.to_string(),
+        experiment: None,
+        serves: None,
+        serves_id: String::new(),
+        solution: None,
+        solution_id: String::new(),
+        spec_path: None,
+        spec: None,
+        runs: Vec::new(),
+        reviews: Vec::new(),
+        signal: SignalView {
+            measure: String::new(),
+            threshold: String::new(),
+            source: String::new(),
+            reading: String::new(),
+            passing: None,
+        },
+        next: Vec::new(),
+        root: root.display().to_string(),
+    };
+
+    let tree = match StrategyStore::open(root).load() {
+        Ok(Some(tree)) => tree,
+        Ok(None) => {
+            page.problem = Some("this repository has no strategy tree yet".into());
+            return page;
+        }
+        Err(error) => {
+            page.problem = Some(error.to_string());
+            return page;
+        }
+    };
+    let Some(experiment) = tree.experiments.iter().find(|e| e.id == id) else {
+        page.problem = Some(format!("{id} is not a slice in this tree"));
+        return page;
+    };
+
+    let records = ReviewStore::open(root).list().unwrap_or_default();
+    let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();
+
+    page.present = true;
+    page.experiment = Some(experiment_view(experiment, &records, &runs));
+    page.runs = runs.iter().filter(|run| run.experiment == id).map(run_view).collect();
+    page.reviews = served_by(experiment, &records);
+
+    if let Some(solution) = tree.solutions.iter().find(|s| s.id == experiment.solution) {
+        page.solution = Some(solution.statement.clone());
+        page.solution_id = solution.id.clone();
+        if let Some(problem) = tree.opportunities.iter().find(|o| o.id == solution.opportunity) {
+            page.serves = Some(problem.statement.clone());
+            page.serves_id = problem.id.clone();
+        }
+    }
+
+    if let Some(path) = &experiment.spec {
+        page.spec_path = Some(path.clone());
+        page.spec = std::fs::read_to_string(root.join(path)).ok();
+    }
+
+    let reading = facty_store::signal::read(root, &experiment.pass_signal.source);
+    page.signal = SignalView {
+        measure: experiment.pass_signal.measure.clone(),
+        threshold: experiment.pass_signal.threshold.wording(),
+        source: experiment.pass_signal.source.clone(),
+        reading: reading.detail,
+        passing: reading
+            .measured
+            .as_deref()
+            .map(|value| experiment.pass_signal.threshold.passes(value)),
+    };
+
+    page.next = next_steps(&page, experiment);
+    page
+}
+
+/// The slice page when there is no repository to read at all.
+pub fn unavailable_slice(id: &str, problem: String) -> SlicePage {
+    let mut page = slice(Path::new(""), id);
+    page.problem = Some(problem);
+    page
+}
+
+/// A timestamp as a person reads it. The record keeps the exact value; the
+/// screen does not need six digits of sub-second precision to say when.
+pub fn when(at: &str) -> String {
+    at.parse::<jiff::Timestamp>()
+        .map(|stamp| stamp.strftime("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_else(|_| at.to_string())
+}
+
+fn run_view(run: &facty_store::run::RunRecord) -> RunView {
+    RunView {
+        outcome: run.outcome(),
+        tone: match (run.green, run.stalled) {
+            (true, _) => "ok",
+            (false, true) => "warn",
+            (false, false) => "bad",
+        },
+        attempts: run.attempts,
+        branch: run.branch.clone(),
+        committed: run.short_commit().map(str::to_string),
+        at: when(&run.at),
+        tail: run.last_output.iter().rev().take(6).rev().cloned().collect(),
+    }
+}
+
+/// The step that comes next, derived from what exists rather than from a plan.
+///
+/// One step at a time, and each one names the command that takes it: a slice
+/// that lists four things to do is a slice somebody will not start.
+fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
+    let id = &experiment.id;
+    let command = |what: &str, command: String| NextStep {
+        what: what.to_string(),
+        command,
+    };
+
+    if page.spec.is_none() {
+        return vec![command(
+            "Write down what this slice entails, from its journey and this repository's ontology",
+            format!("./facty strategy spec {id}"),
+        )];
+    }
+
+    if page.runs.is_empty() {
+        return vec![command(
+            "Work it: a harness edits until the repository's own tests pass",
+            format!("./facty run {id} --proposer '<your harness>'"),
+        )];
+    }
+
+    let last = &page.runs[0];
+    if last.committed.is_none() {
+        return vec![command(
+            "Nothing was committed: read what the tests said above, then run it again",
+            format!("./facty run {id} --proposer '<your harness>'"),
+        )];
+    }
+
+    if page.reviews.is_empty() {
+        return vec![command(
+            "Push the branch and open the pull request",
+            format!("git push -u origin {}", last.branch),
+        )];
+    }
+
+    if page.signal.passing.is_none() {
+        return vec![command(
+            "Read the pass signal: it decides whether the slice moved anything",
+            format!("./facty strategy experiment-evaluate {id}"),
+        )];
+    }
+
+    Vec::new()
+}
+
+#[cfg(test)]
+mod slice_tests {
+    use super::*;
+    use facty_model::ost::{PassSignal, Threshold};
+
+    fn root(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("facty-slice-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir
+    }
+
+    fn seed(root: &Path) {
+        StrategyStore::open(root)
+            .edit(|tree| {
+                tree.set_goal("the maintainer trusts the merge", None, None)?;
+                tree.add_opportunity("claims without evidence", None, OpportunityStatus::Supported)?;
+                tree.add_solution("OPP-1", "keep the decision", Some("it will be read".into()))?;
+                tree.add_experiment(
+                    "SOL-1",
+                    "a veto can be found after the fact",
+                    Some("open a review and read why".to_string()),
+                    PassSignal {
+                        measure: "false rejections".into(),
+                        threshold: Threshold::AtMost(0.0),
+                        source: "json:report.json#/misses".into(),
+                    },
+                )?;
+                Ok(())
+            })
+            .expect("seed");
+    }
+
+    fn run(root: &Path, green: bool) {
+        facty_store::run::RunStore::open(root)
+            .save(&facty_store::run::RunRecord {
+                experiment: "EXP-1".into(),
+                branch: "facty/EXP-1".into(),
+                worktree: "/tmp/wt".into(),
+                attempts: 2,
+                green,
+                stalled: !green,
+                committed: green.then(|| "abc1234".into()),
+                last_output: Vec::new(),
+                at: "2026-12-11T10:00:00Z".into(),
+            })
+            .expect("run record");
+    }
+
+    #[test]
+    fn a_slice_with_no_spec_is_told_to_write_one_first() {
+        let dir = root("no-spec");
+        seed(&dir);
+
+        let page = slice(&dir, "EXP-1");
+
+        assert!(page.present);
+        assert_eq!(page.next.len(), 1);
+        assert!(page.next[0].command.ends_with("strategy spec EXP-1"), "{:?}", page.next);
+        assert_eq!(page.serves.as_deref(), Some("claims without evidence"));
+        assert_eq!(page.serves_id, "OPP-1");
+        assert_eq!(page.solution.as_deref(), Some("keep the decision"));
+    }
+
+    #[test]
+    fn a_spec_but_no_run_is_told_to_work_it() {
+        let dir = root("no-run");
+        seed(&dir);
+        std::fs::create_dir_all(dir.join("strategy/specs")).unwrap();
+        std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
+        StrategyStore::open(&dir)
+            .edit(|tree| {
+                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                Ok(())
+            })
+            .unwrap();
+
+        let page = slice(&dir, "EXP-1");
+
+        assert!(page.spec.as_deref().unwrap().starts_with("# EXP-1"));
+        assert!(page.next[0].command.contains("run EXP-1"), "{:?}", page.next);
+    }
+
+    #[test]
+    fn a_green_run_with_no_pull_request_is_told_to_push() {
+        let dir = root("green");
+        seed(&dir);
+        std::fs::create_dir_all(dir.join("strategy/specs")).unwrap();
+        std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
+        StrategyStore::open(&dir)
+            .edit(|tree| {
+                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                Ok(())
+            })
+            .unwrap();
+        run(&dir, true);
+
+        let page = slice(&dir, "EXP-1");
+
+        assert_eq!(page.runs.len(), 1);
+        assert_eq!(page.runs[0].outcome, "the tests pass");
+        assert_eq!(page.next[0].command, "git push -u origin facty/EXP-1");
+        assert!(page.next[0].what.contains("pull request"));
+    }
+
+    #[test]
+    fn a_stalled_run_is_told_to_read_the_failures_rather_than_to_push() {
+        let dir = root("stalled");
+        seed(&dir);
+        std::fs::create_dir_all(dir.join("strategy/specs")).unwrap();
+        std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
+        StrategyStore::open(&dir)
+            .edit(|tree| {
+                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                Ok(())
+            })
+            .unwrap();
+        run(&dir, false);
+
+        let page = slice(&dir, "EXP-1");
+
+        assert!(page.next[0].what.contains("Nothing was committed"), "{:?}", page.next);
+    }
+
+    #[test]
+    fn the_signal_is_read_against_the_artifact_and_says_whether_it_passes() {
+        let dir = root("signal");
+        seed(&dir);
+        std::fs::write(dir.join("report.json"), r#"{"misses": 0}"#).unwrap();
+
+        let page = slice(&dir, "EXP-1");
+
+        assert_eq!(page.signal.passing, Some(true));
+        assert!(page.signal.reading.contains("is 0"), "{}", page.signal.reading);
+
+        std::fs::write(dir.join("report.json"), r#"{"misses": 3}"#).unwrap();
+        assert_eq!(slice(&dir, "EXP-1").signal.passing, Some(false));
+
+        std::fs::remove_file(dir.join("report.json")).unwrap();
+        let unreadable = slice(&dir, "EXP-1");
+        assert_eq!(unreadable.signal.passing, None);
+        assert!(unreadable.signal.reading.contains("could not be read"));
+    }
+
+    #[test]
+    fn an_unknown_slice_says_so_instead_of_rendering_an_empty_one() {
+        let dir = root("unknown");
+        seed(&dir);
+
+        let page = slice(&dir, "EXP-404");
+
+        assert!(!page.present);
+        assert!(page.problem.unwrap().contains("not a slice"));
     }
 }

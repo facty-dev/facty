@@ -1,0 +1,138 @@
+{% extends "layouts.app" %}
+
+{% block title %}{{ id }} · {{ app_name }}{% endblock %}
+{% block nav_strategy %}current{% endblock %}
+
+{% block content %}
+
+{% if not present %}
+    <p class="crumb"><a href="/strategy">Strategy</a></p>
+    <h1>{{ id }}</h1>
+    <p class="note bad">{{ problem }}</p>
+{% else %}
+
+<p class="crumb"><a href="/strategy">Strategy</a></p>
+
+<div class="verdict-head">
+    <div>
+        <h1>{{ experiment.statement }}</h1>
+        <p class="lede">
+            A slice of
+            <a class="cite-link" href="/strategy">{{ serves }}</a>
+            <span class="muted">({{ serves_id }})</span>, testing
+            <a class="cite-link" href="/strategy">{{ solution }}</a>
+            <span class="muted">({{ solution_id }})</span>.
+        </p>
+    </div>
+    <span class="tag {{ experiment.tone }} big">{{ experiment.status }}</span>
+</div>
+
+{% if experiment.journey %}
+<section>
+    <h2>The path a person walks</h2>
+    <p class="journey">{{ experiment.journey }}</p>
+</section>
+{% endif %}
+
+<section>
+    <h2>What would show it worked</h2>
+    <dl class="meta">
+        <div><dt>Measure</dt><dd>{{ signal.measure }}</dd></div>
+        <div><dt>Passes when</dt><dd>{{ signal.threshold }}</dd></div>
+        <div><dt>Read from</dt><dd class="mono">{{ signal.source }}</dd></div>
+        <div>
+            <dt>Right now</dt>
+            <dd>
+                {% if signal.passing is none %}
+                    <span class="tag warn">not read</span>
+                {% elif signal.passing %}
+                    <span class="tag ok">met</span>
+                {% else %}
+                    <span class="tag bad">missed</span>
+                {% endif %}
+                <span class="reason">{{ signal.reading }}</span>
+            </dd>
+        </div>
+    </dl>
+    {% if experiment.measured %}
+        <p class="muted">The last recorded reading was <span class="mono">{{ experiment.measured }}</span>.</p>
+    {% endif %}
+</section>
+
+{% if next | length > 0 %}
+<section>
+    <h2>What happens next</h2>
+    <ol class="next">
+    {% for step in next %}
+        <li>
+            <p class="statement">{{ step.what }}</p>
+            <pre class="cmd">{{ step.command }}</pre>
+        </li>
+    {% endfor %}
+    </ol>
+</section>
+{% else %}
+<section>
+    <p class="note ok">Nothing is waiting on this slice: it is built, judged and measured.</p>
+</section>
+{% endif %}
+
+<section>
+    <h2>The spec</h2>
+    {% if spec %}
+        <p class="where">Derived into <span class="mono">{{ spec_path }}</span></p>
+        <pre class="spec">{{ spec }}</pre>
+    {% else %}
+        <p class="empty">
+            No spec yet. It is written from this slice's journey and this repository's
+            ontology, so it says where code goes before anybody writes any.
+        </p>
+    {% endif %}
+</section>
+
+<section>
+    <h2>Attempts to build it</h2>
+    {% if runs | length == 0 %}
+        <p class="empty">Nobody has tried yet.</p>
+    {% else %}
+        <ul class="runs">
+        {% for run in runs %}
+            <li>
+                <div class="run-head">
+                    <span class="tag {{ run.tone }}">{{ run.outcome }}</span>
+                    <span class="muted">
+                        {{ run.attempts }} attempt{% if run.attempts != 1 %}s{% endif %},
+                        <span class="mono">{{ run.at }}</span>
+                    </span>
+                </div>
+                {% if run.committed %}
+                    <p class="muted">Committed <span class="mono">{{ run.committed }}</span> on <span class="mono">{{ run.branch }}</span></p>
+                {% endif %}
+                {% if run.tail | length > 0 %}
+                    <pre class="tail">{% for line in run.tail %}{{ line }}
+{% endfor %}</pre>
+                {% endif %}
+            </li>
+        {% endfor %}
+        </ul>
+    {% endif %}
+</section>
+
+<section>
+    <h2>Pull requests serving it</h2>
+    {% if reviews | length == 0 %}
+        <p class="empty">None yet. The branch is not pushed until somebody pushes it.</p>
+    {% else %}
+        <ul class="reviews">
+        {% for pull in reviews %}
+            <li>
+                <a class="cite-link" href="{{ pull.href }}">{{ pull.repo }} #{{ pull.number }}</a>
+                <span class="tag {{ pull.tone }}">{{ pull.verdict }}</span>
+            </li>
+        {% endfor %}
+        </ul>
+    {% endif %}
+</section>
+
+{% endif %}
+{% endblock %}

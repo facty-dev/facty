@@ -6,6 +6,7 @@
 //! of something, and losing the form is the worse outcome.
 
 use laravel::prelude::*;
+use laravel::routing::Params;
 use laravel::view::View;
 
 use crate::root;
@@ -25,6 +26,22 @@ pub async fn show() -> View {
 
 pub async fn json() -> Json<Strategy> {
     Json(data())
+}
+
+/// One slice, in full: where it is in the chain and the step that advances it.
+pub async fn slice(Params(id): Params<String>) -> View {
+    match root::configured() {
+        Ok(dir) => view("slice", crate::strategy::slice(&dir, &id)),
+        Err(error) => view("slice", crate::strategy::unavailable_slice(&id, error.to_string())),
+    }
+}
+
+pub async fn slice_json(Params(id): Params<String>) -> Json<crate::strategy::SlicePage> {
+    let page = match root::configured() {
+        Ok(dir) => crate::strategy::slice(&dir, &id),
+        Err(error) => crate::strategy::unavailable_slice(&id, error.to_string()),
+    };
+    Json(page)
 }
 
 /// Where a write lands: back on the page that carries the form.
