@@ -126,6 +126,25 @@ every write), and the relational projection of it in the dashboard
    When the SmolVM image returns, the guest sees `MISTRAL_API_KEY=<placeholder>`
    and the host substitutes the real value on egress (the open item in ADR-0005);
    until then there is no guest, and the only boundary is the process environment.
+3a. **Where the environment comes from.** There is no repo-root `.env` loader and
+   nothing reads one; a `.env` at the root is inert. Five sources, in order of
+   precedence:
+   - the **process environment** — everything `facty` reads: `FACTY_MODEL`,
+     `FACTY_PROVIDER_BASE_URL`, `FACTY_SENSE`, `FACTY_SENSE_BACKEND`,
+     `FACTY_ROOT`, `FACTY_KEYS_DIR`, `FACTY_PMAT_BIN`, `FACTY_BIN`, and
+     `FACTY_SLICE` (set by `facty run`, not by hand);
+   - **`~/.vibe/.env`** — `MISTRAL_API_KEY`, loaded by Vibe, not by facty;
+   - **`crates/facty-serve/.env`** — the dashboard's own, gitignored, with the
+     tracked `.env.example` beside it. That is the Laravel-Rust convention:
+     per-application, not per-repository (ADR-0023);
+   - **`.vibe/config.toml`'s `[[mcp_servers]] env`** — what the MCP child is given
+     explicitly (`FACTY_PMAT_BIN`);
+   - **code defaults** — every variable above has one, so unset is a mode and not
+     a failure.
+   Open question, measured but not resolved: an MCP child did **not** inherit
+   `FACTY_BIN` from the session that spawned it (2026-12-12). Whether it inherits
+   `MISTRAL_API_KEY` is therefore untested, and it decides whether live sensing
+   and proposing work from inside `facty mcp` at all.
 4. **Providers are policy, not code — which the code does not yet honour.**
    AGENTS.md rule 11 stands: open weights first, BYO and local in-VM serving
    first-class, US closed models absent from the default allow-list and never
