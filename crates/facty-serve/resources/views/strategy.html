@@ -1,0 +1,136 @@
+{% extends "layouts.app" %}
+
+{% block title %}Strategy · {{ app_name }}{% endblock %}
+{% block nav_strategy %}current{% endblock %}
+
+{% block content %}
+
+{# One problem and everything under it. Recursive, so a tree of any depth
+   reads as one group rather than as indented siblings. #}
+{% macro problem_node(node, nested) %}
+<article class="opp{% if nested %} nested{% endif %}">
+    <div class="opp-head">
+        <p class="statement">{{ node.statement }}</p>
+        <span class="tag {{ node.tone }}">{{ node.status }}</span>
+    </div>
+    {% if not node.unproven %}
+    <p class="cite-line">
+        {% for item in node.evidence %}
+            {% if item.href %}
+                <a class="cite-link" href="{{ item.href }}">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></a>
+            {% else %}
+                <span class="cite">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></span>
+            {% endif %}
+        {% endfor %}
+    </p>
+    {% endif %}
+
+    {% for child in node.children %}{{ problem_node(child, true) }}{% endfor %}
+
+    {% for solution in node.solutions %}
+    <div class="sol">
+        <div class="sol-head">
+            <p class="statement">{{ solution.statement }}</p>
+            <span class="tag {{ solution.tone }}">{{ solution.status }}</span>
+        </div>
+        {% if solution.bet %}
+            <p class="bet"><span class="eyebrow">The bet</span> {{ solution.bet }}</p>
+        {% endif %}
+
+        {% for experiment in solution.experiments %}
+        <div class="exp">
+            <div class="exp-head">
+                <p class="statement">{{ experiment.statement }}</p>
+                <span class="tag {{ experiment.tone }}">{{ experiment.status }}</span>
+            </div>
+            {% if experiment.journey %}
+                <p class="journey"><span class="eyebrow">The path</span> {{ experiment.journey }}</p>
+            {% endif %}
+            <p class="signal">
+                <span class="eyebrow">Passes when</span> {{ experiment.signal }},
+                read from <span class="mono">{{ experiment.source }}</span>.
+                {% if experiment.measured %}
+                    Measured <span class="mono">{{ experiment.measured }}</span>.
+                {% endif %}
+            </p>
+            {% if experiment.spec %}
+                <p class="signal"><span class="eyebrow">Spec</span> <span class="mono">{{ experiment.spec }}</span></p>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+</article>
+{% endmacro %}
+
+<h1>Strategy</h1>
+<p class="lede">
+    The outcome this project serves, the problems in the way, the bets we are
+    making and the slices that test them. A problem with no evidence attached
+    shows as unproven.
+</p>
+
+{% if not present %}
+    <p class="note bad">{{ problem }}</p>
+{% else %}
+
+<div class="goal">
+    <div class="goal-head">
+        <span class="eyebrow">The outcome</span>
+        <span class="tag {{ goal.tone }}">{{ goal.status }}</span>
+    </div>
+    <p class="goal-statement">{{ goal.statement }}</p>
+    <dl class="meta tight">
+        {% if goal.measure %}
+        <div><dt>How we will know</dt><dd>{{ goal.measure }}</dd></div>
+        {% endif %}
+        {% if goal.horizon %}
+        <div><dt>By when</dt><dd>{{ goal.horizon }}</dd></div>
+        {% endif %}
+        <div>
+            <dt>Evidence</dt>
+            <dd>
+                {% if goal.evidence | length == 0 %}
+                    <span class="muted">None attached</span>
+                {% else %}
+                    {% for item in goal.evidence %}
+                        <span class="cite">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></span>
+                    {% endfor %}
+                {% endif %}
+            </dd>
+        </div>
+    </dl>
+</div>
+
+<div class="tally">
+    <span><strong>{{ counts.opportunities }}</strong> problems</span>
+    <span{% if counts.unproven > 0 %} class="flag"{% endif %}><strong>{{ counts.unproven }}</strong> unproven</span>
+    <span><strong>{{ counts.solutions }}</strong> bets</span>
+    <span><strong>{{ counts.experiments }}</strong> slices</span>
+    <span{% if counts.missed > 0 %} class="flag"{% endif %}><strong>{{ counts.missed }}</strong> missed</span>
+</div>
+
+{% if problems | length > 0 %}
+<section>
+    <h2>What needs fixing in the tree</h2>
+    <ul class="checks">
+    {% for item in problems %}
+        <li class="fired">
+            <span class="mark">open</span>
+            <span class="what mono">{{ item.node }}</span>
+            <span class="detail">{{ item.detail }}</span>
+        </li>
+    {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
+<section>
+    <h2>Problems, bets and slices</h2>
+    {% if opportunities | length == 0 %}
+        <p class="empty">No problems yet. The tree has an outcome and nothing under it.</p>
+    {% endif %}
+    {% for node in opportunities %}{{ problem_node(node, false) }}{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

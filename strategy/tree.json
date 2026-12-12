@@ -1,0 +1,179 @@
+{
+  "@type": "OpportunitySolutionTree",
+  "goal": {
+    "@type": "Goal",
+    "id": "GOAL-1",
+    "statement": "A maintainer runs coding agents on their own repository through facty, and trusts the merges they did not read.",
+    "measure": "gate misses on the seeded-defect corpus, false rejections on merged pull requests, and human attention per merged pull request, each proved by a committed artifact",
+    "horizon": "dogfood on this repository by 2027-01-31; first external pilot by 2027-03-31",
+    "status": "active",
+    "evidence": []
+  },
+  "opportunities": [
+    {
+      "@type": "Opportunity",
+      "id": "OPP-1",
+      "statement": "I can't trust what agents produce",
+      "status": "supported",
+      "evidence": []
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-1a",
+      "statement": "claims without evidence (\"tests pass, trust me\")",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-1"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-1b",
+      "statement": "the reviewer is another LLM",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-1"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-1c",
+      "statement": "no proof the gate can fail",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-1"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-1d",
+      "statement": "verdicts without explanation or unwind",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-1"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-2",
+      "statement": "supervising the agents is a full-time job",
+      "status": "supported",
+      "evidence": []
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-2a",
+      "statement": "no at-a-glance dashboard",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-2"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-2b",
+      "statement": "stuck and working look the same",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-2"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-2c",
+      "statement": "interventions take ceremony",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-2"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-2d",
+      "statement": "spend and history are invisible",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-2"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-3",
+      "statement": "adopting the factory is its own project",
+      "status": "supported",
+      "evidence": []
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-3a",
+      "statement": "it expects a server farm",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-3"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-3b",
+      "statement": "the ontology needs hand-curation",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-3"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-3c",
+      "statement": "it wants to replace my tools",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-3"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-4",
+      "statement": "agents run hot",
+      "status": "supported",
+      "evidence": []
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-4a",
+      "statement": "retry storms and fix loops",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-4"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-4b",
+      "statement": "concurrent agents stomp each other",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-4"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-4c",
+      "statement": "the plan changes mid-run",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-4"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-5",
+      "statement": "work arrives as prose; the pipeline is prose",
+      "status": "supported",
+      "evidence": []
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-5a",
+      "statement": "intake: issues and PRDs with no shared shape",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-5"
+    },
+    {
+      "@type": "Opportunity",
+      "id": "OPP-5b",
+      "statement": "the pipeline order lives in prompts",
+      "status": "supported",
+      "evidence": [],
+      "parent": "OPP-5"
+    }
+  ],
+  "solutions": [],
+  "experiments": []
+}

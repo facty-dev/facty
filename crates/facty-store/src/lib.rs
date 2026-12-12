@@ -1,9 +1,10 @@
 //! The on-disk artifact stores — cases and review records.
 //!
-//! Two stores, two lifetimes. A case is the substrate in ADR-0019 and lives in
-//! git; a review record is the decision a gate run rendered, kept under
+//! Three stores, three lifetimes. A case is the substrate in ADR-0019 and lives
+//! in git; a review record is the decision a gate run rendered, kept under
 //! `.facty/reviews/` so a screen can show it without paying for another run
-//! ([`review`]).
+//! ([`review`]); the intent tree is a committed artifact at
+//! `strategy/tree.json` ([`strategy`]).
 //!
 //! ## The case store
 //!
@@ -27,6 +28,7 @@
 //! slice can swap the plumbing for gitoxide without changing this surface.
 
 pub mod review;
+pub mod strategy;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

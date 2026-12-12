@@ -1,0 +1,826 @@
+//! The intent layer: goal, opportunity, solution, experiment.
+//!
+//! PRD-008 asks for one thing from the tree that a planning tool cannot give:
+//! a checkable link from a change to the outcome it was meant to move. So the
+//! model here is built around what can be *falsified* rather than what has
+//! been promised.
+//!
+//! Two rules carry most of the weight.
+//!
+//! **Evidence before assertion.** Every node carries `evidence`, and a node
+//! whose list is empty renders as `unproven` — the same word, and the same
+//! treatment, the gate gives a pull request it could not sense. That is why
+//! [`Opportunity::effective_status`] exists and [`Opportunity::status`] is only
+//! what somebody claimed: a status that could be set without evidence would be
+//! a status nobody has to earn.
+//!
+//! **A signal must be readable.** An experiment states a `pass_signal` naming a
+//! measure, a threshold and the committed artifact that carries the value. The
+//! evaluation is mechanical, so `met` and `missed` are properties of the
+//! artifacts rather than of the person reporting them.
+//!
+//! A missed experiment is an outcome, not a failure. `missed` closes the
+//! experiment and keeps it on the tree: the record of what did not move the
+//! measure is the part worth having.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Where a claim about the work came from.
+///
+/// `reference` is the address of the artifact in its own vocabulary, not a
+/// path this module invents: a fact id, `owner/repo#42`, a decision document,
+/// an incident ticket, a repository-relative document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Evidence {
+    pub kind: EvidenceKind,
+    pub reference: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// How much weight this piece of evidence carries. Sensed evidence is
+    /// below 1.0 because a model read it; a committed artifact is 1.0.
+    #[serde(default = "certain", skip_serializing_if = "is_certain")]
+    pub confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum EvidenceKind {
+    /// A fact the sensing half extracted.
+    Fact,
+    /// A pull request, addressed `owner/repo#number`.
+    PullRequest,
+    /// A decision document the gate wrote.
+    Decision,
+    /// A post-incident note or ticket.
+    Incident,
+    /// A document in the repository.
+    Document,
+}
+
+impl Evidence {
+    /// The pull request this evidence names, when it names one. The dashboard
+    /// turns that into a link to the review card, which is what makes the
+    /// evidence clickable rather than decorative.
+    pub fn pull_request(&self) -> Option<(String, u64)> {
+        if self.kind != EvidenceKind::PullRequest {
+            return None;
+        }
+        let (repo, number) = self.reference.split_once('#')?;
+        Some((repo.to_string(), number.parse().ok()?))
+    }
+}
+
+fn certain() -> f64 {
+    1.0
+}
+
+fn is_certain(value: &f64) -> bool {
+    *value == 1.0
+}
+
+/// What an experiment measures, and what counts as passing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PassSignal {
+    /// The measure, in words: "false rejections on merged pull requests".
+    pub measure: String,
+    pub threshold: Threshold,
+    /// The committed artifact that carries the current value.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Threshold {
+    /// At least this value passes.
+    AtLeast(f64),
+    /// At most this value passes.
+    AtMost(f64),
+    /// The value must equal this, for a signal that is a state rather than a
+    /// number.
+    Exactly(String),
+}
+
+impl Threshold {
+    /// Does `measured` pass? A string comparison is exact, a numeric one is
+    /// inclusive, and a value that will not parse does not pass — an
+    /// unreadable signal is not a satisfied one.
+    pub fn passes(&self, measured: &str) -> bool {
+        match self {
+            Threshold::Exactly(want) => measured.trim() == want,
+            Threshold::AtLeast(want) => value(measured).is_some_and(|got| got >= *want),
+            Threshold::AtMost(want) => value(measured).is_some_and(|got| got <= *want),
+        }
+    }
+
+    /// The threshold in the words a person reads.
+    pub fn wording(&self) -> String {
+        match self {
+            Threshold::AtLeast(want) => format!("at least {want}"),
+            Threshold::AtMost(want) => format!("at most {want}"),
+            Threshold::Exactly(want) => format!("exactly {want}"),
+        }
+    }
+}
+
+fn value(text: &str) -> Option<f64> {
+    let cleaned = text.trim().trim_end_matches('%');
+    let number: f64 = cleaned.parse().ok()?;
+    match text.trim().ends_with('%') {
+        true => Some(number / 100.0),
+        false => Some(number),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    /// When the measurement was taken.
+    pub at: String,
+    /// What the signal read, verbatim, so the status can be rechecked.
+    pub measured: String,
+    pub status: ExperimentStatus,
+    /// Where the measurement is recorded.
+    pub artifact: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum GoalStatus {
+    Active,
+    Met,
+    Paused,
+    Dropped,
+}
+
+impl GoalStatus {
+    /// The word the JSON carries and the screen shows. Kept here so a surface
+    /// cannot spell a status differently from the artifact.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            GoalStatus::Active => "active",
+            GoalStatus::Met => "met",
+            GoalStatus::Paused => "paused",
+            GoalStatus::Dropped => "dropped",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OpportunityStatus {
+    /// Nobody has evidence for it yet. Never stored: derived.
+    Unproven,
+    Supported,
+    Validated,
+    Retired,
+}
+
+impl OpportunityStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            OpportunityStatus::Unproven => "unproven",
+            OpportunityStatus::Supported => "supported",
+            OpportunityStatus::Validated => "validated",
+            OpportunityStatus::Retired => "retired",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SolutionStatus {
+    Proposed,
+    Testing,
+    Adopted,
+    Abandoned,
+}
+
+impl SolutionStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SolutionStatus::Proposed => "proposed",
+            SolutionStatus::Testing => "testing",
+            SolutionStatus::Adopted => "adopted",
+            SolutionStatus::Abandoned => "abandoned",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ExperimentStatus {
+    Planned,
+    Running,
+    Met,
+    /// The signal was read and it did not pass. Not a failure of the work: an
+    /// answer about the bet, which is the reason to have made it.
+    Missed,
+    /// The signal could not be read. Distinct from `missed` on purpose.
+    Inconclusive,
+}
+
+impl ExperimentStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ExperimentStatus::Planned => "planned",
+            ExperimentStatus::Running => "running",
+            ExperimentStatus::Met => "met",
+            ExperimentStatus::Missed => "missed",
+            ExperimentStatus::Inconclusive => "inconclusive",
+        }
+    }
+}
+
+/// The outcome the work serves. One per tree.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Goal {
+    pub id: String,
+    /// The outcome, in one sentence.
+    pub statement: String,
+    /// How the outcome would be recognised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
+    /// When it should be true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizon: Option<String>,
+    pub status: GoalStatus,
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
+}
+
+/// A problem, as the person who has it would describe it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Opportunity {
+    pub id: String,
+    /// Sub-opportunities nest. The root opportunity is the one without a
+    /// parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    pub statement: String,
+    /// What somebody claimed. What the screen shows is
+    /// [`Self::effective_status`], which cannot be claimed past an empty
+    /// evidence list.
+    pub status: OpportunityStatus,
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
+}
+
+impl Opportunity {
+    /// The status a screen shows: `unproven` whenever nobody has attached
+    /// evidence, whatever was claimed.
+    pub fn effective_status(&self) -> OpportunityStatus {
+        match self.evidence.is_empty() {
+            true => OpportunityStatus::Unproven,
+            false => self.status,
+        }
+    }
+
+    pub fn unproven(&self) -> bool {
+        self.evidence.is_empty()
+    }
+}
+
+/// A bet about how to address an opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Solution {
+    pub id: String,
+    pub opportunity: String,
+    pub statement: String,
+    /// What we are betting this changes. Absent is visible as a problem rather
+    /// than silently treated as obvious.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bet: Option<String>,
+    pub status: SolutionStatus,
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
+}
+
+/// One vertical slice, stated so that it can fail.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Experiment {
+    pub id: String,
+    pub solution: String,
+    /// The hypothesis. A sentence that could be shown false by a test.
+    pub statement: String,
+    /// The happy path a person walks, in their words. This is the slice the
+    /// contract test asserts, and the reason a spec can be derived from here
+    /// rather than from a ticket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journey: Option<String>,
+    pub pass_signal: PassSignal,
+    /// The derived code spec, once one exists. Absent means nobody has turned
+    /// this experiment into work yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<String>,
+    pub status: ExperimentStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Outcome>,
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
+}
+
+/// The tree: one outcome, the problems under it, the bets, the slices.
+///
+/// Held in one document rather than one file per node because the invariants
+/// that matter are between nodes — a solution points at an opportunity that
+/// has to exist, ids have to be unique — and those can only be checked against
+/// the whole tree at once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OstTree {
+    pub goal: Goal,
+    #[serde(default)]
+    pub opportunities: Vec<Opportunity>,
+    #[serde(default)]
+    pub solutions: Vec<Solution>,
+    #[serde(default)]
+    pub experiments: Vec<Experiment>,
+}
+
+/// A broken reference or a node that cannot answer for itself. Reported by
+/// node so the screen can point at the line that needs attention.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    pub node: String,
+    pub detail: String,
+}
+
+impl OstTree {
+    /// Every opportunity, parents before children, in the order the document
+    /// lists them. A cycle would recurse forever, so the walk carries the ids
+    /// it has already emitted and stops at a repeat.
+    pub fn ordered(&self) -> Vec<(&Opportunity, usize)> {
+        fn walk<'a>(
+            tree: &'a OstTree,
+            parent: Option<&str>,
+            depth: usize,
+            out: &mut Vec<(&'a Opportunity, usize)>,
+            emitted: &mut Vec<&'a str>,
+        ) {
+            for opportunity in tree
+                .opportunities
+                .iter()
+                .filter(|o| o.parent.as_deref() == parent)
+            {
+                if emitted.contains(&opportunity.id.as_str()) {
+                    continue;
+                }
+                emitted.push(&opportunity.id);
+                out.push((opportunity, depth));
+                walk(tree, Some(&opportunity.id), depth + 1, out, emitted);
+            }
+        }
+
+        let mut out = Vec::new();
+        let mut emitted = Vec::new();
+        walk(self, None, 0, &mut out, &mut emitted);
+
+        // An opportunity whose parent does not exist is never reached from a
+        // root. Show it at the top rather than hiding it: `problems` says the
+        // parent is missing, and a hidden node is a node nobody fixes.
+        for opportunity in &self.opportunities {
+            if !emitted.contains(&opportunity.id.as_str()) {
+                emitted.push(&opportunity.id);
+                out.push((opportunity, 0));
+                walk(self, Some(&opportunity.id), 1, &mut out, &mut emitted);
+            }
+        }
+        out
+    }
+
+    /// The experiments under one solution.
+    pub fn experiments_for(&self, solution: &str) -> impl Iterator<Item = &Experiment> {
+        self.experiments
+            .iter()
+            .filter(move |e| e.solution == solution)
+    }
+
+    /// The solutions addressing one opportunity.
+    pub fn solutions_for(&self, opportunity: &str) -> impl Iterator<Item = &Solution> {
+        self.solutions
+            .iter()
+            .filter(move |s| s.opportunity == opportunity)
+    }
+
+    /// Everything wrong with the tree, in the order a person would read it.
+    ///
+    /// These are the checks that make the tree an artifact rather than prose:
+    /// unique ids, references that resolve, a bet that was named, a signal
+    /// that can be read. An opportunity with no evidence is *not* listed —
+    /// that is the `unproven` state, which is honest, not broken.
+    pub fn problems(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        let mut seen: Vec<&str> = Vec::new();
+
+        for (node, id) in [("goal", self.goal.id.as_str())]
+            .into_iter()
+            .chain(
+                self.opportunities
+                    .iter()
+                    .map(|o| ("opportunity", o.id.as_str())),
+            )
+            .chain(self.solutions.iter().map(|s| ("solution", s.id.as_str())))
+            .chain(
+                self.experiments
+                    .iter()
+                    .map(|e| ("experiment", e.id.as_str())),
+            )
+        {
+            if seen.contains(&id) {
+                problems.push(Problem {
+                    node: id.to_string(),
+                    detail: format!("that id is used twice ({node})"),
+                });
+            }
+            seen.push(id);
+        }
+
+        if self.goal.statement.trim().is_empty() {
+            problems.push(Problem {
+                node: self.goal.id.clone(),
+                detail: "the goal states no outcome".into(),
+            });
+        }
+
+        let opportunity_ids: Vec<&str> = self.opportunities.iter().map(|o| o.id.as_str()).collect();
+        for opportunity in &self.opportunities {
+            if let Some(parent) = &opportunity.parent
+                && !opportunity_ids.contains(&parent.as_str())
+            {
+                problems.push(Problem {
+                    node: opportunity.id.clone(),
+                    detail: format!("it sits under {parent}, which does not exist"),
+                });
+            }
+        }
+
+        let solution_ids: Vec<&str> = self.solutions.iter().map(|s| s.id.as_str()).collect();
+        for solution in &self.solutions {
+            if !opportunity_ids.contains(&solution.opportunity.as_str()) {
+                problems.push(Problem {
+                    node: solution.id.clone(),
+                    detail: format!(
+                        "it answers opportunity {}, which does not exist",
+                        solution.opportunity
+                    ),
+                });
+            }
+            if solution.bet.as_deref().unwrap_or("").trim().is_empty() {
+                problems.push(Problem {
+                    node: solution.id.clone(),
+                    detail: "it does not say what it is betting will change".into(),
+                });
+            }
+        }
+
+        for experiment in &self.experiments {
+            if !solution_ids.contains(&experiment.solution.as_str()) {
+                problems.push(Problem {
+                    node: experiment.id.clone(),
+                    detail: format!(
+                        "it tests solution {}, which does not exist",
+                        experiment.solution
+                    ),
+                });
+            }
+            if experiment.pass_signal.measure.trim().is_empty() {
+                problems.push(Problem {
+                    node: experiment.id.clone(),
+                    detail: "its pass signal names no measure".into(),
+                });
+            }
+            if experiment.pass_signal.source.trim().is_empty() {
+                problems.push(Problem {
+                    node: experiment.id.clone(),
+                    detail: "its pass signal names no artifact to read".into(),
+                });
+            }
+            if experiment.statement.trim().is_empty() {
+                problems.push(Problem {
+                    node: experiment.id.clone(),
+                    detail: "it states no hypothesis".into(),
+                });
+            }
+        }
+
+        problems
+    }
+
+    /// The committed artifact shape: `@type` on the tree and on every node,
+    /// matching the rest of the artifact model. Attached at the boundary, so
+    /// the structs carry content and the discriminator is written once, here.
+    pub fn to_doc(&self) -> Value {
+        let mut doc = serde_json::to_value(self).expect("tree serializes");
+        tag(&mut doc, "OpportunitySolutionTree");
+        for (field, node_type) in [
+            ("opportunities", "Opportunity"),
+            ("solutions", "Solution"),
+            ("experiments", "Experiment"),
+        ] {
+            if let Some(nodes) = doc.get_mut(field).and_then(Value::as_array_mut) {
+                for node in nodes {
+                    tag(node, node_type);
+                }
+            }
+        }
+        if let Some(goal) = doc.get_mut("goal") {
+            tag(goal, "Goal");
+        }
+        doc
+    }
+}
+
+fn tag(value: &mut Value, node_type: &str) {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("@type".into(), Value::String(node_type.into()));
+    }
+}
+
+/// An empty tree for a repository that has not stated a goal yet. Not a valid
+/// tree — `problems()` will say the goal states no outcome — but a document a
+/// person can be shown and a first edit can be made against.
+impl Default for OstTree {
+    fn default() -> Self {
+        OstTree {
+            goal: Goal {
+                id: "GOAL-1".into(),
+                statement: String::new(),
+                measure: None,
+                horizon: None,
+                status: GoalStatus::Active,
+                evidence: Vec::new(),
+            },
+            opportunities: Vec::new(),
+            solutions: Vec::new(),
+            experiments: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn evidence(kind: EvidenceKind, reference: &str) -> Evidence {
+        Evidence {
+            kind,
+            reference: reference.into(),
+            note: None,
+            confidence: 1.0,
+        }
+    }
+
+    fn opportunity(id: &str, parent: Option<&str>, evidence: Vec<Evidence>) -> Opportunity {
+        Opportunity {
+            id: id.into(),
+            parent: parent.map(str::to_string),
+            statement: format!("the problem {id} describes"),
+            status: OpportunityStatus::Validated,
+            evidence,
+        }
+    }
+
+    fn signal() -> PassSignal {
+        PassSignal {
+            measure: "false rejections on merged pull requests".into(),
+            threshold: Threshold::AtMost(0.0),
+            source: "calibration report".into(),
+        }
+    }
+
+    fn experiment(id: &str, solution: &str) -> Experiment {
+        Experiment {
+            id: id.into(),
+            solution: solution.into(),
+            statement: "a change that adds a test is judged cleanly".into(),
+            journey: Some("open a pull request, see a verdict".into()),
+            pass_signal: signal(),
+            spec: None,
+            status: ExperimentStatus::Planned,
+            outcome: None,
+            evidence: Vec::new(),
+        }
+    }
+
+    fn tree() -> OstTree {
+        OstTree {
+            goal: Goal {
+                id: "GOAL-1".into(),
+                statement: "every merge names the experiment it serves".into(),
+                measure: Some("share of merges with an experiment".into()),
+                horizon: Some("2027-Q1".into()),
+                status: GoalStatus::Active,
+                evidence: vec![evidence(EvidenceKind::Document, "docs/discovery/ost.md")],
+            },
+            opportunities: vec![
+                opportunity(
+                    "OPP-1",
+                    None,
+                    vec![evidence(EvidenceKind::Document, "a.md")],
+                ),
+                opportunity("OPP-2", Some("OPP-1"), Vec::new()),
+            ],
+            solutions: vec![Solution {
+                id: "SOL-1".into(),
+                opportunity: "OPP-1".into(),
+                statement: "carry the experiment on the turn".into(),
+                bet: Some("a merge that names its experiment is reviewable later".into()),
+                status: SolutionStatus::Testing,
+                evidence: vec![],
+            }],
+            experiments: vec![experiment("EXP-1", "SOL-1")],
+        }
+    }
+
+    #[test]
+    fn an_opportunity_without_evidence_is_unproven_however_it_was_claimed() {
+        let claimed = opportunity("OPP-9", None, Vec::new());
+        assert_eq!(claimed.status, OpportunityStatus::Validated);
+        assert_eq!(claimed.effective_status(), OpportunityStatus::Unproven);
+        assert!(claimed.unproven());
+
+        let supported = opportunity("OPP-8", None, vec![evidence(EvidenceKind::Fact, "f01")]);
+        assert_eq!(supported.effective_status(), OpportunityStatus::Validated);
+    }
+
+    #[test]
+    fn a_clean_tree_has_nothing_to_report() {
+        assert_eq!(tree().problems(), Vec::new());
+    }
+
+    #[test]
+    fn a_reference_that_does_not_resolve_is_reported_against_its_node() {
+        let mut broken = tree();
+        broken.solutions[0].opportunity = "OPP-404".into();
+        broken.experiments[0].solution = "SOL-404".into();
+
+        let problems = broken.problems();
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.node == "SOL-1" && p.detail.contains("OPP-404")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.node == "EXP-1" && p.detail.contains("SOL-404")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn an_unsignalled_experiment_is_reported_but_an_unproven_opportunity_is_not() {
+        let mut tree = tree();
+        tree.experiments[0].pass_signal.source = "  ".into();
+
+        let problems = tree.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].node, "EXP-1");
+        assert!(
+            !problems.iter().any(|p| p.node == "OPP-2"),
+            "an unproven opportunity is a state, not a defect"
+        );
+    }
+
+    #[test]
+    fn a_repeated_id_is_reported_once() {
+        let mut tree = tree();
+        tree.opportunities[1].id = "OPP-1".into();
+
+        let problems = tree.problems();
+        assert!(
+            problems.iter().any(|p| p.detail.contains("twice")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn the_tree_walks_parents_before_children() {
+        let tree = tree();
+        let order: Vec<(&str, usize)> = tree
+            .ordered()
+            .into_iter()
+            .map(|(o, depth)| (o.id.as_str(), depth))
+            .collect();
+        assert_eq!(order, vec![("OPP-1", 0), ("OPP-2", 1)]);
+    }
+
+    #[test]
+    fn the_walk_follows_the_document_rather_than_a_stack() {
+        let mut tree = tree();
+        tree.opportunities = vec![
+            opportunity("OPP-A", None, Vec::new()),
+            opportunity("OPP-B", None, Vec::new()),
+            opportunity("OPP-C", Some("OPP-A"), Vec::new()),
+        ];
+
+        let ids: Vec<&str> = tree
+            .ordered()
+            .iter()
+            .map(|(opportunity, _)| opportunity.id.as_str())
+            .collect();
+        // Roots in the order the file lists them, and a child directly after
+        // its parent. A stack would answer B, A, C.
+        assert_eq!(ids, vec!["OPP-A", "OPP-C", "OPP-B"]);
+    }
+
+    #[test]
+    fn an_orphan_is_shown_at_the_top_rather_than_hidden() {
+        let mut tree = tree();
+        tree.opportunities[1].parent = Some("OPP-404".into());
+
+        let shown: Vec<&str> = tree
+            .ordered()
+            .into_iter()
+            .map(|(o, _)| o.id.as_str())
+            .collect();
+        assert!(shown.contains(&"OPP-2"), "{shown:?}");
+    }
+
+    #[test]
+    fn a_cycle_terminates() {
+        let mut tree = tree();
+        tree.opportunities[0].parent = Some("OPP-2".into());
+
+        let shown = tree.ordered();
+        assert!(
+            shown.len() <= tree.opportunities.len(),
+            "the walk must not loop"
+        );
+    }
+
+    #[test]
+    fn a_threshold_reads_the_value_it_is_given() {
+        assert!(Threshold::AtMost(0.0).passes("0"));
+        assert!(!Threshold::AtMost(0.0).passes("1"));
+        assert!(Threshold::AtLeast(0.8).passes("0.81"));
+        assert!(Threshold::AtLeast(0.8).passes("85%"));
+        assert!(!Threshold::AtLeast(0.8).passes("not measured"));
+        assert!(Threshold::Exactly("clean".into()).passes(" clean "));
+    }
+
+    #[test]
+    fn a_pull_request_reference_parses_into_its_parts() {
+        let evidence = evidence(EvidenceKind::PullRequest, "facty-dev/facty#42");
+        assert_eq!(
+            evidence.pull_request(),
+            Some(("facty-dev/facty".to_string(), 42))
+        );
+
+        let wrong_kind = evidence_of(EvidenceKind::Document, "facty-dev/facty#42");
+        assert_eq!(wrong_kind.pull_request(), None);
+        let no_number = evidence_of(EvidenceKind::PullRequest, "facty-dev/facty#");
+        assert_eq!(no_number.pull_request(), None);
+    }
+
+    fn evidence_of(kind: EvidenceKind, reference: &str) -> Evidence {
+        evidence(kind, reference)
+    }
+
+    #[test]
+    fn the_committed_document_tags_every_node() {
+        let doc = tree().to_doc();
+        assert_eq!(doc["@type"], "OpportunitySolutionTree");
+        assert_eq!(doc["goal"]["@type"], "Goal");
+        assert_eq!(doc["opportunities"][0]["@type"], "Opportunity");
+        assert_eq!(doc["solutions"][0]["@type"], "Solution");
+        assert_eq!(doc["experiments"][0]["@type"], "Experiment");
+    }
+
+    #[test]
+    fn a_tree_round_trips_through_its_document() {
+        let original = tree();
+        let doc = original.to_doc();
+        let back: OstTree = serde_json::from_value(doc).expect("round trip");
+        assert_eq!(back, original);
+    }
+
+    #[test]
+    fn the_schema_is_derivable_from_the_same_types() {
+        let schema = schemars::schema_for!(OstTree);
+        let json = serde_json::to_value(&schema).unwrap();
+        assert!(json["properties"].get("experiments").is_some());
+        // A variant with a doc comment is rendered as `oneOf`/`const` rather
+        // than an `enum` list, so the vocabulary is read from the constants.
+        let kinds: Vec<&str> = json["$defs"]["EvidenceKind"]["oneOf"]
+            .as_array()
+            .expect("EvidenceKind is defined")
+            .iter()
+            .filter_map(|variant| variant["const"].as_str())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["fact", "pull-request", "decision", "incident", "document"]
+        );
+    }
+}

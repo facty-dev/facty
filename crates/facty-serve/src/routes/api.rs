@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{overview, reviews};
+use crate::http::handlers::{overview, reviews, strategy};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || {
@@ -9,4 +9,5 @@ pub fn routes(route: &mut Router) {
     route.get("/bundles", overview::json);
     route.get("/reviews", reviews::index_json);
     route.get("/reviews/{key}/{number}", reviews::show_json);
+    route.get("/strategy", strategy::json);
 }

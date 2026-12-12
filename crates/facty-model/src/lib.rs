@@ -10,6 +10,8 @@
 //! of `valueString` / `valueBool` / `valueNum`, and `value()` is the only way
 //! the engine reads them.
 
+pub mod ost;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
