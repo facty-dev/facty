@@ -1235,6 +1235,44 @@ version, then run the same slice twice — once on facty's own loop, once on the
 candidate's — and compare on replayability, token cost and failure modes. A
 survey from memory is not evidence.
 
+## Portable ontology formats — read 2026-12-12
+
+Read for the [portable ontology spike](spike-portable-ontology-format-2026-12-12.md).
+Nothing adopted; this is the record of what was read so a later session does not
+have to re-read it.
+
+**Primary sources, read in full:**
+
+- `https://ossie.apache.org/` — the project's own framing.
+- `https://github.com/apache/ossie` — README, layout.
+- `https://raw.githubusercontent.com/apache/ossie/main/ontology/ontology.md` — the
+  ontology layer's specification: keys, concept and relationship shapes, the
+  `requires`/`derived_by` SQL expression language, the `iri` escape hatch.
+- `ontology/ontology.json`, `ontology/mapping.json`, `core-spec/ossie-schema.json`
+  in the same repository — the JSON Schema draft (2020-12), the closed root, the
+  `const` version pin, and the `annotations` bag's `additionalProperties: true`.
+- `https://opensemantic.com/` — an advocacy site, footer naming Entropy Data. Its
+  claim is the workflow (semantics as code, CI validates against the JSON Schemas),
+  not a vocabulary.
+
+**Crate facts, from crates.io and each repository, 2026-12-12:** `oxrdf` 0.3.6,
+`oxigraph` 0.5.14, `oxjsonld` 0.2.8, `oxttl` 0.2.6 published 2026-12-09;
+`sophia` 0.10.0 family 2026-05-19; `json-ld` 0.23.0, 2026-11-17; `shacl` 0.3.48,
+2026-12-12; `rio_turtle` 0.8.6 is dead by its own crates.io description
+("Unmaintained crate, use oxttl"); the bare `rudof` crate is stale (0.1.12,
+2024-08-13) while `rudof_lib` and `rudof_cli` are alive.
+
+**One fact worth keeping, because it is the kind that goes stale unnoticed:**
+`serde_yaml` is archived. Its replacements (`serde_norway`, `serde_yaml_ng`,
+`serde-saphyr`) are forks or new parsers, and none of them has been read in detail
+here. That is why the spike keeps JSON as the format: the question of which YAML
+parser to trust is one facty does not have to answer yet.
+
+**What was read and disagreed with:** Ossie's own schemas say an ontology document
+cannot carry a signature (closed root, no `signatures` key). Any format facty adopts
+must therefore sign a *sibling* file rather than the document, which is what bundle
+v2 already does.
+
 ## `cargo test --workspace` is not the gate's test command (2026-12-12)
 
 `minijinja` (pulled in by `laravel-rust`'s view layer) enables

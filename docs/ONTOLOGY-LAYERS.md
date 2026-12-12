@@ -70,6 +70,17 @@ human is the higher-level decision making: *why* something is needed,
 whether it serves the ultimate goals, what to build next. The machine
 owns the integrity of the changeset; the human owns the intent.
 
+## The ontology's format is a portability question, not a semantic one
+
+The layers above are layers of *knowledge*; the file they land in is a separate
+question, and the one that decides whether a repository that is not facty can read
+what facty knows. The [portable ontology
+spike](research/spike-portable-ontology-format-2026-12-12.md) reads Apache Ossie's
+specification and the three standards-compliant alternatives, and finds the useful
+part is conventions rather than a vocabulary: a closed root, a version pin,
+namespaces, an annotation bag. RDF is deliberately out until something needs to
+query rather than read.
+
 ## The persistence layer is measured, not assumed
 
 The symbolic persistence layer — today TerminusDB, chosen for
