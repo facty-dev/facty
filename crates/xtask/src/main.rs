@@ -212,6 +212,37 @@ fn run(task: Task) -> Result<(), String> {
             sh(
                 "cargo",
                 &["clippy", "--all-targets", "--", "-D", "warnings"],
+            )?;
+            // What clippy does not measure: per-function complexity and
+            // self-admitted debt. `pmat verify` would repeat fmt, clippy and the
+            // tests, so only the checks that are new are borrowed from it.
+            sh(
+                "pmat",
+                &[
+                    "analyze",
+                    "complexity",
+                    "-p",
+                    "crates",
+                    "--max-cyclomatic",
+                    MAX_CYCLOMATIC,
+                    "--max-cognitive",
+                    MAX_COGNITIVE,
+                    "--fail-on-violation",
+                    "--format",
+                    "summary",
+                ],
+            )?;
+            sh(
+                "pmat",
+                &[
+                    "analyze",
+                    "satd",
+                    "-p",
+                    "crates",
+                    "--include-tests",
+                    "--format",
+                    "summary",
+                ],
             )
         }
         Task::Fmt => sh("cargo", &["fmt", "--all"]),
@@ -265,6 +296,18 @@ fn info() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// The complexity ceiling the lint task holds.
+///
+/// These are the worst functions the tree has today, not the tool's recommended
+/// thresholds (10 cyclomatic, 15 cognitive): a gate nobody can meet gets
+/// ignored, and a ceiling nobody lowers is a comment. The four functions above
+/// 12 cyclomatic or 24 cognitive are `main` in `facty-cli/src/main.rs`,
+/// `condition_matches` in `facty-engine`, `run` in `facty-cli/src/run.rs` and
+/// `fetch` in `facty-gate/src/sense.rs`. Lower these two numbers as they get
+/// simpler, and do not raise one without saying why in the commit.
+const MAX_CYCLOMATIC: &str = "15";
+const MAX_COGNITIVE: &str = "30";
 
 fn run_serve(serve: Serve) -> Result<(), String> {
     match serve {

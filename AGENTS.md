@@ -263,7 +263,7 @@ replaced the Makefile on 2026-12-11; every command below is typed, and
 `cargo xtask <task> --help` is the reference.
 
 ```bash
-cargo xtask build / test / lint   # release build / workspace tests / fmt+clippy
+cargo xtask build / test / lint   # release build / workspace tests / fmt+clippy+pmat
 cargo xtask selftest              # every signed bundle, replayed
 cargo xtask e2e                   # the launch path end to end, no network
 cargo xtask e2e-slice             # slice -> spec -> loop -> commit -> verdict, no network
@@ -330,6 +330,19 @@ Phase vocabularies differ by surface: the decision agent uses
   text artifacts on disk; the decision document is the audit trail. (3) The
   engine core stays dependency-light: `facty-engine` depends only on
   `facty-model`, `serde`, `serde_json` and `sha1`.
+- **Run `cargo xtask lint` as you go, not only before a commit.** It is fmt,
+  clippy with warnings as errors, and then the two checks clippy does not make:
+  per-function complexity (`pmat analyze complexity`) and self-admitted debt
+  (`pmat analyze satd`). `pmat verify` is deliberately not used — it repeats fmt,
+  clippy and the tests. The complexity ceiling is a ratchet at today's worst
+  functions (`MAX_CYCLOMATIC`/`MAX_COGNITIVE` in `crates/xtask/src/main.rs`);
+  lower it as they get simpler, never raise it quietly. A missing `pmat` is an
+  error, not a clean tree, the same rule the sensors follow.
+  `pmat analyze vacuous-tests` is informational only: it reads
+  `#[laravel::test]` bodies for assertion macros and cannot see that
+  `assert_ok()` panics inside the framework, so its five hits on
+  `crates/facty-serve/tests/` are false positives. Do not weaken a test to
+  satisfy it.
 - Sensing lives in `facty-gate` (`src/sense.rs`): typed prompts, a disk cache
   keyed by `sha256("<backend>|text|<prompt>")`, an 8k→64k budget ladder in two
   rounds, `reasoning_effort: max`. `--live` fetches misses; without it a miss

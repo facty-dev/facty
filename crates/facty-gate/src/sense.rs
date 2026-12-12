@@ -63,6 +63,20 @@ impl SenseCache {
             .exists()
     }
 
+    /// Pin a reply for a prompt, so the next read of it replays without a call.
+    ///
+    /// This is how a proposal gets agreed once and then costs nothing: the same
+    /// prompt hashes to the same key, [`text`](Self::text) finds it, and the
+    /// answer is the one somebody accepted rather than a new one. It is also how
+    /// a test states what the model said without a network.
+    pub fn remember(&self, prompt: &str, text: &str) -> Result<(), GateError> {
+        let key = format!("{}|text|{}", self.backend, prompt);
+        let path = self.cache_path(&key);
+        let payload = serde_json::json!({"key": key, "text": text});
+        std::fs::create_dir_all(&self.dir).map_err(|e| GateError::Io(self.dir.clone(), e))?;
+        std::fs::write(&path, payload.to_string()).map_err(|e| GateError::Io(path, e))
+    }
+
     /// Read the cached response, or fetch it when live sensing is enabled
     /// (writing the cache so the next run replays without a model call).
     pub fn text(&self, prompt: &str) -> Result<String, GateError> {

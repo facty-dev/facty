@@ -189,6 +189,153 @@ pub fn turn_mode(root: &Path, experiment: &str) -> Result<String, String> {
     ))
 }
 
+/// The slices a bet's work would be broken into, proposed by the model and
+/// judged by the tree.
+///
+/// This is the one place the CLI asks the model for something instead of
+/// shelling out to an agent (ADR-0026). A slice has a contract the tree can
+/// check — a statement that can fail, a journey a person walks, a measure, a
+/// threshold and an artifact to read the value from — so the engine can refuse a
+/// proposal before it reaches anybody. What the model adds is the part a form
+/// cannot: options a person did not think of.
+///
+/// Nothing is written. A proposal is printed, with the reason each rejected one
+/// was refused, and a person decides what lands in the tree.
+pub fn propose_slices(
+    root: &Path,
+    solution: &str,
+    cache_dir: &Path,
+    live: bool,
+) -> Result<String, String> {
+    let tree = store(root)
+        .load()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let bet = tree
+        .solutions
+        .iter()
+        .find(|s| s.id == solution)
+        .ok_or_else(|| format!("{solution} is not a bet in this tree"))?;
+    let opportunity = tree
+        .opportunities
+        .iter()
+        .find(|o| o.id == bet.opportunity)
+        .ok_or_else(|| {
+            format!(
+                "{solution} answers {}, which is not in this tree",
+                bet.opportunity
+            )
+        })?;
+
+    let mut cache = facty_gate::SenseCache::new(cache_dir);
+    cache.live = live;
+    let proposal = proposal(&tree, bet, opportunity);
+
+    let answer = facty_gate::propose::propose(&cache, &proposal).map_err(|error| match error {
+        facty_gate::GateError::Unpinned(_) => format!(
+            "this question is not pinned in {} yet; pass --live to pay for it once, then it replays",
+            cache_dir.display()
+        ),
+        other => other.to_string(),
+    })?;
+
+    Ok(render_proposal(&tree, solution, &answer))
+}
+
+/// The question and the shape, so a test can state what the model was asked
+/// without keeping a copy of the prompt in two places.
+fn proposal<'a>(
+    tree: &'a OstTree,
+    bet: &'a facty_model::ost::Solution,
+    opportunity: &'a facty_model::ost::Opportunity,
+) -> facty_gate::propose::Proposal<'a> {
+    facty_gate::propose::Proposal {
+        ask: "propose up to three vertical slices that would test this bet, each \
+              falsifiable by one happy path a person walks",
+        shape: serde_json::json!({
+            "slices": [{
+                "statement": "the hypothesis, in one sentence that could be shown false",
+                "journey": "what a person does, in their words, from start to result",
+                "measure": "what the signal counts, in words",
+                "threshold": "at least 1",
+                "source": "the committed artifact that carries the value, such as reviews:ready",
+            }]
+        }),
+        input: serde_json::json!({
+            "goal": {
+                "statement": tree.goal.statement,
+                "measure": tree.goal.measure,
+            },
+            "problem": opportunity.statement,
+            "bet": {
+                "statement": bet.statement,
+                "changes": bet.bet,
+            },
+            "slices_that_already_exist": tree
+                .experiments_for(&bet.id)
+                .map(|e| e.statement.clone())
+                .collect::<Vec<String>>(),
+        }),
+    }
+}
+
+/// Ask the tree what it thinks of each proposed slice, and print both answers.
+fn render_proposal(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> String {
+    let empty = Vec::new();
+    let proposed = answer["slices"].as_array().unwrap_or(&empty);
+    if proposed.is_empty() {
+        return "The model proposed nothing it could state as a slice. That is an answer: this bet may need a sharper problem first.".to_string();
+    }
+
+    let mut out = Vec::new();
+    let (mut accepted, mut refused) = (0, 0);
+    for item in proposed {
+        let statement = item["statement"].as_str().unwrap_or_default().trim();
+        let journey = item["journey"].as_str().map(str::to_string);
+        let measure = item["measure"].as_str().unwrap_or_default().trim();
+        let source = item["source"].as_str().unwrap_or_default().trim();
+        let threshold = item["threshold"].as_str().unwrap_or_default().trim();
+
+        // The tree is the judge: build the signal the way a person would have to,
+        // then try the add on a copy so a refused proposal changes nothing.
+        let signal = OstTree::parse_threshold(threshold).map(|threshold| PassSignal {
+            measure: measure.to_string(),
+            threshold,
+            source: source.to_string(),
+        });
+        let verdict = signal.and_then(|signal| {
+            let mut copy = tree.clone();
+            copy.add_experiment(solution, statement, journey.clone(), signal)
+                .map(|_| ())
+        });
+
+        match verdict {
+            Ok(()) => {
+                accepted += 1;
+                out.push(format!("  {statement}"));
+                if let Some(journey) = journey.as_deref() {
+                    out.push(format!("    a person walks: {journey}"));
+                }
+                out.push(format!(
+                    "    passes when {} {measure}, read from {source}",
+                    threshold
+                ));
+            }
+            Err(reason) => {
+                refused += 1;
+                out.push(format!("  refused: {statement}"));
+                out.push(format!("    {reason}"));
+            }
+        }
+    }
+
+    let mut header = vec![format!(
+        "{accepted} slice(s) the tree would accept, {refused} it would not. Nothing was written."
+    )];
+    header.extend(out);
+    header.join("\n")
+}
+
 pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
     let store = StrategyStore::open(root);
     let source = store
@@ -247,6 +394,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch");
         dir
+    }
+
+    /// Seed a tree with one bet, and hand back the bet's id.
+    fn seeded(dir: &Path) -> String {
+        goal_create(
+            dir,
+            "a maintainer trusts the merge",
+            Some("false rejections".into()),
+            None,
+        )
+        .unwrap();
+        let opportunity = opportunity_create(dir, "the verdict is invisible", None, None)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string();
+        solution_create(
+            dir,
+            &opportunity,
+            "keep the decision",
+            Some("it will be read".into()),
+        )
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string()
+    }
+
+    /// A proposal is a question with a pinned answer. The same tree asks the
+    /// same thing, the cached reply comes back, and the tree judges each slice
+    /// before anybody reads it.
+    #[test]
+    fn a_proposal_replays_from_the_cache_and_the_tree_judges_it() {
+        let dir = scratch("propose");
+        let solution = seeded(&dir);
+
+        let tree = store(&dir).load().unwrap().unwrap();
+        let bet = tree.solutions.iter().find(|s| s.id == solution).unwrap();
+        let opportunity = tree
+            .opportunities
+            .iter()
+            .find(|o| o.id == bet.opportunity)
+            .unwrap();
+        let prompt = facty_gate::propose::prompt(&proposal(&tree, bet, opportunity));
+
+        let cache_dir = dir.join(".facty/claims");
+        let cache = facty_gate::SenseCache::new(&cache_dir);
+        cache
+            .remember(
+                &prompt,
+                r#"{"slices": [
+                    {"statement": "a change names its slice",
+                     "journey": "open a pull request and see the slice it serves",
+                     "measure": "pull requests naming a slice",
+                     "threshold": "at least 1",
+                     "source": "reviews:ready"},
+                    {"statement": "nobody reads the verdict",
+                     "journey": "open the review",
+                     "measure": "",
+                     "threshold": "at least 1",
+                     "source": "reviews:ready"}
+                ]}"#,
+            )
+            .expect("pin the answer");
+
+        let said = propose_slices(&dir, &solution, &cache_dir, false).expect("the answer replays");
+        assert!(
+            said.contains("1 slice(s) the tree would accept, 1 it would not"),
+            "{said}"
+        );
+        assert!(said.contains("a change names its slice"), "{said}");
+        assert!(
+            said.contains("needs a measure"),
+            "the tree refuses it: {said}"
+        );
+        assert!(
+            store(&dir).load().unwrap().unwrap().experiments.is_empty(),
+            "a proposal writes nothing"
+        );
+    }
+
+    /// A question nobody has paid for says so, and says what to do about it.
+    #[test]
+    fn an_unpinned_proposal_names_the_flag_that_fetches_it() {
+        let dir = scratch("propose-unpinned");
+        let solution = seeded(&dir);
+        let error = propose_slices(&dir, &solution, &dir.join(".facty/claims"), false)
+            .expect_err("nothing is pinned");
+        assert!(error.contains("--live"), "{error}");
     }
 
     #[test]

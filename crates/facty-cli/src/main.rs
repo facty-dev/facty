@@ -349,6 +349,17 @@ enum StrategyCmd {
         /// The experiment id
         experiment: String,
     },
+    /// Propose slices for a bet: the model offers, the tree judges, nothing is written
+    ProposeSlices {
+        /// The bet's id, such as SOL-1
+        solution: String,
+        /// Where pinned answers live (default: .facty/claims)
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        /// Pay for the answer if it is not pinned yet, then keep it
+        #[arg(long)]
+        live: bool,
+    },
     /// Turn the loop at a slice's rung: diverge becomes converge, and back
     ExperimentTurn {
         /// The experiment id
@@ -539,6 +550,15 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             // repository's ontology is worse than no spec.
             let ontology = ontology.unwrap_or_else(|| root.join(".facty/ontology.json"));
             facty_store::spec::derive(root, &experiment, &ontology)
+                .map_err(|e| anyhow::anyhow!(e))?
+        }
+        StrategyCmd::ProposeSlices {
+            solution,
+            cache,
+            live,
+        } => {
+            let cache = cache.unwrap_or_else(|| root.join(".facty/claims"));
+            strategy::propose_slices(root, &solution, &cache, live)
                 .map_err(|e| anyhow::anyhow!(e))?
         }
         StrategyCmd::ExperimentTurn { experiment } => {
