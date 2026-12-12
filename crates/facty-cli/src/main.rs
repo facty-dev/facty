@@ -203,6 +203,19 @@ enum Cmd {
         /// The repository's induced ontology
         #[arg(long, default_value = ".facty/ontology.json")]
         ontology: PathBuf,
+        /// Push the branch when the tests pass. Off by default: pushing is the
+        /// step a person authorises.
+        #[arg(long)]
+        push: bool,
+        /// Which remote to push to (default: origin)
+        #[arg(long, default_value = "origin")]
+        remote: String,
+        /// Open a pull request for the pushed branch, as owner/repo
+        #[arg(long)]
+        open_pr: Option<String>,
+        /// The branch the pull request targets (default: main)
+        #[arg(long, default_value = "main")]
+        base: String,
         /// The checkout holding strategy/tree.json
         #[arg(long, default_value = ".")]
         repo_dir: PathBuf,
@@ -359,6 +372,10 @@ struct RunArgs {
     max_attempts: usize,
     max_stalled: usize,
     ontology: PathBuf,
+    push: bool,
+    remote: String,
+    open_pr: Option<String>,
+    base: String,
     repo_dir: PathBuf,
 }
 
@@ -368,9 +385,9 @@ fn cmd_run(args: RunArgs) -> Result<()> {
         &args.repo_dir,
         &args.ontology,
         &run::RunOptions {
-            experiment: args.experiment,
-            proposer: args.proposer,
-            test: args.test,
+            experiment: args.experiment.clone(),
+            proposer: args.proposer.clone(),
+            test: args.test.clone(),
             max_attempts: args.max_attempts.max(1),
             max_stalled: args.max_stalled,
         },
@@ -378,6 +395,53 @@ fn cmd_run(args: RunArgs) -> Result<()> {
     .map_err(|e| anyhow::anyhow!(e))?;
 
     println!("{}", render_run(&run));
+
+    if !run.green {
+        return Ok(());
+    }
+    if !args.push {
+        println!(
+            "next: ./facty run {} --push --open-pr owner/repo   (or push {} yourself)",
+            args.experiment, run.branch
+        );
+        return Ok(());
+    }
+    publish(&args, &run)?;
+    Ok(())
+}
+
+/// Push the branch, and open the pull request when asked to.
+///
+/// Two separate authorisations: `--push` moves the branch, and `--open-pr`
+/// creates a pull request. Neither happens because a loop went green; both
+/// happen because somebody said so on the command line.
+fn publish(args: &RunArgs, run: &facty_store::run::RunRecord) -> Result<()> {
+    let repo = TargetRepo::open(&args.repo_dir)?;
+    repo.push(&args.remote, &run.branch)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    println!("pushed {} to {}", run.branch, args.remote);
+
+    let Some(slug) = &args.open_pr else {
+        return Ok(());
+    };
+    let forge = facty_forge::Forge::from_env();
+    if !forge.has_token() {
+        eprintln!(
+            "the branch is pushed; no pull request was opened because no token is set \
+             (GITHUB_TOKEN or GH_TOKEN)"
+        );
+        return Ok(());
+    }
+    let tree = facty_store::strategy::StrategyStore::open(&args.repo_dir)
+        .load()
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+        .ok_or_else(|| anyhow::anyhow!("no strategy tree to describe the slice with"))?;
+    let (title, body) =
+        run::pull_request_text(&tree, &run.experiment).map_err(|e| anyhow::anyhow!(e))?;
+    let number = forge
+        .open_pull(slug, &run.branch, &args.base, &title, &body)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    println!("opened {slug}#{number} — {title}");
     Ok(())
 }
 
@@ -403,10 +467,6 @@ fn render_run(run: &facty_store::run::RunRecord) -> String {
     ));
     if let Some(sha) = &run.committed {
         out.push(format!("committed {sha} on {}", run.branch));
-        out.push(format!(
-            "next: git push -u origin {} and open the pull request",
-            run.branch
-        ));
     } else {
         out.push(format!("the worktree is at {}", run.worktree));
         if !run.last_output.is_empty() {
@@ -1033,6 +1093,10 @@ fn main() -> Result<()> {
             max_attempts,
             max_stalled,
             ontology,
+            push,
+            remote,
+            open_pr,
+            base,
             repo_dir,
         } => cmd_run(RunArgs {
             experiment,
@@ -1041,6 +1105,10 @@ fn main() -> Result<()> {
             max_attempts,
             max_stalled,
             ontology,
+            push,
+            remote,
+            open_pr,
+            base,
             repo_dir,
         }),
         Cmd::Strategy { cmd, repo_dir } => cmd_strategy(cmd, &repo_dir),

@@ -263,9 +263,10 @@ pub const OPS: &[Op] = &[
         cli: &["run"],
         summary: "Work a slice: derive its spec if it has none, make a worktree and a branch, then \
                   loop a command of your choosing until the repository's own tests pass, and \
-                  commit what did. Stops on attempts or on rounds that change nothing. Never \
-                  pushes: the branch is left for a person to decide about. Not callable by a \
-                  model, because it spends a budget and writes code.",
+                  commit what did. Stops on attempts or on rounds that change nothing. \
+                  Publishing is a separate step: `--push` moves the branch and `--open-pr` \
+                  opens the pull request, and neither happens because a loop went green. Not \
+                  callable by a model, because it spends a budget and writes code.",
         params: &[
             Param {
                 name: "experiment",

@@ -227,6 +227,56 @@ fn commit(worktree: &Path, experiment: &str, statement: &str) -> Result<String, 
         .map_err(|e| e.to_string())
 }
 
+/// The title and body a pull request is opened with.
+///
+/// Built from the tree, so a reviewer reads what the slice promised and how it
+/// will be measured rather than a restatement of the diff. Deterministic: the
+/// same slice always produces the same words.
+pub fn pull_request_text(tree: &OstTree, experiment: &str) -> Result<(String, String), String> {
+    let slice = tree
+        .experiments
+        .iter()
+        .find(|e| e.id == experiment)
+        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+    let solution = tree.solutions.iter().find(|s| s.id == slice.solution);
+    let problem = solution.and_then(|solution| {
+        tree.opportunities
+            .iter()
+            .find(|o| o.id == solution.opportunity)
+    });
+
+    let title = format!("feat({}): {}", slice.id, slice.statement);
+    let mut body = vec![
+        slice.statement.clone(),
+        String::new(),
+        match (problem, solution) {
+            (Some(problem), Some(solution)) => format!(
+                "A slice of **{}** ({}), testing **{}** ({}).",
+                problem.statement, problem.id, solution.statement, solution.id
+            ),
+            _ => "The tree no longer holds the problem and bet this slice came from.".to_string(),
+        },
+        String::new(),
+        format!(
+            "Passes when {} {}, read from `{}`.",
+            slice.pass_signal.threshold.wording(),
+            slice.pass_signal.measure,
+            slice.pass_signal.source
+        ),
+    ];
+    if let Some(journey) = slice.journey.as_deref().filter(|j| !j.trim().is_empty()) {
+        body.push(String::new());
+        body.push(format!("A person walks this path: {journey}"));
+    }
+    body.push(String::new());
+    body.push(format!(
+        "Worked by `facty run {}`. The tree is the source of truth: {}.",
+        slice.id,
+        facty_model::ost::TREE_PATH
+    ));
+    Ok((title, body.join("\n")))
+}
+
 /// The experiments that have a spec, so a caller can see what is ready to run.
 #[allow(dead_code)] // the CLI lists readiness through `strategy tree`; tests use it
 pub fn ready(tree: &OstTree) -> Vec<&facty_model::ost::Experiment> {
@@ -404,6 +454,30 @@ mod tests {
 
         assert!(refused.contains("not an experiment"), "{refused}");
         assert!(!root.join(".facty/worktrees/run-EXP-404").exists());
+    }
+
+    #[test]
+    fn the_pull_request_says_what_the_slice_promised_and_how_it_is_measured() {
+        let tree = StrategyStore::open(prepared("pr-text"))
+            .load()
+            .expect("load")
+            .expect("a tree");
+
+        let (title, body) = pull_request_text(&tree, "EXP-1").expect("text");
+
+        assert_eq!(title, "feat(EXP-1): the feature exists and its test passes");
+        assert!(
+            body.contains("A slice of **nothing is built** (OPP-1)"),
+            "{body}"
+        );
+        assert!(body.contains("testing **build it** (SOL-1)"), "{body}");
+        assert!(
+            body.contains("Passes when at least 1 files that are done"),
+            "{body}"
+        );
+        assert!(body.contains("read from `json:count.json#/done`"), "{body}");
+        assert!(body.contains("A person walks this path"), "{body}");
+        assert!(body.contains("Worked by `facty run EXP-1`"), "{body}");
     }
 
     #[test]

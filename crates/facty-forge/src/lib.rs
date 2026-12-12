@@ -87,6 +87,16 @@ pub struct Forge {
     agent: ureq::Agent,
 }
 
+/// The body a pull request is opened with.
+///
+/// Separate from the call so the shape is testable without a network: the
+/// fields GitHub requires are `title`, `head` and `base`, and a body is very
+/// nearly required in practice — a pull request that says nothing is one a
+/// reviewer has to reconstruct.
+pub fn pull_request_payload(head: &str, base: &str, title: &str, body: &str) -> serde_json::Value {
+    serde_json::json!({ "title": title, "head": head, "base": base, "body": body })
+}
+
 impl Forge {
     pub fn new(base: impl Into<String>, token: Option<String>) -> Forge {
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -196,6 +206,60 @@ impl Forge {
             });
         }
         Ok(())
+    }
+
+    /// Open a pull request for `head` against `base`, and answer with its
+    /// number. A pull request that already exists is an error from the forge
+    /// rather than something this retries: opening one twice is a decision for
+    /// a person, not a recovery.
+    pub fn open_pull(
+        &self,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<u64, ForgeError> {
+        let text = self.write_read(
+            "POST",
+            &format!("/repos/{repo}/pulls"),
+            &pull_request_payload(head, base, title, body).to_string(),
+        )?;
+        let created: serde_json::Value =
+            serde_json::from_str(&text).map_err(|source| ForgeError::Json {
+                url: self.url(&format!("/repos/{repo}/pulls")),
+                source,
+            })?;
+        created["number"]
+            .as_u64()
+            .ok_or_else(|| ForgeError::Http(format!("the forge answered without a number: {text}")))
+    }
+
+    /// A write whose answer matters: the same request shape as `write`, but the
+    /// body comes back, because creating a pull request is only useful if you
+    /// learn which one you created.
+    fn write_read(&self, method: &str, path: &str, body: &str) -> Result<String, ForgeError> {
+        if !self.has_token() {
+            return Err(ForgeError::NoToken);
+        }
+        let url = self.url(path);
+        let accept = "application/vnd.github+json";
+        let request = match method {
+            "POST" => self
+                .auth(self.agent.post(&url))
+                .header("Accept", accept)
+                .send(body),
+            other => return Err(ForgeError::Http(format!("unsupported method {other}"))),
+        };
+        let (status, text) = self.finish(request)?;
+        if status >= 300 {
+            return Err(ForgeError::Status {
+                status,
+                url,
+                body: text.chars().take(300).collect(),
+            });
+        }
+        Ok(text)
     }
 
     /// A write with no body (label removal).
@@ -445,6 +509,21 @@ pub fn classify_checks(check_runs: &serde_json::Value, status: &serde_json::Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pull_request_payload_carries_the_three_fields_the_forge_requires() {
+        let payload = pull_request_payload("facty/EXP-1", "main", "feat(EXP-1): a slice", "why");
+
+        assert_eq!(payload["head"], "facty/EXP-1");
+        assert_eq!(payload["base"], "main");
+        assert_eq!(payload["title"], "feat(EXP-1): a slice");
+        assert_eq!(payload["body"], "why");
+        assert_eq!(
+            payload.as_object().map(|object| object.len()),
+            Some(4),
+            "no extra fields: the forge rejects what it does not know"
+        );
+    }
 
     #[test]
     fn a_draft_or_merged_pr_is_not_open() {

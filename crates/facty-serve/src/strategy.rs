@@ -903,7 +903,10 @@ fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
     if page.reviews.is_empty() {
         return vec![command(
             "Push the branch and open the pull request",
-            format!("git push -u origin {}", last.branch),
+            format!(
+                "./facty run {id} --push --open-pr owner/repo   (or push {} yourself)",
+                last.branch
+            ),
         )];
     }
 
@@ -1018,7 +1021,11 @@ mod slice_tests {
 
         assert_eq!(page.runs.len(), 1);
         assert_eq!(page.runs[0].outcome, "the tests pass");
-        assert_eq!(page.next[0].command, "git push -u origin facty/EXP-1");
+        assert!(
+            page.next[0].command.contains("--push --open-pr"),
+            "the next step names the command that publishes: {:?}",
+            page.next[0].command
+        );
         assert!(page.next[0].what.contains("pull request"));
     }
 

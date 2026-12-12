@@ -83,3 +83,55 @@ fn a_prefixed_branch_name_is_legal_and_a_malformed_one_is_not() {
         );
     }
 }
+
+/// Pushing is a real git operation and is tested against a real remote: a bare
+/// repository on disk, which is exactly what a remote is.
+#[test]
+fn a_branch_pushes_to_a_remote_and_sets_its_upstream() {
+    let dir = std::env::temp_dir().join(format!("facty-push-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("work")).unwrap();
+    fs::create_dir_all(dir.join("remote.git")).unwrap();
+    let bare = dir.join("remote.git");
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "--bare", "--initial-branch=main"])
+            .arg(&bare)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let work = dir.join("work");
+    init(&work).unwrap();
+    fs::write(work.join("app.txt"), "v1\n").unwrap();
+    commit_all(&work, "app: v1").unwrap();
+    let repo = TargetRepo::open(&work).unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .args(["remote", "add", "origin"])
+            .arg(&bare)
+            .current_dir(&work)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    repo.branch_from("facty/EXP-1", "main").unwrap();
+    let arm = repo.worktree_branch("arm", "facty/EXP-1").unwrap();
+    fs::write(arm.join("app.txt"), "v2\n").unwrap();
+    commit_all(&arm, "feat(EXP-1): v2").unwrap();
+
+    repo.push("origin", "facty/EXP-1").unwrap();
+
+    let remote_log = std::process::Command::new("git")
+        .args(["log", "--oneline", "facty/EXP-1"])
+        .current_dir(&bare)
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&remote_log.stdout);
+    assert!(
+        log.contains("feat(EXP-1): v2"),
+        "the branch reached the remote: {log}"
+    );
+}

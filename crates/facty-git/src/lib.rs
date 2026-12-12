@@ -231,6 +231,15 @@ impl TargetRepo {
         run_as_author(&self.root, &args).map(|_| ())
     }
 
+    /// Push one branch to a remote, setting its upstream.
+    ///
+    /// Pushing is the step a person authorises; the run that calls this never
+    /// does it on its own. `remote` is a remote name in the target checkout, or
+    /// a URL, which is what makes this testable against a local bare repository.
+    pub fn push(&self, remote: &str, branch: &str) -> Result<(), GitError> {
+        run(&self.root, &["push", "-u", remote, branch]).map(|_| ())
+    }
+
     /// Recent commits (one line each) reachable from `rev`.
     pub fn log(&self, rev: &str, limit: usize) -> Result<Vec<String>, GitError> {
         let n = limit.to_string();

@@ -73,6 +73,12 @@ GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com \
     git -C "$TARGET" commit -qm "the crate as it starts"
 BASE="$(git -C "$TARGET" rev-parse --abbrev-ref HEAD)"
 
+# A bare repository is what a remote is, so the push step is tested for real
+# rather than mocked away.
+REMOTE="$WORK/remote.git"
+git init -q --bare --initial-branch="$BASE" "$REMOTE"
+git -C "$TARGET" remote add origin "$REMOTE"
+
 mkdir -p "$TARGET/.facty"
 cat > "$TARGET/.facty/ontology.json" <<'JSON'
 {
@@ -139,6 +145,7 @@ OUT="$("$BIN" run EXP-1 --repo-dir "$TARGET" \
     --ontology "$TARGET/.facty/ontology.json" \
     --proposer "$HARNESS" \
     --test "cargo test --offline --quiet" \
+    --push --remote origin \
     --max-attempts 3)"
 printf '%s\n' "$OUT" | sed 's/^/    /'
 # Read through a file: `grep -q` closes the pipe early, which SIGPIPEs the
@@ -148,6 +155,12 @@ grep -q "the tests pass" "$WORK/run.out" || { err "the loop did not pass"; exit 
 git -C "$TARGET" log --oneline "facty/EXP-1" > "$WORK/branch.log"
 grep -q "feat(EXP-1)" "$WORK/branch.log" || { err "no commit on the branch"; exit 1; }
 ok "committed on facty/EXP-1"
+
+info "checking the push"
+git -C "$REMOTE" log --oneline "facty/EXP-1" > "$WORK/remote.log" 2>/dev/null \
+    || { err "the branch did not reach the remote"; exit 1; }
+grep -q "feat(EXP-1)" "$WORK/remote.log" || { err "the remote branch is not the run's"; exit 1; }
+ok "facty/EXP-1 reached the remote"
 
 # ── 4. the gate judges the diff the loop produced ───────────────────────────
 judge() {
