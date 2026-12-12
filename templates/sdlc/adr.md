@@ -151,3 +151,25 @@ How will we know if this decision was correct?
 |---------|------|--------|---------|
 | 0.1 | {{DATE}} | {{AUTHOR}} | Initial proposal |
 | 1.0 | {{DATE}} | {{AUTHOR}} | Accepted |
+
+---
+
+## When this decision changes
+
+Keep the Decision text as written — it records what was believed when — and add a
+dated block at the end:
+
+```md
+## Update (YYYY-MM-DD): <what changed>
+
+What moved, what stands instead, and where to read it. Two or three paragraphs.
+```
+
+Then set the `Status` line to `superseded by [ADR-NNNN](NNNN-….md)`, `deprecated`,
+or `proposed (never built) — see the update`, keeping the original date beside it,
+and bump the header date (MADR defines it as "when the decision was last
+updated"). The Revision History table above records *that* the record changed; the
+update block records *what* changed and why.
+
+The full policy, including the thematic consolidation pass that will replace this
+accretion once the stack settles, is in [docs/adr/README.md](../../docs/adr/README.md).

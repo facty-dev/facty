@@ -452,7 +452,10 @@ Case directories carry the investigation type as a prefix
 ELI5 front and centre; the data flow is expressible in ≤3 mermaid
 diagrams, ≤6 boxes each. ASCII diagrams + tables are the house style.
 Cross-link liberally; ADRs record any significant tradeoff (template:
-`templates/sdlc/adr.md`).
+`templates/sdlc/adr.md`). A decision that stops holding is **not rewritten**: add
+a dated `## Update` block, change the `Status` line to `superseded by ADR-NNNN`,
+and bump the header date. The policy, the sources it follows and the planned
+thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 
 ### Agent runtime facts (the Rust tree)
 
