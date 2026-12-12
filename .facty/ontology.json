@@ -1,24 +1,18 @@
 {
   "repo": "facty",
   "source": {
-    "path_pattern": "{rust/**,web/**}",
+    "path_pattern": "{.agents/**,crates/**}",
     "language": "rust"
   },
   "tests": {
-    "path_pattern": "rust/**/tests/**",
+    "path_pattern": "crates/**/tests/**",
     "extra_patterns": [],
     "framework": "cargo test",
     "assertion_tokens": [
       "assert!",
       "assert_eq!",
       "assert_ne!",
-      "#[test]",
-      "expect(",
-      "toBe(",
-      "toEqual(",
-      "toContain(",
-      "===",
-      "!=="
+      "#[test]"
     ]
   },
   "config": {
@@ -52,7 +46,10 @@
       ".python-version",
       ".gitignore",
       ".dockerignore",
+      "Cargo.toml",
+      "Cargo.lock",
       "README.md",
+      "rust-toolchain.toml",
       "AGENTS.md"
     ]
   },

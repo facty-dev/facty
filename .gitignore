@@ -52,9 +52,9 @@ __pycache__/
 !.facty/adopt-report.md
 !.facty/ontologies/
 
-# Web dashboard (ADR-0023): the page layer belongs to the Rust side now. Vite's
-# output is baked at image build, so nothing here is committed. The concrete
-# build paths are added with the serve crate.
+# Web dashboard (ADR-0023) lives at crates/facty-serve. Its own .gitignore
+# covers the app-local artifacts (Vite output, storage, node_modules); the
+# build cache below is shared with the rest of the workspace.
 
 # Playwright CLI session artifacts (snapshots, console logs) — tool-local
 .playwright-cli/
@@ -63,5 +63,5 @@ __pycache__/
 # is committed for replay; embeddings regenerate from facts on each run)
 tests/gate-corpus/.cache/embeddings/
 
-# Rust cleanroom build output
-/rust/target/
+# The workspace build cache (one target dir for every crate, dashboard included)
+/target/

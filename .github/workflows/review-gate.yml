@@ -35,11 +35,11 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
       - name: Build facty
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --release
 
       # Optional named bot. A GitHub App installed on this repository makes the
       # comment appear as `facty[bot]`; without these two secrets the step is
@@ -61,7 +61,7 @@ jobs:
         # on its own. The blocking path is the auto-merge workflow.
         run: |
           set +e
-          ./rust/target/release/facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" \
+          ./target/release/facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" \
             --ontology .facty/ontology.json \
             --cache .facty/claims \
             --live \
@@ -75,7 +75,7 @@ jobs:
 
           echo "## Review verdict" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          ./rust/target/release/facty render-review .facty/review/decision.json \
+          ./target/release/facty render-review .facty/review/decision.json \
             >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "The decision document is the \`review-decision\` artifact; \`facty explain\` reads it back." >> "$GITHUB_STEP_SUMMARY"

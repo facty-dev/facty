@@ -17,7 +17,7 @@ ok()   { echo -e "${GREEN}ok${NC}  $*"; }
 warn() { echo -e "${YELLOW}warn${NC} $*"; }
 err()  { echo -e "${RED}err${NC} $*" >&2; }
 
-BIN="$PROJECT_DIR/rust/target/release/facty"
+BIN="$PROJECT_DIR/target/release/facty"
 while [ $# -gt 0 ]; do
     case "$1" in
         --binary) BIN="$2"; shift 2 ;;
@@ -27,11 +27,11 @@ while [ $# -gt 0 ]; do
 done
 
 if [ ! -x "$BIN" ]; then
-    if [ -x "$PROJECT_DIR/rust/target/debug/facty" ]; then
-        BIN="$PROJECT_DIR/rust/target/debug/facty"
+    if [ -x "$PROJECT_DIR/target/debug/facty" ]; then
+        BIN="$PROJECT_DIR/target/debug/facty"
         warn "no release build; using $BIN"
     else
-        err "no binary at $BIN — run: cargo build --release --manifest-path rust/Cargo.toml"
+        err "no binary at $BIN — run: cargo build --release"
         exit 1
     fi
 fi

@@ -1,0 +1,49 @@
+{% extends "layouts.app" %}
+
+{% block title %}Overview · {{ app_name }}{% endblock %}
+
+{% block content %}
+<h1>Signed bundles</h1>
+<p class="lede">
+    {{ count }} bundles in the catalog, {{ total_evidence }} pieces of evidence in total.
+    A bundle that fails verification is listed as unverified with the reason, never as signed.
+</p>
+
+{% if count == 0 %}
+    <p class="empty">No bundles found. The catalog reads <code>bundles/</code> from the repository root.</p>
+{% else %}
+<table>
+    <thead>
+        <tr>
+            <th scope="col">Bundle</th>
+            <th scope="col">Version</th>
+            <th scope="col">Kind</th>
+            <th scope="col">Signing key</th>
+            <th scope="col">Created</th>
+            <th scope="col" class="num">Evidence</th>
+            <th scope="col">Status</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for bundle in bundles %}
+        <tr>
+            <td class="mono">{{ bundle.id }}</td>
+            <td class="mono">{{ bundle.version }}</td>
+            <td>{{ bundle.kind }}</td>
+            <td class="mono muted">{{ bundle.fingerprint }}</td>
+            <td class="mono muted">{{ bundle.created }}</td>
+            <td class="num">{{ bundle.evidence }}</td>
+            <td>
+                {% if bundle.verified %}
+                    <span class="tag ok">signed</span>
+                {% else %}
+                    <span class="tag bad">unverified</span>
+                    <span class="reason">{{ bundle.reason }}</span>
+                {% endif %}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}

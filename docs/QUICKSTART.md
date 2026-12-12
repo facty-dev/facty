@@ -25,8 +25,8 @@ cargo install --git https://github.com/facty-dev/facty facty-cli --locked
 ```
 
 One binary. No database, no server, no Python. From a clone of this repository,
-`cargo build --release --manifest-path rust/Cargo.toml` produces the same binary
-at `rust/target/release/facty`.
+`cargo build --release` produces the same binary
+at `target/release/facty`.
 
 ## 2. Adopt your repository
 

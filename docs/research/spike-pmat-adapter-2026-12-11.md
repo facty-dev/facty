@@ -10,7 +10,7 @@ Method: published release binary, no source build. `pmat 3.47.1`,
 verified against the published `.sha256`. Two targets, both already in the
 repo's replay corpus: the FastAPI package the calibration run uses
 (`.cache/replay/fastapi/fastapi`, 54 files, 517 functions) and Facty's own
-workspace (`rust/`, 24 files). Every file in both targets was parsed.
+workspace (`crates/`, 24 files). Every file in both targets was parsed.
 
 No dependency was added and nothing was linked into a crate. All calls were
 subprocesses run from `/tmp/pmat-spike`.
@@ -34,7 +34,7 @@ slices from the first `{`.
 | Target | Files | Violations | Files with violations | Error-severity | Files at error |
 |---|---|---|---|---|---|
 | FastAPI package | 54 | 104 | 15 | 59 | 11 |
-| Facty `rust/` | 24 | 34 | 9 | 12 | 4 |
+| Facty `crates/` | 24 | 34 | 9 | 12 | 4 |
 
 FastAPI TDG: 88.4/100 (B), language detection Python at 95% confidence, one
 F-grade file capping the grade. SATD: 15 violations in 6 files, 53 of 54 files
@@ -140,7 +140,7 @@ stays `unproven` rather than `ready`.
 
 ## Sensing sketch
 
-`description_prompt` (rust/crates/facty-gate/src/sense.rs:269) sends the title,
+`description_prompt` (crates/facty-gate/src/sense.rs:269) sends the title,
 the body truncated to 6000 characters, and the diff truncated to 6000
 characters. Selection is by character position, so on a large diff the model
 judges a prefix.

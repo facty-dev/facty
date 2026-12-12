@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{% block title %}{{ app_name }}{% endblock %}</title>
+        <link rel="stylesheet" href="/app.css">
+    </head>
+    <body>
+        <header class="bar">
+            <a class="brand" href="/">facty<span class="dot">.</span></a>
+            <span class="motto">Evidence in, verdict out</span>
+        </header>
+        <main>
+            {% block content %}{% endblock %}
+        </main>
+        <footer>This page reads artifacts the engine committed. It never writes one.</footer>
+    </body>
+</html>

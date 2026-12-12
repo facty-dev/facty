@@ -138,20 +138,20 @@ that can merge, and only when the repository has opted in.
 <details>
 <summary>Repository layout, crates, and the invariants the tests enforce</summary>
 
-- `rust/crates/facty-model` — the artifact types (Fact, Rule, Hypothesis,
+- `crates/facty-model` — the artifact types (Fact, Rule, Hypothesis,
   Constraint, Question, Turn), the schema every write is checked against.
-- `rust/crates/facty-engine` — forward/backward chaining and constraint
+- `crates/facty-engine` — forward/backward chaining and constraint
   pruning. Depends only on `facty-model`, `serde`, `serde_json`, `sha1`; a test
   fails the build if it grows a network, clock or random dependency.
-- `rust/crates/facty-bundle` — signed packs: Ed25519 over the canonical
+- `crates/facty-bundle` — signed packs: Ed25519 over the canonical
   manifest, content hashes, keys in `~/.facty/keys`.
-- `rust/crates/facty-gate` — the review gate: mechanical rules, sensing with a
+- `crates/facty-gate` — the review gate: mechanical rules, sensing with a
   pinned cache, ontology induction, drift.
-- `rust/crates/facty-forge` — the GitHub API, including the rule that only a
+- `crates/facty-forge` — the GitHub API, including the rule that only a
   `ready` verdict may merge.
-- `rust/crates/facty-store`, `facty-git`, `facty-author` — cases on git
+- `crates/facty-store`, `facty-git`, `facty-author` — cases on git
   branches, target-repo worktrees, the pack-authoring loop.
-- `rust/crates/facty-cli` — the `facty` binary.
+- `crates/facty-cli` — the `facty` binary.
 
 Acceptance: `facty selftest` replays seven signed bundles to their expected
 verdicts, byte for byte. `cargo test --workspace` runs 95 tests including the

@@ -37,7 +37,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --release
 
       - name: Package
         shell: bash
@@ -47,7 +47,7 @@ jobs:
           if [ -z "$version" ]; then version="dev"; fi
           name="facty-${version}-${{ matrix.target }}"
           mkdir -p "dist/$name"
-          cp "rust/target/release/facty${{ matrix.ext }}" "dist/$name/"
+          cp "target/release/facty${{ matrix.ext }}" "dist/$name/"
           cp LICENSE README.md docs/QUICKSTART.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           # sha256sum on Linux, shasum on macOS; both digests are identical

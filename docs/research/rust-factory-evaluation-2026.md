@@ -497,11 +497,11 @@ MCP on rmcp) → sensing (genai) → per-bundle cutover → delete the Python
 engine when every bundle replays. Each crate used gets its rule-8 deps-log
 entry before the first line builds on it.
 
-**Slice 1 landed (2026-12-09).** The cleanroom workspace in `rust/` replays
+**Slice 1 landed (2026-12-09).** The cleanroom workspace replays
 all seven signed bundles to their expected verdicts — derived sets, pruned
 hypotheses, ranking scores within 0.001, recommended tests, the phase-2
 drops, and a determinism replay — asserted by `cargo test`
-(`rust/crates/facty-cli/tests/selftest.rs`). The release binary is 1.6 MB and
+(`crates/facty-cli/tests/selftest.rs`). The release binary is 1.6 MB and
 the seven-bundle selftest runs under the 10 ms resolution of `/usr/bin/time`
 on this host. Not yet ported: case and branch ops, sensing, serve/MCP, and
 the ops registry; the signed-bundle gate, the artifact model, the engine and
@@ -513,7 +513,7 @@ bundle and opens a `case/<id>` branch with a worktree, `case add-facts`
 commits evidence, and `case run` commits facts, derivations, open questions
 and the verdict — replay is checkout, a re-run of the same phase is
 byte-identical, and a tampered bundle is refused before anything is written
-(asserted end to end in `rust/crates/facty-cli/tests/case_store.rs`). Case
+(asserted end to end in `crates/facty-cli/tests/case_store.rs`). Case
 state lives where ADR-0019 says it does:
 `cases/<id>/{case,facts,derivations,questions}.json`, `pack/*.json`,
 `verdicts/<phase>.json`, on the branch.
@@ -603,7 +603,7 @@ dominant language, the assertion vocabulary, and the config set including
 root-level files the matcher needs named literally. The cold-start test
 asserts the induced ontology reproduces the hand-authored gate decisions on
 the repo's own corpus, 6/6, with no `.facty/ontologies` file and no research
-step (`rust/crates/facty-gate/tests/cold_start.rs`). Near-miss diagnostics
+step (`crates/facty-gate/tests/cold_start.rs`). Near-miss diagnostics
 also landed: the loop now says `cond[2] matter/smallClaimsOK matched 0
 fact(s)`, not just "missing d3". The live author demo still has not
 converged: proposer calls hit the 120 s timeout and the model keeps missing

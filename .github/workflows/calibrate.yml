@@ -30,16 +30,16 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
       - name: Build facty
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --release
 
       - name: Sample merged pull requests and gate each one
         run: |
           set +e
-          ./rust/target/release/facty calibrate-prs "$GITHUB_REPOSITORY" \
+          ./target/release/facty calibrate-prs "$GITHUB_REPOSITORY" \
             --ontology .facty/ontology.json \
             --cache .facty/claims \
             --live \

@@ -678,7 +678,7 @@ Mapping against ADR-0019/0020, recorded so the decision stays clean:
 
 ## Rust cleanroom (slice 1) — crates, versions, verification (2026-12-09)
 
-Scope: the first vertical slice of the Rust port — the `rust/` workspace with
+Scope: the first vertical slice of the Rust port — the Rust workspace with
 `facty-model` (typed artifact model + schemars), `facty-engine` (chain →
 prune → rank → verdict), `facty-bundle` (manifest + content hashes + Ed25519
 verification), `facty-cli` (`facty-rs verify|run|selftest`). Rule-8 status:
@@ -795,7 +795,7 @@ noise a reviewer has to check):
 Adopted now:
 
 - **`insta` 1.49** — the gate's decisions are documents, so they are
-  snapshot-tested (`rust/crates/facty-gate/tests/decision_snapshots.rs`). A
+  snapshot-tested (`crates/facty-gate/tests/decision_snapshots.rs`). A
   change to a check detail or a trace line is a reviewable diff instead of a
   silent pass because the verdict still matched.
 - **`rust-toolchain.toml`** pins 1.100.1 with rustfmt and clippy, so CI compiles
@@ -814,7 +814,7 @@ Considered and deliberately not adopted:
 
 Status: subprocess adapter landed 2026-12-11. No crate depends on it — `pmat`
 is invoked as a binary, so the engine's dependency set is unchanged. The
-adapter is `rust/crates/facty-gate/src/pmat.rs` (behind `facty senses` and the
+adapter is `crates/facty-gate/src/pmat.rs` (behind `facty senses` and the
 `facty mcp` server) and it was built against the measurements in
 [spike-pmat-adapter-2026-12-11.md](spike-pmat-adapter-2026-12-11.md).
 

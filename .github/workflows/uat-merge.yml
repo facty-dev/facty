@@ -40,11 +40,11 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
       - name: Build facty
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --release
 
       - name: Confirm the repository opted in
         # The switch is a committed file, so this step is also the audit record
@@ -74,7 +74,7 @@ jobs:
         # gate-pr refuses to merge anything but `ready`, and exits 2 for
         # blocked/unproven, so this step failing is the safe outcome.
         run: |
-          ./rust/target/release/facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" \
+          ./target/release/facty gate-pr "$GITHUB_REPOSITORY" "$PR_NUMBER" \
             --ontology .facty/ontology.json \
             --cache .facty/claims \
             --live \

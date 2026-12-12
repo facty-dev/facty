@@ -4,9 +4,9 @@ Repository: `.`
 
 ## What facty found
 
-- source: `{rust/**,web/**}`
+- source: `{.agents/**,crates/**}`
 - language: rust
-- tests: `rust/**/tests/**`
+- tests: `crates/**/tests/**`
 
 ## How the gate did on this repo's merged pull requests
 

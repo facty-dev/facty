@@ -112,6 +112,27 @@ own [directory structure](https://github.com/laravel/rust-framework/blob/main/do
 and [views](https://laravel.com/rust/docs/views) guides, read 2026-12-11.
 Where a rule exists, we follow it; the deviations are listed separately.
 
+### The workspace layout
+
+One workspace at the repository root: `Cargo.toml`, `Cargo.lock` and
+`rust-toolchain.toml` at the top, every crate under `crates/`, and a single
+`target/` shared by all of them. `crates/facty-serve` is the dashboard
+application: a workspace member, but not a default member, because its tests
+need Postgres and a bare `cargo test` should not.
+
+The dashboard is started from its own directory rather than from the root. The
+framework's `APP_BASE_PATH` defaults to `.` and resolves `.env`, `resources/`
+and `database/` from there, which its own docs describe as the setting for
+"when the application doesn't start from its root directory, such as under a
+process manager".
+
+Two conventions pull against each other and this layout is the compromise.
+Rust monorepos put the workspace at the root and name directories for their
+role; Laravel Rust applications expect to be an application root, with
+`resources/`, `database/`, `public/` and `.env` beside the manifest. Putting
+the app at `crates/facty-serve` satisfies both, and keeps one build cache
+instead of two.
+
 ### Where each thing goes
 
 | Framework convention | What it is | Facty's use |

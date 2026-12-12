@@ -1,17 +1,17 @@
 #!/bin/sh
-# facty — the Rust CLI (the product). Build it once:
-#   cargo build --release --manifest-path rust/Cargo.toml
+# facty — the CLI (the product). Build it once:
+#   cargo build --release
 #
-# The Python implementation still owns the commands the port has not reached
-# (sense, ingest, turn, interview, serve, hooks); it lives at
-# ./facty-legacy and is scheduled for removal as those slices land.
+# The workspace root is this directory and every crate lives under crates/.
+# The dashboard is a separate application crate (crates/facty-serve, ADR-0023)
+# and is not reached through this wrapper.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
-for BIN in "$DIR/rust/target/release/facty" "$DIR/rust/target/debug/facty"; do
+for BIN in "$DIR/target/release/facty" "$DIR/target/debug/facty"; do
     if [ -x "$BIN" ]; then
         exec "$BIN" "$@"
     fi
 done
 echo "facty: no build found. Build it first:" >&2
-echo "  cargo build --release --manifest-path $DIR/rust/Cargo.toml" >&2
+echo "  cargo build --release --manifest-path $DIR/Cargo.toml" >&2
 exit 1

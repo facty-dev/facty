@@ -2,7 +2,8 @@
 #
 # Two jobs, one language, one cache:
 #   "Lint and test" — cargo fmt --check, clippy (warnings are errors),
-#                     cargo test --workspace (includes the gate corpus replay)
+#                     cargo test --workspace (includes the gate corpus replay);
+#                     facty-serve is excluded, its tests need Postgres
 #   "Acceptance"    — facty selftest: every signed bundle replays to its
 #                     expected verdict, deterministically
 #
@@ -39,8 +40,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
       - name: Formatting
         run: cargo fmt --all --check
@@ -49,7 +50,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude facty-serve
 
   advisories:
     name: Advisories
@@ -60,13 +61,13 @@ jobs:
       - name: Install the toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      # The workspace keeps its lockfile in rust/, so the audit has to be
-      # pointed at it; the packaged action assumed a root Cargo.lock.
+      # The lockfile sits at the workspace root now, so the packaged action's
+      # default of a root Cargo.lock is correct; --file states it explicitly.
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
 
       - name: Audit the lockfile
-        run: cargo audit --file rust/Cargo.lock
+        run: cargo audit --file Cargo.lock
 
   acceptance:
     name: Acceptance
@@ -78,12 +79,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build the CLI
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --release
 
       - name: Replay every signed bundle
-        run: ./rust/target/release/facty selftest
+        run: ./target/release/facty selftest
 
       # The launch path, keyless: adopt a checkout, gate a diff, abstain on
       # unpinned claims, explain the decision, sign and verify a bundle.
       - name: End to end, no network
-        run: bash scripts/e2e-rust.sh --binary ./rust/target/release/facty
+        run: bash scripts/e2e-rust.sh --binary ./target/release/facty
