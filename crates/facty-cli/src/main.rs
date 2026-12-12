@@ -786,106 +786,20 @@ fn main() -> Result<()> {
             ignore_ci,
             ignore_checks,
             repo_dir,
-        } => {
-            let onto = Ontology::load(&ontology)?;
-            let forge = facty_forge::Forge::from_env();
-            let pr = forge.pull(&repo, number)?;
-            if !pr.is_open() {
-                anyhow::bail!("{repo}#{number} is {} — nothing to gate", pr.state);
-            }
-            let diff = forge.diff(&repo, number)?;
-            let dir = workdir.unwrap_or_else(|| {
-                std::env::temp_dir()
-                    .join(format!("facty-gate-pr-{}-{number}", repo.replace('/', "-")))
-            });
-            std::fs::create_dir_all(dir.join("evidence"))?;
-            std::fs::write(dir.join("evidence/title.txt"), format!("{}\n", pr.title))?;
-            std::fs::write(
-                dir.join("evidence/body.md"),
-                pr.body.clone().unwrap_or_default(),
-            )?;
-            std::fs::write(dir.join("evidence/diff.patch"), &diff)?;
-
-            let sensed = cache.map(|dir| {
-                let mut cache = SenseCache::new(&dir);
-                cache.live = live;
-                cache
-            });
-            let decision = decide(&dir, &onto, sensed.as_ref())?;
-            let decision_json = serde_json::to_string_pretty(&decision)?;
-            std::fs::write(dir.join("decision.json"), format!("{decision_json}\n"))?;
-            println!("{}", render_review(&serde_json::to_value(&decision)?));
-
-            if comment {
-                forge.comment(
-                    &repo,
-                    number,
-                    &render_review(&serde_json::to_value(&decision)?),
-                )?;
-                eprintln!("commented on {repo}#{number}");
-            }
-            if label {
-                forge.label(&repo, number, &decision.verdict)?;
-                eprintln!("labelled {repo}#{number} facty:{}", decision.verdict);
-            }
-            if merge {
-                // Two gates, both mechanical: the repo has opted in, and the
-                // verdict is ready. The forge enforces the second; this
-                // enforces the first, and the file is the kill switch.
-                let opted_in = repo_dir
-                    .as_deref()
-                    .map(facty_forge::auto_merge_enabled)
-                    .unwrap_or(false);
-                if !opted_in {
-                    eprintln!(
-                        "refused: auto-merge is disabled for this repo (.facty/auto-merge.json says enabled:false)"
-                    );
-                    std::process::exit(2);
-                }
-                // facty is a layer on top of the repository's own checks, not a
-                // replacement: a red or unfinished CI means no merge, whatever
-                // the verdict says.
-                if !ignore_ci && let Some(head) = pr.head.clone() {
-                    {
-                        match forge.checks(&repo, &head.sha) {
-                            Ok(ci) => {
-                                let ci = facty_forge::CiState {
-                                    failing: ci
-                                        .failing
-                                        .into_iter()
-                                        .filter(|n| !ignore_checks.contains(n))
-                                        .collect(),
-                                    pending: ci
-                                        .pending
-                                        .into_iter()
-                                        .filter(|n| !ignore_checks.contains(n))
-                                        .collect(),
-                                };
-                                if let Some(reason) = ci.refusal() {
-                                    eprintln!("refused: {reason}");
-                                    std::process::exit(2);
-                                }
-                            }
-                            Err(e) => {
-                                eprintln!("refused: could not read the repository's checks: {e}");
-                                std::process::exit(2);
-                            }
-                        }
-                    }
-                }
-                match forge.merge_if_ready(&repo, number, &decision.verdict) {
-                    Ok(_) => eprintln!("merged {repo}#{number}"),
-                    Err(e) => {
-                        eprintln!("refused: {e}");
-                        std::process::exit(2);
-                    }
-                }
-            }
-            if decision.verdict != "ready" {
-                std::process::exit(2);
-            }
-            Ok(())
-        }
+        } => gate_pr(GatePrArgs {
+            repo,
+            number,
+            ontology,
+            cache,
+            live,
+            workdir,
+            comment,
+            label,
+            merge,
+            ignore_ci,
+            ignore_checks,
+            repo_dir,
+        }),
         Cmd::Adopt {
             dir,
             remote,
@@ -1526,4 +1440,137 @@ fn run_case(root: &Path, case: &Case) -> Result<()> {
     } else {
         anyhow::bail!("{}", problems.join("; "))
     }
+}
+
+/// The arguments of `facty gate-pr`, kept in a struct because twelve fields
+/// with five booleans cannot be passed positionally without inviting a swap.
+struct GatePrArgs {
+    repo: String,
+    number: u64,
+    ontology: PathBuf,
+    cache: Option<PathBuf>,
+    live: bool,
+    workdir: Option<PathBuf>,
+    comment: bool,
+    label: bool,
+    merge: bool,
+    ignore_ci: bool,
+    ignore_checks: Vec<String>,
+    repo_dir: Option<PathBuf>,
+}
+
+fn gate_pr(args: GatePrArgs) -> Result<()> {
+    let GatePrArgs {
+        repo,
+        number,
+        ontology,
+        cache,
+        live,
+        workdir,
+        comment,
+        label,
+        merge,
+        ignore_ci,
+        ignore_checks,
+        repo_dir,
+    } = args;
+
+    let onto = Ontology::load(&ontology)?;
+    let forge = facty_forge::Forge::from_env();
+
+    let pr = forge.pull(&repo, number)?;
+    if !pr.is_open() {
+        anyhow::bail!("{repo}#{number} is {} — nothing to gate", pr.state);
+    }
+    let diff = forge.diff(&repo, number)?;
+    let dir = workdir.unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("facty-gate-pr-{}-{number}", repo.replace('/', "-")))
+    });
+    std::fs::create_dir_all(dir.join("evidence"))?;
+    std::fs::write(dir.join("evidence/title.txt"), format!("{}\n", pr.title))?;
+    std::fs::write(
+        dir.join("evidence/body.md"),
+        pr.body.clone().unwrap_or_default(),
+    )?;
+    std::fs::write(dir.join("evidence/diff.patch"), &diff)?;
+
+    let sensed = cache.map(|dir| {
+        let mut cache = SenseCache::new(&dir);
+        cache.live = live;
+        cache
+    });
+    let decision = decide(&dir, &onto, sensed.as_ref())?;
+    let decision_json = serde_json::to_string_pretty(&decision)?;
+    std::fs::write(dir.join("decision.json"), format!("{decision_json}\n"))?;
+    println!("{}", render_review(&serde_json::to_value(&decision)?));
+
+    if comment {
+        forge.comment(
+            &repo,
+            number,
+            &render_review(&serde_json::to_value(&decision)?),
+        )?;
+        eprintln!("commented on {repo}#{number}");
+    }
+    if label {
+        forge.label(&repo, number, &decision.verdict)?;
+        eprintln!("labelled {repo}#{number} facty:{}", decision.verdict);
+    }
+    if merge {
+        // Two gates, both mechanical: the repo has opted in, and the
+        // verdict is ready. The forge enforces the second; this
+        // enforces the first, and the file is the kill switch.
+        let opted_in = repo_dir
+            .as_deref()
+            .map(facty_forge::auto_merge_enabled)
+            .unwrap_or(false);
+        if !opted_in {
+            eprintln!(
+                "refused: auto-merge is disabled for this repo (.facty/auto-merge.json says enabled:false)"
+            );
+            std::process::exit(2);
+        }
+        // facty is a layer on top of the repository's own checks, not a
+        // replacement: a red or unfinished CI means no merge, whatever
+        // the verdict says.
+        if !ignore_ci && let Some(head) = pr.head.clone() {
+            {
+                match forge.checks(&repo, &head.sha) {
+                    Ok(ci) => {
+                        let ci = facty_forge::CiState {
+                            failing: ci
+                                .failing
+                                .into_iter()
+                                .filter(|n| !ignore_checks.contains(n))
+                                .collect(),
+                            pending: ci
+                                .pending
+                                .into_iter()
+                                .filter(|n| !ignore_checks.contains(n))
+                                .collect(),
+                        };
+                        if let Some(reason) = ci.refusal() {
+                            eprintln!("refused: {reason}");
+                            std::process::exit(2);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("refused: could not read the repository's checks: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+        }
+        match forge.merge_if_ready(&repo, number, &decision.verdict) {
+            Ok(_) => eprintln!("merged {repo}#{number}"),
+            Err(e) => {
+                eprintln!("refused: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
+    if decision.verdict != "ready" {
+        std::process::exit(2);
+    }
+    Ok(())
 }
