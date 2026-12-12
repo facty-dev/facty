@@ -1248,3 +1248,21 @@ This is exactly why `cargo xtask test` runs `--workspace --exclude facty-serve`,
 and why the dashboard has its own command. Use those two. If a gate snapshot ever
 fails on key order alone, check how the tests were invoked before touching the
 snapshot.
+
+## Process management — surveyed 2026-12-12, NOT adopted
+
+`docs/research/process-management-spike.md` holds the inventory of what facty
+spawns, the five failure modes (`no deadline`, no process-group kill, a timeout
+that would read as a test failure, unbounded capture, and a latent stdin/stdout
+write-before-read deadlock), and the candidate comparison with versions,
+downloads and release dates read from crates.io.
+
+Two facts worth keeping here because they are the kind that go stale unnoticed:
+`command-group` (5.0.1, 8.9M downloads) was **superseded** — its own README now
+points at `process-wrap` and says no further work will be done — and
+`process-wrap` (11.1.0, 34M, released 2026-12-09) is maintained by the same
+people. `wait-timeout` has 310M downloads and does not solve the problem: it
+bounds the wait, not the tree.
+
+Adoption is gated on a prototype that proves the grandchild dies and the verdict
+distinguishes a timeout from a failure. Until then nothing in the tree changed.
