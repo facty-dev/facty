@@ -245,12 +245,17 @@ fn git_diff_head(cwd: &str) -> String {
 /// first file alphabetically would hand a project someone else's conventions.
 fn ontology_for(cwd: &str) -> Option<facty_gate::Ontology> {
     let dir = std::path::Path::new(cwd);
+    // The adopted file wins, because it is the one the gate is handed. A
+    // per-repository file under `.facty/ontologies/` is for checkouts this
+    // repository judges from the outside; letting it shadow the adopted one
+    // told every session in this repo the conventions of a Python tree that was
+    // deleted, which is exactly the failure this order prevents.
+    if let Some(onto) = load_ontology(&dir.join(".facty/ontology.json")) {
+        return Some(onto);
+    }
     if let Some(slug) = remote_slug(cwd)
         && let Some(onto) = load_ontology(&dir.join(format!(".facty/ontologies/{slug}.json")))
     {
-        return Some(onto);
-    }
-    if let Some(onto) = load_ontology(&dir.join(".facty/ontology.json")) {
         return Some(onto);
     }
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir.join(".facty/ontologies"))
@@ -568,6 +573,50 @@ mod tests {
         assert_eq!(slice_from_branch("main"), None);
         assert_eq!(slice_from_branch("facty/feature-1"), None);
         assert_eq!(slice_from_branch("facty/"), None);
+    }
+
+    /// The adopted ontology is the one the gate is handed, so it is the one a
+    /// session is told about — even when a per-repository file with the same
+    /// slug is sitting next to it. This repository had both, and the stale one
+    /// described `src/**` and `tests/**` for a tree that is now `crates/**`.
+    #[test]
+    fn the_adopted_ontology_wins_over_a_slug_file() {
+        let dir = std::env::temp_dir().join(format!("facty-hook-adopted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".facty/ontologies")).unwrap();
+        write_ontology(&dir.join(".facty/ontology.json"), "crates/**", "cargo test");
+        write_ontology(
+            &dir.join(".facty/ontologies/facty-dev-facty.json"),
+            "src/**",
+            "pytest",
+        );
+
+        let onto = ontology_for(dir.to_str().unwrap()).expect("an ontology");
+        assert_eq!(onto.source.path_pattern, "crates/**");
+        assert_eq!(onto.tests.framework, "cargo test");
+
+        // With no adopted file, the single named one is still usable: that is
+        // how a checkout judged from the outside is served.
+        std::fs::remove_file(dir.join(".facty/ontology.json")).unwrap();
+        let named = ontology_for(dir.to_str().unwrap()).expect("the named file");
+        assert_eq!(named.source.path_pattern, "src/**");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn write_ontology(path: &std::path::Path, source: &str, framework: &str) {
+        let doc = json!({
+            "repo": "facty-dev/facty",
+            "source": {"path_pattern": source, "language": "rust"},
+            "tests": {
+                "path_pattern": "tests/**",
+                "extra_patterns": [],
+                "framework": framework,
+                "assertion_tokens": ["assert!"]
+            },
+            "config": {"path_patterns": ["*.md"]},
+            "other": []
+        });
+        std::fs::write(path, doc.to_string()).expect("write an ontology");
     }
 
     #[test]
