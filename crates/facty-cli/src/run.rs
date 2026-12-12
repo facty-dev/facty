@@ -84,6 +84,9 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
         .worktree_branch(&name, &branch)
         .map_err(|e| e.to_string())?;
 
+    let base = facty_git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .map(|name| name.trim().to_string())
+        .unwrap_or_else(|_| "HEAD".to_string());
     let at = jiff::Timestamp::now().to_string();
     let mut failures: Vec<String> = Vec::new();
     let mut previous: Vec<String> = Vec::new();
@@ -98,10 +101,20 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
 
         let verdict = run_command(&test, &worktree, "");
         if verdict.ok {
-            green = true;
-            break;
+            // Tests passing is necessary, not sufficient: "ready for review"
+            // also means the gate does not refuse the change. The gate is
+            // mechanical here — no cache, no model — so a refusal is a fact
+            // about the diff, and its reasons are what the next attempt reads.
+            match refusal(root, &worktree, &base, &onto, options) {
+                None => {
+                    green = true;
+                    break;
+                }
+                Some(reasons) => failures = reasons,
+            }
+        } else {
+            failures = tail(&verdict.output);
         }
-        failures = tail(&verdict.output);
 
         stalled_for = match failures == previous {
             true => stalled_for + 1,
@@ -138,6 +151,56 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
         .map_err(|e| e.to_string())?;
 
     Ok(record)
+}
+
+/// The gate's objection to what the loop produced, if it has one.
+///
+/// Mechanical only: the diff, the ontology, and the rules that need no model.
+/// A refusal here is the difference between "the tests pass" and "this can be
+/// reviewed", which is the condition a run is supposed to meet.
+fn refusal(
+    root: &Path,
+    worktree: &Path,
+    base: &str,
+    onto: &Ontology,
+    options: &RunOptions,
+) -> Option<Vec<String>> {
+    // The loop commits after it decides, so at this point the work is in the
+    // working tree: stage it and diff the index against the base, or the gate
+    // judges an empty changeset and passes everything.
+    facty_git::run(worktree, &["add", "-A"]).ok()?;
+    let diff = facty_git::run(worktree, &["diff", "--cached", base]).ok()?;
+    let case = root
+        .join(".facty/runs")
+        .join(format!("{}-case", options.experiment));
+    let evidence = case.join("evidence");
+    std::fs::create_dir_all(&evidence).ok()?;
+    std::fs::write(evidence.join("diff.patch"), &diff).ok()?;
+    std::fs::write(
+        evidence.join("body.md"),
+        format!("Worked by `facty run {}`.\n", options.experiment),
+    )
+    .ok()?;
+
+    let decision = facty_gate::decide(&case, onto, None).ok()?;
+    if decision.verdict != "blocked" {
+        return None;
+    }
+    let mut reasons = vec![format!(
+        "the tests pass, but the gate refuses this change ({}): {}",
+        decision.verdict, decision.summary
+    )];
+    for reason in &decision.reasons {
+        reasons.push(format!(
+            "- {}: {}",
+            reason,
+            facty_gate::reasons::remedy(reason)
+        ));
+    }
+    for check in decision.checks.iter().filter(|check| check.fired) {
+        reasons.push(format!("- {}: {}", check.rule, check.detail));
+    }
+    Some(reasons)
 }
 
 fn non_empty(text: &str) -> Option<String> {
@@ -305,6 +368,20 @@ mod tests {
         let root = scratch(name);
         facty_git::init(&root).expect("git init");
         std::fs::write(root.join("README.md"), "a repository\n").unwrap();
+        // A crate with no dependencies, so `cargo test --offline` is a real
+        // test command and costs a second rather than a minute.
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"slice\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "pub fn greet() -> &'static str {\n    \"hi\"\n}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(".gitignore"), "/target\n").unwrap();
         facty_git::commit_all(&root, "init").expect("first commit");
         std::fs::create_dir_all(root.join(".facty")).unwrap();
         std::fs::write(
@@ -417,6 +494,41 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("done is missing")),
             "the record keeps what the test said: {:?}",
+            run.last_output
+        );
+    }
+
+    #[test]
+    fn tests_that_pass_over_a_change_the_gate_refuses_are_not_ready_for_review() {
+        let root = prepared("refused");
+        // The test command passes, because an empty test really does pass. The
+        // gate is what notices there is nothing in it.
+        let proposer = "cat > /dev/null; mkdir -p tests;                         printf '#[test]\nfn greeting_is_fine() {\n}\n' > tests/hollow.rs";
+
+        let run = run(
+            &root,
+            &root.join(".facty/ontology.json"),
+            &RunOptions {
+                max_attempts: 1,
+                test: Some("cargo test --offline --quiet".into()),
+                ..options(proposer)
+            },
+        )
+        .expect("run");
+
+        assert!(!run.green, "{run:?}");
+        assert!(
+            run.last_output
+                .iter()
+                .any(|line| line.contains("gate refuses")),
+            "the loop is told why it is not ready: {:?}",
+            run.last_output
+        );
+        assert!(
+            run.last_output
+                .iter()
+                .any(|line| line.contains("hollow-test")),
+            "{:?}",
             run.last_output
         );
     }

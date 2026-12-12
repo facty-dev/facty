@@ -151,7 +151,7 @@ printf '%s\n' "$OUT" | sed 's/^/    /'
 # Read through a file: `grep -q` closes the pipe early, which SIGPIPEs the
 # writer and fails the pipeline under `pipefail`.
 printf '%s\n' "$OUT" > "$WORK/run.out"
-grep -q "the tests pass" "$WORK/run.out" || { err "the loop did not pass"; exit 1; }
+grep -q ": the tests pass after" "$WORK/run.out" || { err "the loop did not pass"; exit 1; }
 git -C "$TARGET" log --oneline "facty/EXP-1" > "$WORK/branch.log"
 grep -q "feat(EXP-1)" "$WORK/branch.log" || { err "no commit on the branch"; exit 1; }
 ok "committed on facty/EXP-1"
@@ -187,7 +187,7 @@ FIRED="$(fired "$WORK/good.json")"
 ok "clean change: $VERDICT, no rule fired"
 
 # ── 5. the same loop, producing a test that asserts nothing ─────────────────
-info "stating a second slice and working it badly"
+info "stating a second slice"
 "$BIN" strategy --repo-dir "$TARGET" experiment-create SOL-1 \
     "greeting works for every name" \
     --threshold "at least 1" \
@@ -209,15 +209,33 @@ RS
 SH
 chmod +x "$HOLLOW"
 
+info "a harness whose tests pass over a change the gate refuses"
+HOLLOW_OUT="$WORK/hollow.out"
 "$BIN" run EXP-2 --repo-dir "$TARGET" \
     --ontology "$TARGET/.facty/ontology.json" \
     --proposer "$HOLLOW" \
     --test "cargo test --offline --quiet" \
-    --max-attempts 1 >/dev/null 2>&1 || true
+    --max-attempts 1 > "$HOLLOW_OUT" 2>&1 || true
+grep -q "the gate refuses" "$HOLLOW_OUT" \
+    || { err "the run did not notice the gate's refusal"; cat "$HOLLOW_OUT"; exit 1; }
+grep -q "hollow-test" "$HOLLOW_OUT" \
+    || { err "the run did not say which rule fired"; cat "$HOLLOW_OUT"; exit 1; }
+# The refusal sentence itself says "the tests pass, but…", so the check is for
+# the loop's own success line, not for the phrase.
+grep -q ": the tests pass after" "$HOLLOW_OUT" \
+    && { err "the run called a refused change ready"; exit 1; }
+ok "tests passed, the gate refused, and the loop kept the work uncommitted"
 
-info "gating the hollow test"
+# The gate is run again over the same work, staged, so the script also shows
+# the verdict as a document rather than as a line in the loop's output.
 CASE_BAD="$WORK/case-hollow"
-judge "facty/EXP-2" "$CASE_BAD" > "$WORK/hollow.json"
+mkdir -p "$CASE_BAD/evidence"
+git -C "$TARGET/.facty/worktrees/run-EXP-2" add -A
+git -C "$TARGET/.facty/worktrees/run-EXP-2" diff --cached "$BASE" \
+    > "$CASE_BAD/evidence/diff.patch"
+printf 'The slice is worked as stated.\n' > "$CASE_BAD/evidence/body.md"
+"$BIN" gate "$CASE_BAD" --ontology "$TARGET/.facty/ontology.json" --mechanical-only \
+    > "$WORK/hollow.json"
 BAD_VERDICT="$(verdict "$WORK/hollow.json")"
 BAD_FIRED="$(fired "$WORK/hollow.json")"
 [ "$BAD_VERDICT" = "blocked" ] \
@@ -226,7 +244,7 @@ case "$BAD_FIRED" in
     *hollow-test*) ;;
     *) err "the gate blocked without naming the hollow test: $BAD_FIRED"; exit 1 ;;
 esac
-ok "hollow test: $BAD_VERDICT, and the gate named $BAD_FIRED"
+ok "the gate's document says $BAD_VERDICT, naming $BAD_FIRED"
 
 echo
 ok "E2E SLICE PASS — stated, specified, worked, committed, judged, and refused when hollow"

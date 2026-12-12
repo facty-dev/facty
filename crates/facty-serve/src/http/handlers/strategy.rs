@@ -148,6 +148,30 @@ pub async fn attach_evidence(request: Request) -> laravel::Result<Redirect> {
 }
 
 #[laravel::input]
+struct RunForm {
+    proposer: Option<String>,
+    test: Option<String>,
+}
+
+/// Start a run from the slice page.
+///
+/// The operator types the harness command, which is the same act as typing it
+/// on a command line: the spend is theirs. The process is detached, so this
+/// answers immediately and the outcome arrives as a run record.
+pub async fn start_run(Params(id): Params<String>, request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<RunForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::start_run(
+            &dir,
+            &id,
+            form.proposer.as_deref().unwrap_or_default(),
+            given(form.test).as_deref(),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
 struct EvaluateForm {
     experiment: Option<String>,
 }

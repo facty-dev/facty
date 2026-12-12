@@ -59,6 +59,15 @@
     {% endif %}
 </section>
 
+{% if running %}
+<section>
+    <p class="note ok">
+        A run of this slice is going. It writes to <span class="mono">{{ log }}</span>,
+        and its outcome appears below when it finishes. Reload to check.
+    </p>
+</section>
+{% endif %}
+
 {% if next | length > 0 %}
 <section>
     <h2>What happens next</h2>
@@ -70,6 +79,22 @@
         </li>
     {% endfor %}
     </ol>
+
+    {% if not running %}
+    <details class="add">
+        <summary>start that run here</summary>
+        <form method="post" action="/strategy/slices/{{ id }}/run">
+            {{ csrf_field() }}
+            <label>The harness that does the work — pasted, as you would type it
+                <input name="proposer" required placeholder="the command you would run yourself">
+            </label>
+            <label>What decides it (default: the repository's own test command)
+                <input name="test" placeholder="cargo test">
+            </label>
+            <button type="submit">Start the run</button>
+        </form>
+    </details>
+    {% endif %}
 </section>
 {% else %}
 <section>

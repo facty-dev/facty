@@ -197,3 +197,162 @@ mod tests {
         assert!(said.contains("met"), "{said}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Starting a run from the browser.
+//
+// The model spend is still the operator's decision: they type the harness
+// command into the form, exactly as they would on a command line. What changes
+// is that the slice page can hand them the form instead of a copy-paste.
+//
+// The run is a detached process rather than a queued job. A run takes minutes
+// and the loop already refuses to start twice over the same worktree, so the
+// worktree is the lock and the record is the outcome; a queue would add a
+// worker to babysit for no gain at this size.
+// ---------------------------------------------------------------------------
+
+/// Where a run's own output goes, so a failure that never reached the loop's
+/// record can still be read.
+pub fn log_path(root: &Path, experiment: &str) -> std::path::PathBuf {
+    root.join(facty_store::run::RUNS).join(format!("{experiment}.log"))
+}
+
+/// The argument vector a run is started with. Pure, so the shape is testable
+/// without starting a process.
+pub fn run_argv(experiment: &str, proposer: &str, test: Option<&str>, root: &Path) -> Vec<String> {
+    let mut args = vec![
+        "run".to_string(),
+        experiment.to_string(),
+        "--proposer".to_string(),
+        proposer.to_string(),
+        "--repo-dir".to_string(),
+        root.display().to_string(),
+        "--ontology".to_string(),
+        root.join(".facty/ontology.json").display().to_string(),
+    ];
+    if let Some(test) = test.filter(|test| !test.trim().is_empty()) {
+        args.push("--test".to_string());
+        args.push(test.to_string());
+    }
+    args
+}
+
+/// The facty binary to start: `FACTY_BIN`, else the wrapper in the checkout,
+/// else the build output. The wrapper is preferred over a raw binary because it
+/// knows which profile was built.
+pub fn facty_bin(root: &Path) -> Result<std::path::PathBuf, String> {
+    if let Some(named) = std::env::var_os("FACTY_BIN") {
+        let path = std::path::PathBuf::from(named);
+        return match path.exists() {
+            true => Ok(path),
+            false => Err(format!("FACTY_BIN names {}, which is not there", path.display())),
+        };
+    }
+    for candidate in ["facty", "target/release/facty", "target/debug/facty"] {
+        let path = root.join(candidate);
+        if path.exists() {
+            return Ok(path);
+        }
+    }
+    Err(format!(
+        "no facty binary found under {}: build one with `cargo build --release`, \
+         or set FACTY_BIN",
+        root.display()
+    ))
+}
+
+/// Start a run and return the sentence to show. The process is not waited for.
+pub fn start_run(root: &Path, experiment: &str, proposer: &str, test: Option<&str>) -> Result<String, String> {
+    if proposer.trim().is_empty() {
+        return Err("a run needs a command to do the work: paste the harness you would run yourself".into());
+    }
+    let worktree = root.join(".facty/worktrees").join(format!("run-{experiment}"));
+    if worktree.exists() {
+        return Err(format!(
+            "a run of {experiment} is already going at {}; wait for it or remove it",
+            worktree.display()
+        ));
+    }
+
+    let bin = facty_bin(root)?;
+    let log = log_path(root, experiment);
+    if let Some(parent) = log.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    let out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .map_err(|e| format!("{}: {e}", log.display()))?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+
+    std::process::Command::new(&bin)
+        .args(run_argv(experiment, proposer.trim(), test, root))
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+        .map_err(|e| format!("{} could not be started: {e}", bin.display()))?;
+
+    Ok(format!(
+        "Started {experiment}. It writes to {} and its outcome appears here when it finishes.",
+        log.display()
+    ))
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    fn root(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("facty-start-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir
+    }
+
+    #[test]
+    fn the_argument_vector_names_the_slice_the_harness_and_the_ontology() {
+        let args = run_argv("EXP-1", "vibe -p", None, Path::new("/repo"));
+
+        assert_eq!(args[0], "run");
+        assert_eq!(args[1], "EXP-1");
+        assert_eq!(args[3], "vibe -p");
+        assert!(args.contains(&"/repo/.facty/ontology.json".to_string()));
+        assert!(!args.contains(&"--test".to_string()), "no test means the default");
+    }
+
+    #[test]
+    fn a_test_command_is_passed_through_when_it_is_given() {
+        let args = run_argv("EXP-1", "harness", Some("cargo test -q"), Path::new("/repo"));
+        let at = args.iter().position(|arg| arg == "--test").expect("--test");
+        assert_eq!(args[at + 1], "cargo test -q");
+    }
+
+    #[test]
+    fn a_run_with_no_command_is_refused_before_a_process_starts() {
+        let dir = root("no-command");
+        let refused = start_run(&dir, "EXP-1", "  ", None).unwrap_err();
+        assert!(refused.contains("needs a command"), "{refused}");
+    }
+
+    #[test]
+    fn a_second_run_over_the_same_worktree_is_refused() {
+        let dir = root("running");
+        std::fs::create_dir_all(dir.join(".facty/worktrees/run-EXP-1")).unwrap();
+
+        let refused = start_run(&dir, "EXP-1", "harness", None).unwrap_err();
+
+        assert!(refused.contains("already going"), "{refused}");
+    }
+
+    #[test]
+    fn no_binary_is_an_error_that_says_how_to_make_one() {
+        let dir = root("no-binary");
+        // A directory named like the wrapper is not executable, so resolution
+        // has to fail rather than hand back something that cannot start.
+        let refused = facty_bin(&dir).unwrap_err();
+        assert!(refused.contains("cargo build --release"), "{refused}");
+    }
+}

@@ -731,6 +731,11 @@ pub struct SlicePage {
     /// The pull requests that named this slice.
     pub reviews: Vec<ServedBy>,
     pub signal: SignalView,
+    /// True while a run has a worktree open: the loop refuses a second one, so
+    /// the worktree is the lock.
+    pub running: bool,
+    /// Where the run's own output goes, when a run is going.
+    pub log: Option<String>,
     /// What to do next, in order. Empty means the slice is where it should be.
     pub next: Vec<NextStep>,
     pub root: String,
@@ -778,6 +783,8 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
             reading: String::new(),
             passing: None,
         },
+        running: false,
+        log: None,
         next: Vec::new(),
         root: root.display().to_string(),
     };
@@ -832,6 +839,10 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
             .map(|value| experiment.pass_signal.threshold.passes(value)),
     };
 
+    if root.join(".facty/worktrees").join(format!("run-{id}")).exists() {
+        page.running = true;
+        page.log = Some(format!("{}/{}", facty_store::run::RUNS, format!("{id}.log")));
+    }
     page.next = next_steps(&page, experiment);
     page
 }
@@ -888,7 +899,7 @@ fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
     if page.runs.is_empty() {
         return vec![command(
             "Work it: a harness edits until the repository's own tests pass",
-            format!("./facty run {id} --proposer '<your harness>'"),
+            format!("./facty run {id} --proposer ./scripts/vibe-harness.sh"),
         )];
     }
 
@@ -896,7 +907,7 @@ fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
     if last.committed.is_none() {
         return vec![command(
             "Nothing was committed: read what the tests said above, then run it again",
-            format!("./facty run {id} --proposer '<your harness>'"),
+            format!("./facty run {id} --proposer ./scripts/vibe-harness.sh"),
         )];
     }
 
