@@ -3,6 +3,8 @@
 **Date:** 2026-12-12
 **Status:** working note; the screens named here are the ones `crates/facty-serve`
 serves.
+**Companion:** [product-strategy-ux-2026-12-12.md](product-strategy-ux-2026-12-12.md)
+covers the strategy screens; this note covers the verdict and the shell.
 **Sources read:** [landscape-2026.md](landscape-2026.md) (NVIDIA auto-ontology,
 Polycog cognition), [spike-auto-ontology-substrate-2026.md](spike-auto-ontology-substrate-2026.md)
 (their UI, from the boot of their stack), [slop-pr-pain-2026.md](slop-pr-pain-2026.md)
