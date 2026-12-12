@@ -196,18 +196,8 @@ pub fn drift(ontology: &Ontology, root: &Path) -> Result<Drift, GateError> {
         if extension(path).is_none() {
             continue;
         }
-        if is_test_path(path) {
-            if !ontology.tests.touches(std::slice::from_ref(path)) {
-                report.unmatched_tests.push(path.clone());
-            }
-        } else if !ontology.knows(path) {
-            // samples, tools and fixtures are known trees; code outside all of
-            // them is what drift is about
-            report.unmatched_code.push(path.clone());
-        }
-        if path.contains('/')
-            && let Some(top) = path.split('/').next()
-        {
+        classify(path, ontology, &mut report);
+        if let Some((top, _)) = path.split_once('/') {
             top_seen.insert(top, true);
         }
     }
@@ -220,12 +210,7 @@ pub fn drift(ontology: &Ontology, root: &Path) -> Result<Drift, GateError> {
         .chain(ontology.other.iter().map(String::as_str))
         .collect();
     for top in top_seen.keys() {
-        let named = known.iter().any(|pattern| {
-            pattern
-                .split(['/', '{', '}', ','])
-                .any(|segment| segment == *top)
-        });
-        if !named {
+        if !known.iter().any(|pattern| names_top(pattern, top)) {
             report.new_top_level.push(top.to_string());
         }
     }
@@ -239,4 +224,26 @@ pub fn drift(ontology: &Ontology, root: &Path) -> Result<Drift, GateError> {
     report.unmatched_tests.sort();
     report.new_top_level.sort();
     Ok(report)
+}
+
+/// Sort one path into the report: a test the ontology does not place, or code
+/// outside every tree it knows. A path that is neither changes nothing, which
+/// is why there is no third arm.
+fn classify(path: &String, ontology: &Ontology, report: &mut Drift) {
+    if is_test_path(path) {
+        if !ontology.tests.touches(std::slice::from_ref(path)) {
+            report.unmatched_tests.push(path.clone());
+        }
+    } else if !ontology.knows(path) {
+        // samples, tools and fixtures are known trees; code outside all of them
+        // is what drift is about
+        report.unmatched_code.push(path.clone());
+    }
+}
+
+/// Whether a brace-expanded pattern names `top` as one of its roots.
+fn names_top(pattern: &str, top: &str) -> bool {
+    pattern
+        .split(['/', '{', '}', ','])
+        .any(|segment| segment == top)
 }
