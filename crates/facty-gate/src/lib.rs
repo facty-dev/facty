@@ -257,8 +257,8 @@ fn balance(lang: &str, lines: &[String]) -> i32 {
     balance
 }
 
-/// Whether `ch` starts a comment, a string or a raw string in `lang`, and how
-/// many characters that opener consumes.
+/// Whether `ch` opens a comment, a raw string or a quoted string, and how many
+/// characters that opener consumes.
 fn opener(
     lang: &str,
     c_style: bool,
@@ -267,61 +267,80 @@ fn opener(
     after: char,
     ahead: char,
 ) -> Option<(Scan, usize)> {
-    if c_style {
-        if ch == '/' && next == '/' {
-            return Some((Scan::LineComment, 2));
-        }
-        if ch == '/' && next == '*' {
-            return Some((Scan::BlockComment(1), 2));
-        }
-        if lang == "rust" && ch == 'r' && next == '#' {
-            // r#"…"# — count the hashes, then the quote opens the body.
-            let mut hashes = 0usize;
-            let mut seen_quote = false;
-            let mut j = 1;
-            while let Some(c) = [next, after, ahead].get(j - 1).copied() {
-                match c {
-                    '#' => hashes += 1,
-                    '"' => {
-                        seen_quote = true;
-                        break;
-                    }
-                    _ => break,
-                }
-                j += 1;
-            }
-            if seen_quote && hashes > 0 {
-                return Some((Scan::Raw { hashes }, 1 + hashes + 1));
-            }
-        }
-        if lang == "rust" && ch == '\'' {
-            // A lifetime (`'a`) opens nothing; a char literal does.
-            let literal = next == '\\' || after == '\'';
-            return literal.then_some((
-                Scan::Quoted {
-                    close: '\'',
-                    width: 1,
-                    escapes: true,
-                },
-                1,
-            ));
-        }
-    } else if ch == '#' {
-        return Some((Scan::LineComment, 1));
-    }
+    comment_start(c_style, ch, next)
+        .or_else(|| raw_start(lang, ch, next, after, ahead))
+        .or_else(|| lifetime_or_char_literal(lang, ch, next, after))
+        .or_else(|| quote_start(c_style, ch, next, after))
+}
 
-    if ch == '"' || ch == '\'' || ch == '`' {
-        let triple = !c_style && ch != '`' && next == ch && after == ch;
-        return Some((
-            Scan::Quoted {
-                close: ch,
-                width: if triple { 3 } else { 1 },
-                escapes: ch != '`',
-            },
-            if triple { 3 } else { 1 },
-        ));
+/// `//` and `/*`, or Python's `#`. Rust's `#` is an attribute, not a comment,
+/// which is the whole reason the language is a parameter.
+fn comment_start(c_style: bool, ch: char, next: char) -> Option<(Scan, usize)> {
+    match (c_style, ch, next) {
+        (true, '/', '/') => Some((Scan::LineComment, 2)),
+        (true, '/', '*') => Some((Scan::BlockComment(1), 2)),
+        (false, '#', _) => Some((Scan::LineComment, 1)),
+        _ => None,
+    }
+}
+
+/// `r#"` opening a Rust raw string. The hash count is how many close it.
+fn raw_start(lang: &str, ch: char, next: char, after: char, ahead: char) -> Option<(Scan, usize)> {
+    if lang != "rust" || ch != 'r' || next != '#' {
+        return None;
+    }
+    let mut hashes = 0;
+    for c in [next, after, ahead] {
+        match c {
+            '#' => hashes += 1,
+            '"' => return Some((Scan::Raw { hashes }, hashes + 2)),
+            _ => return None,
+        }
     }
     None
+}
+
+/// In Rust a `'` is either a char literal, which opens a quote, or a lifetime,
+/// which opens nothing. Returning `Scan::Code` for the lifetime is what keeps
+/// `'a` from swallowing the code after it.
+fn lifetime_or_char_literal(
+    lang: &str,
+    ch: char,
+    next: char,
+    after: char,
+) -> Option<(Scan, usize)> {
+    if lang != "rust" || ch != '\'' {
+        return None;
+    }
+    let literal = next == '\\' || after == '\'';
+    Some(match literal {
+        true => (
+            Scan::Quoted {
+                close: '\'',
+                width: 1,
+                escapes: true,
+            },
+            1,
+        ),
+        false => (Scan::Code, 1),
+    })
+}
+
+/// A quoted string, three wide for Python's triple quotes. Backticks take
+/// backslashes literally, so they never escape.
+fn quote_start(c_style: bool, ch: char, next: char, after: char) -> Option<(Scan, usize)> {
+    if !matches!(ch, '"' | '\'' | '`') {
+        return None;
+    }
+    let triple = !c_style && ch != '`' && next == ch && after == ch;
+    Some((
+        Scan::Quoted {
+            close: ch,
+            width: if triple { 3 } else { 1 },
+            escapes: ch != '`',
+        },
+        if triple { 3 } else { 1 },
+    ))
 }
 
 /// Whether the `hashes` characters after a quote are all `#`, closing a raw
@@ -2048,6 +2067,13 @@ mod balance_tests {
     fn a_rust_lifetime_opens_no_string() {
         assert_eq!(b("rust", "fn f<'a>(x: &'a str) {"), 1);
         assert_eq!(b("rust", "char c = '}';"), 0);
+    }
+
+    #[test]
+    fn a_single_lifetime_does_not_swallow_the_rest() {
+        // One `'` only: if it opened a string, nothing would close it and the
+        // brace would vanish. Two lifetimes would close each other and hide it.
+        assert_eq!(b("rust", "fn f(x: &'a str) {"), 1);
     }
 
     #[test]
