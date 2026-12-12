@@ -161,6 +161,17 @@ a.cite-link:hover { border-bottom-color: var(--ok); }
 .bet, .journey, .signal { margin: 8px 0 0; font-size: 13px; color: var(--muted); max-width: 74ch; }
 .exp { margin: 14px 0 0; padding: 12px 14px 14px; background: #fafafa; border: 1px solid var(--line); border-radius: 6px; }
 .exp-head .statement { font-size: 14px; }
+pre.tail {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    background: #f8f8fa;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+    max-height: 180px;
+}
 
 /* Forms. They stay folded away until somebody wants one, so the page reads as
    a tree rather than as a wall of inputs. */

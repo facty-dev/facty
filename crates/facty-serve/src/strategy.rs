@@ -109,7 +109,22 @@ pub struct ExperimentView {
     /// The pull requests that named this experiment. Empty means nobody has
     /// claimed this slice yet, which is worth seeing.
     pub served_by: Vec<ServedBy>,
+    /// The most recent attempt to build it. Absent means nobody has tried.
+    pub last_run: Option<RunView>,
     pub evidence: Vec<EvidenceView>,
+}
+
+/// The last time somebody tried to build this slice.
+#[derive(Serialize)]
+pub struct RunView {
+    pub outcome: String,
+    pub tone: &'static str,
+    pub attempts: usize,
+    pub branch: String,
+    pub committed: Option<String>,
+    pub at: String,
+    /// The last few lines the tests printed, for a run that did not pass.
+    pub tail: Vec<String>,
 }
 
 /// One pull request that says it serves a slice.
@@ -172,7 +187,8 @@ pub fn unavailable(problem: String) -> Strategy {
 
 fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
     let records = reviews.list().unwrap_or_default();
-    let mut opportunities = subtree(tree, None, reviews, &records);
+    let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();
+    let mut opportunities = subtree(tree, None, reviews, &records, &runs);
 
     // A solution whose opportunity does not exist would be invisible: the walk
     // is over opportunities. Show it under its own heading rather than losing
@@ -182,7 +198,7 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
         .solutions
         .iter()
         .filter(|s| !known.contains(&s.opportunity.as_str()))
-        .map(|s| solution_view(s, tree, reviews, &records))
+        .map(|s| solution_view(s, tree, reviews, &records, &runs))
         .collect();
     if !orphans.is_empty() {
         opportunities.push(OpportunityView {
@@ -243,16 +259,17 @@ fn subtree(
     parent: Option<&str>,
     reviews: &ReviewStore,
     records: &[ReviewRecord],
+    runs: &[facty_store::run::RunRecord],
 ) -> Vec<OpportunityView> {
     tree.opportunities
         .iter()
         .filter(|o| o.parent.as_deref() == parent)
         .map(|opportunity| {
             let mut view = opportunity_view(opportunity, reviews);
-            view.children = subtree(tree, Some(&opportunity.id), reviews, records);
+            view.children = subtree(tree, Some(&opportunity.id), reviews, records, runs);
             view.solutions = tree
                 .solutions_for(&opportunity.id)
-                .map(|solution| solution_view(solution, tree, reviews, records))
+                .map(|solution| solution_view(solution, tree, reviews, records, runs))
                 .collect();
             view
         })
@@ -293,7 +310,13 @@ fn opportunity_view(opportunity: &Opportunity, reviews: &ReviewStore) -> Opportu
     }
 }
 
-fn solution_view(solution: &Solution, tree: &OstTree, reviews: &ReviewStore, records: &[ReviewRecord]) -> SolutionView {
+fn solution_view(
+    solution: &Solution,
+    tree: &OstTree,
+    reviews: &ReviewStore,
+    records: &[ReviewRecord],
+    runs: &[facty_store::run::RunRecord],
+) -> SolutionView {
     SolutionView {
         id: solution.id.clone(),
         statement: solution.statement.clone(),
@@ -307,12 +330,16 @@ fn solution_view(solution: &Solution, tree: &OstTree, reviews: &ReviewStore, rec
         evidence: evidence_views(&solution.evidence, reviews),
         experiments: tree
             .experiments_for(&solution.id)
-            .map(|experiment| experiment_view(experiment, records))
+            .map(|experiment| experiment_view(experiment, records, runs))
             .collect(),
     }
 }
 
-fn experiment_view(experiment: &Experiment, records: &[ReviewRecord]) -> ExperimentView {
+fn experiment_view(
+    experiment: &Experiment,
+    records: &[ReviewRecord],
+    runs: &[facty_store::run::RunRecord],
+) -> ExperimentView {
     ExperimentView {
         id: experiment.id.clone(),
         statement: experiment.statement.clone(),
@@ -332,6 +359,22 @@ fn experiment_view(experiment: &Experiment, records: &[ReviewRecord]) -> Experim
         source: experiment.pass_signal.source.clone(),
         spec: experiment.spec.clone(),
         served_by: served_by(experiment, records),
+        last_run: runs
+            .iter()
+            .find(|run| run.experiment == experiment.id)
+            .map(|run| RunView {
+                outcome: run.outcome(),
+                tone: match (run.green, run.stalled) {
+                    (true, _) => "ok",
+                    (false, true) => "warn",
+                    (false, false) => "bad",
+                },
+                attempts: run.attempts,
+                branch: run.branch.clone(),
+                committed: run.short_commit().map(str::to_string),
+                at: run.at.clone(),
+                tail: run.last_output.iter().rev().take(6).rev().cloned().collect(),
+            }),
         measured: experiment.outcome.as_ref().map(|outcome| outcome.measured.clone()),
         evidence: Vec::new(),
     }
@@ -354,7 +397,7 @@ fn served_by(experiment: &Experiment, records: &[ReviewRecord]) -> Vec<ServedBy>
             href: format!("/reviews/{}/{}", record.key(), record.number),
         })
         .collect();
-    serving.sort_by(|a, b| b.number.cmp(&a.number));
+    serving.sort_by_key(|served| std::cmp::Reverse(served.number));
     serving
 }
 
@@ -524,6 +567,44 @@ mod tests {
             Some("0"),
             "the page shows what the signal read, not only whether it passed"
         );
+    }
+
+    #[test]
+    fn the_latest_run_shows_against_the_slice_it_built() {
+        let dir = root("run");
+        StrategyStore::open(&dir).save(&tree()).unwrap();
+        facty_store::run::RunStore::open(&dir)
+            .save(&facty_store::run::RunRecord {
+                experiment: "EXP-1".into(),
+                branch: "facty/EXP-1".into(),
+                worktree: "/tmp/wt".into(),
+                attempts: 2,
+                green: true,
+                stalled: false,
+                committed: Some("abc1234".into()),
+                last_output: Vec::new(),
+                at: "2026-12-11T10:00:00Z".into(),
+            })
+            .unwrap();
+
+        let page = page(&dir);
+        let run = page.opportunities[0].solutions[0].experiments[0]
+            .last_run
+            .as_ref()
+            .expect("a run is shown");
+        assert_eq!(run.outcome, "the tests pass");
+        assert_eq!(run.tone, "ok");
+        assert_eq!(run.attempts, 2);
+        assert_eq!(run.committed.as_deref(), Some("abc1234"));
+    }
+
+    #[test]
+    fn a_slice_nobody_has_tried_to_build_shows_no_run() {
+        let dir = root("no-run");
+        StrategyStore::open(&dir).save(&tree()).unwrap();
+
+        let page = page(&dir);
+        assert!(page.opportunities[0].solutions[0].experiments[0].last_run.is_none());
     }
 
     #[test]

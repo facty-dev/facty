@@ -381,7 +381,7 @@ fn cmd_run(args: RunArgs) -> Result<()> {
     Ok(())
 }
 
-fn render_run(run: &run::Run) -> String {
+fn render_run(run: &facty_store::run::RunRecord) -> String {
     let mut out = vec![format!(
         "{}  {}  attempt {} of {}",
         run.experiment,

@@ -16,17 +16,14 @@
 //! action, and the branch is the artifact they decide what to do with.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use facty_gate::Ontology;
 use facty_git::TargetRepo;
 use facty_model::ost::OstTree;
+use facty_store::run::{RunRecord, RunStore};
 use facty_store::strategy::StrategyStore;
-use serde::Serialize;
-
-/// Where run records live, relative to the repository they belong to.
-pub const RUNS: &str = ".facty/runs";
 
 /// How many lines of failure output are carried into the next brief.
 const FAILURE_TAIL: usize = 40;
@@ -43,41 +40,7 @@ pub struct RunOptions {
     pub max_stalled: usize,
 }
 
-/// What happened, in the shape a person and a screen both want.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Run {
-    pub experiment: String,
-    pub branch: String,
-    pub worktree: String,
-    pub attempts: usize,
-    pub green: bool,
-    /// True when the loop stopped because nothing was changing.
-    pub stalled: bool,
-    /// The commit the run left on the branch, when it got that far.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub committed: Option<String>,
-    /// The last thing the tests said. Kept because it is the reason for the
-    /// verdict, and a run record without one is an assertion.
-    pub last_output: Vec<String>,
-    pub at: String,
-}
-
-impl Run {
-    pub fn record_path(&self, root: &Path) -> PathBuf {
-        root.join(RUNS)
-            .join(format!("{}-{}.json", self.experiment, stamp(&self.at)))
-    }
-}
-
-/// A timestamp that sorts and is safe in a file name.
-fn stamp(at: &str) -> String {
-    at.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect::<String>()
-}
-
-pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<Run, String> {
+pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunRecord, String> {
     let tree = StrategyStore::open(root)
         .load()
         .map_err(|e| e.to_string())?
@@ -159,7 +122,7 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<Run, St
         false => None,
     };
 
-    let run = Run {
+    let record = RunRecord {
         experiment: options.experiment.clone(),
         branch,
         worktree: worktree.display().to_string(),
@@ -170,15 +133,11 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<Run, St
         last_output: failures,
         at,
     };
+    RunStore::open(root)
+        .save(&record)
+        .map_err(|e| e.to_string())?;
 
-    let path = run.record_path(root);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    let json = serde_json::to_string_pretty(&run).map_err(|e| e.to_string())?;
-    std::fs::write(&path, format!("{json}\n")).map_err(|e| format!("{}: {e}", path.display()))?;
-
-    Ok(run)
+    Ok(record)
 }
 
 fn non_empty(text: &str) -> Option<String> {
@@ -284,7 +243,7 @@ mod tests {
         Goal, GoalStatus, Opportunity, OpportunityStatus, PassSignal, Solution, Threshold,
     };
 
-    fn scratch(name: &str) -> PathBuf {
+    fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("facty-run-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch");
@@ -292,7 +251,7 @@ mod tests {
     }
 
     /// A repository with a tree holding one slice that has a happy path.
-    fn prepared(name: &str) -> PathBuf {
+    fn prepared(name: &str) -> std::path::PathBuf {
         let root = scratch(name);
         facty_git::init(&root).expect("git init");
         std::fs::write(root.join("README.md"), "a repository\n").unwrap();
@@ -365,18 +324,21 @@ mod tests {
     fn the_run_record_says_what_happened_and_where_it_lives() {
         let root = prepared("record");
         let proposer = "cat > /dev/null; if [ -f tried ]; then touch done; else touch tried; fi";
-        let run = run(
+        let _ = run(
             &root,
             &root.join(".facty/ontology.json"),
             &options(proposer),
         )
         .expect("run");
 
-        let path = run.record_path(&root);
-        assert!(path.starts_with(root.join(".facty/runs")), "{path:?}");
-        let text = std::fs::read_to_string(&path).expect("a record");
-        assert!(text.contains("\"green\": true"));
-        assert!(text.contains("\"attempts\": 2"));
+        let store = RunStore::open(&root);
+        assert!(store.root().starts_with(root.join(".facty/runs")));
+        let listed = store.list().expect("a record");
+        assert_eq!(listed.len(), 1, "one run, one record");
+        assert!(listed[0].green);
+        assert_eq!(listed[0].attempts, 2);
+        assert_eq!(listed[0].experiment, "EXP-1");
+        assert_eq!(listed[0].outcome(), "the tests pass");
     }
 
     #[test]

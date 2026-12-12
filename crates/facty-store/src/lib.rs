@@ -4,7 +4,8 @@
 //! in git; a review record is the decision a gate run rendered, kept under
 //! `.facty/reviews/` so a screen can show it without paying for another run
 //! ([`review`]); the intent tree is a committed artifact at
-//! `strategy/tree.json` ([`strategy`]).
+//! `strategy/tree.json` ([`strategy`]); a run record is what a code loop did
+//! ([`run`]).
 //!
 //! ## The case store
 //!
@@ -28,6 +29,7 @@
 //! slice can swap the plumbing for gitoxide without changing this surface.
 
 pub mod review;
+pub mod run;
 pub mod signal;
 pub mod strategy;
 

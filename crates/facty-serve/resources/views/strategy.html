@@ -127,6 +127,19 @@
             {% if experiment.spec %}
                 <p class="signal"><span class="eyebrow">Spec</span> <span class="mono">{{ experiment.spec }}</span></p>
             {% endif %}
+            {% if experiment.last_run %}
+                {% set run = experiment.last_run %}
+                <p class="signal">
+                    <span class="eyebrow">Last run</span>
+                    <span class="tag {{ run.tone }}">{{ run.outcome }}</span>
+                    after {{ run.attempts }} attempt{% if run.attempts != 1 %}s{% endif %}
+                    {% if run.committed %}, committed <span class="mono">{{ run.committed }}</span> on <span class="mono">{{ run.branch }}</span>{% endif %}
+                </p>
+                {% if run.tail | length > 0 %}
+                    <pre class="tail">{% for line in run.tail %}{{ line }}
+{% endfor %}</pre>
+                {% endif %}
+            {% endif %}
             {% if experiment.served_by | length > 0 %}
                 <p class="signal">
                     <span class="eyebrow">Served by</span>
