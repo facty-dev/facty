@@ -50,7 +50,7 @@ impl SenseCache {
             live: std::env::var("FACTY_SENSE")
                 .map(|v| v == "live")
                 .unwrap_or(false),
-            api_key: std::env::var("MISTRAL_API_KEY").ok(),
+            api_key: api_key(),
             tokens: std::sync::atomic::AtomicU64::new(0),
             json: false,
         }
@@ -518,6 +518,56 @@ mod tests {
     }
 }
 
+/// The key to call with: the environment, then the dotenv Vibe itself loads.
+///
+/// Measured 2026-12-12: an MCP child is spawned with twelve environment
+/// variables and no `MISTRAL_API_KEY`, so a session that exported one still
+/// leaves the server unable to call a model. Reading the file the tool that
+/// spawns us already reads is what makes `facty mcp` able to sense or propose at
+/// all. The value is never logged, echoed, or written anywhere.
+pub fn api_key() -> Option<String> {
+    if let Some(key) = non_empty(std::env::var("MISTRAL_API_KEY").ok()) {
+        return Some(key);
+    }
+    dotenv_value(&vibe_home().join(".env"), "MISTRAL_API_KEY")
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|value| !value.trim().is_empty())
+}
+
+fn vibe_home() -> std::path::PathBuf {
+    match std::env::var("VIBE_HOME") {
+        Ok(home) if !home.trim().is_empty() => std::path::PathBuf::from(home),
+        _ => match std::env::var("HOME") {
+            Ok(home) => std::path::PathBuf::from(home).join(".vibe"),
+            Err(_) => std::path::PathBuf::from(".vibe"),
+        },
+    }
+}
+
+/// One `KEY=VALUE` out of a dotenv file: comments and blanks skipped, `export`
+/// tolerated, surrounding quotes stripped. Anything fancier is a shell's job.
+pub fn dotenv_value(path: &std::path::Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines().find_map(|line| {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            return None;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let (name, value) = line.split_once('=')?;
+        if name.trim() != key {
+            return None;
+        }
+        let value = value.trim().trim_matches('"').trim_matches('\'').trim();
+        match value.is_empty() {
+            true => None,
+            false => Some(value.to_string()),
+        }
+    })
+}
+
 /// The model to call: explicit, then the session's, then the built-in default.
 ///
 /// `FACTY_MODEL` is the explicit override and wins. Without it, the project's
@@ -556,7 +606,35 @@ pub fn active_model(config: &str) -> Option<String> {
 
 #[cfg(test)]
 mod project_tests {
-    use super::active_model;
+    use super::{active_model, dotenv_value};
+
+    /// The dotenv Vibe loads is plain `KEY=VALUE`, and this reads exactly that —
+    /// with quotes, `export`, comments and blanks tolerated, nothing evaluated.
+    #[test]
+    fn the_vibe_dotenv_is_read_as_a_plain_map() {
+        let dir = std::env::temp_dir().join(format!("facty-dotenv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(".env");
+        std::fs::write(
+            &path,
+            "# a comment\nexport MISTRAL_API_KEY=\"abc123\"\nOTHER=x\nEMPTY=\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            dotenv_value(&path, "MISTRAL_API_KEY").as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(dotenv_value(&path, "OTHER").as_deref(), Some("x"));
+        assert_eq!(
+            dotenv_value(&path, "EMPTY"),
+            None,
+            "an empty value is absent"
+        );
+        assert_eq!(dotenv_value(&path, "MISSING"), None);
+        assert_eq!(dotenv_value(&dir.join("nope"), "MISTRAL_API_KEY"), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     /// The session's model is one line of Vibe's config, and it is read from the
     /// file because a child process does not inherit the session's environment.

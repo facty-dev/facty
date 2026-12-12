@@ -141,10 +141,14 @@ every write), and the relational projection of it in the dashboard
      explicitly (`FACTY_PMAT_BIN`);
    - **code defaults** — every variable above has one, so unset is a mode and not
      a failure.
-   Open question, measured but not resolved: an MCP child did **not** inherit
-   `FACTY_BIN` from the session that spawned it (2026-12-12). Whether it inherits
-   `MISTRAL_API_KEY` is therefore untested, and it decides whether live sensing
-   and proposing work from inside `facty mcp` at all.
+   Measured 2026-12-12, and fixed the same day: an MCP child is spawned with
+   **twelve** environment variables — no `FACTY_BIN`, no `FACTY_MODEL`, and no
+   `MISTRAL_API_KEY`. So the server cannot rely on anything the session exported.
+   `facty-gate` reads the model from `.vibe/config.toml`, the binary through the
+   wrapper's git-common-dir lookup, and the key from `~/.vibe/.env` (the dotenv
+   Vibe itself loads) when the environment has none. Proved by a `tools/call` to
+   `facty_ost_propose_slices` with `live: true` and `MISTRAL_API_KEY` unset: real
+   proposals came back and were pinned.
 4. **Providers are policy, not code — which the code does not yet honour.**
    AGENTS.md rule 11 stands: open weights first, BYO and local in-VM serving
    first-class, US closed models absent from the default allow-list and never
