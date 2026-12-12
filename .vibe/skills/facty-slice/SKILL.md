@@ -320,10 +320,12 @@ connector still reports itself connected.
 
 Two ways out, both meaning the same thing:
 
-- work in a worktree of this repository, which carries `./facty` **and** a
-  `target/` — the wrapper finds the binary itself, no environment needed; or
-- register the server once, at user scope, with an absolute path:
-  `vibe mcp add facty --transport stdio --command "$PWD/target/debug/facty" --arg mcp`.
+- work in a worktree of this repository: `./facty` resolves the build from the
+  main checkout through the git common dir, so no environment is needed. Proved
+  2026-12-12 — a headless session in a worktree, with `FACTY_BIN` unset, called
+  `facty_ost_tree` and quoted `GOAL-1` back; or
+- for any other checkout, register the server once at user scope with an absolute
+  path: `vibe mcp add facty --transport stdio --command "$PWD/target/debug/facty" --arg mcp`.
 
 Do not spend turns retrying the call. Report it: a tool that never answered is a
 transport problem, not a slice without a signal.

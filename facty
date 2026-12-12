@@ -23,6 +23,26 @@ choose() {
     release="$DIR/target/release/facty"
     debug="$DIR/target/debug/facty"
 
+    # In a git worktree there is no `target/` — the build lives in the main
+    # checkout, and the common git dir is how to find it. Without this a worktree
+    # runs nothing, which is the case that matters: `facty run` works in one, and
+    # the MCP server a session spawns there resolves this wrapper. An MCP child
+    # does not inherit the session's environment, so FACTY_BIN cannot rescue it.
+    if [ ! -x "$release" ] && [ ! -x "$debug" ]; then
+        common="$(git -C "$DIR" rev-parse --git-common-dir 2>/dev/null || true)"
+        if [ -n "$common" ]; then
+            case "$common" in
+                /*) ;;
+                *) common="$DIR/$common" ;;
+            esac
+            main="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
+            if [ -n "$main" ] && [ "$main" != "$DIR" ]; then
+                release="$main/target/release/facty"
+                debug="$main/target/debug/facty"
+            fi
+        fi
+    fi
+
     # Newest wins. Preferring release unconditionally runs a stale binary after
     # a plain `cargo build`, which is the one build you least want to debug with.
     if [ -x "$release" ] && [ -x "$debug" ]; then
