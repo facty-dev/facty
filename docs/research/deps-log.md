@@ -1160,7 +1160,62 @@ Both were probed against the local cluster before the schema committed to them:
 - ltree labels allow `[A-Za-z0-9_]`, so `OPP-1a` becomes `opp_1a`; the projection
   is the only place that rewrite happens, and a test asserts the full path.
 
-## Rust equivalents of LangGraph / pydantic-ai / DSPy — NOT READ (egress blocked)
+## Rust equivalents of LangGraph / pydantic-ai / DSPy — read 2026-12-12
+
+The first attempt at this survey is below the fold and failed: every crates.io
+request returned nothing. The block lifted the same day, so the numbers here are
+read from crates.io and the READMEs from GitHub, and each row names the date it
+was true.
+
+| crate | version | downloads | last release | What it is, in its own words |
+|---|---|---|---|---|
+| `rig` | 0.48.0-rc.1 | 326,396 | 2026-12-12 | "a harness: a Rust library for writing AI agents, and a coding agent built on top of it". One interface over 20+ providers, agents with tools, vector stores, OpenTelemetry GenAI. MIT, pre-1.0, "releases break APIs" |
+| `adk-rust` | 3.0.0 | 63,554 | 2026-11-30 | An Agent Development Kit port: Gemini/OpenAI/Anthropic providers, runners, sessions, workflow agents (sequential, parallel, loop), graph workflows with checkpoints and durable resume, server, auth, eval, guardrails |
+| `swiftide` | 0.34.1 | 87,090 | 2026-12-01 | Metadata only: the README at `main` 404s, so nothing about its API is claimed here |
+| `dspy-rs` | 0.7.3 | 45,704 | 2025-11-14 | A DSPy port; no release for about thirteen months |
+| `llm-chain` | 0.13.0 | 107,734 | 2023-11-15 | Chains and prompts; no release in three years, so it is not a candidate |
+| `kalosm` | 0.4.0 | 26,622 | 2025-02-09 | Local models with agent scaffolding; about twenty-two months stale |
+| `graph-flow` (`rs-graph-llm`) | 0.8.1 | 38,476 | 2026-10-21 | "A type-safe, LangGraph-inspired framework for building complex, interactive, resumable agent workflows": task orchestration, session persistence, conditional routing, human-in-the-loop pauses, and a database-backed session schema |
+
+Read in full: `rig`'s README. Read as headings plus the quoted architecture
+paragraphs: `graph-flow`, `adk-rust`. Not read: their API docs, which is the gap
+that stays open (see below).
+
+What the survey changes, applied against ADR-0026's four criteria:
+
+1. **Deterministic replay from a disk cache.** None of them ships it. `graph-flow`
+   and `adk-rust` persist *session* state (a run resumes where it stopped), which
+   is durable execution, not replay: resuming continues, replaying re-decides.
+   `SenseCache` remains the thing that makes a verdict free the second time.
+2. **Typed output against a schema facty owns.** `rig` has typed extractors;
+   that validates a JSON shape, which is the easy half. The half that matters to
+   a proposal is `OstTree::add_experiment`, which refuses a slice whose measure is
+   empty or whose threshold is not a comparison. No framework replaces that.
+3. **Out of the verdict path.** All four are loops. ADR-0003 §1 keeps loops out of
+   the verdict, so any of them could only ever fill the propose role.
+4. **Win the same slice twice.** Not measured. Nothing has been run.
+
+The one real overlap is **provider abstraction**. `facty-gate/src/sense.rs`
+hardcodes `https://api.mistral.ai/v1/chat/completions` and reads the model from
+`FACTY_MODEL`, so rule 11 (model-agnostic by design, provider choice is config)
+is a promise the code does not keep: switching providers means editing Rust.
+`rig` covers exactly that, and it is the only candidate with a release this month
+and a real user base. It is also pre-1.0 with breaking releases.
+
+So the experiment worth running is narrow: swap `sense.rs`'s single endpoint for
+two providers behind one small trait of facty's own, replay the pinned corpus
+through both, and see whether the verdicts differ. If they do not, the shim is
+ours and stays; if a crate makes that materially cheaper to maintain, that is the
+evidence an adoption decision needs. Reading `rig`'s and `graph-flow`'s API docs
+is the precondition for either.
+
+### Superseded note (kept for the record)
+
+The survey below was attempted earlier the same day and blocked: every crates.io
+request from that session failed with no response, so nothing was adopted on its
+strength and ADR-0026 was written from what the tree already does.
+
+### The blocked attempt (2026-12-12, morning)
 
 Scheduled 2026-12-12 and **not done**: every crates.io request from this session
 failed (no response, not a 4xx), so no version, download count or document for

@@ -7,11 +7,15 @@
 The question: should facty adopt a Rust equivalent of LangGraph, pydantic-ai or
 DSPy to coordinate its model calls?
 
-The survey that would answer it was not done. Every crates.io request from the
-session that asked failed with no response, so no version, document or download
-count for `rig`, `swiftide`, `dspy`, `llm-chain`, `graph-flow`, `kalosm` or
-`adk-rust` was verified (`docs/research/deps-log.md`, "NOT READ"). This ADR
-records the stance and the criteria for changing it, not a comparison.
+The survey is in `docs/research/deps-log.md` ("Rust equivalents … read
+2026-12-12"): versions, download counts and release dates from crates.io, and the
+READMEs of `rig`, `graph-flow` and `adk-rust`. Three things came out of it. The
+two abandoned candidates (`llm-chain`, `kalosm`) are out. The structured-workflow
+frameworks (`graph-flow`, `adk-rust`) persist sessions so a run can resume, which
+is durable execution rather than replay: resuming continues, replaying
+re-decides. And the one real overlap with facty is not coordination at all — it
+is **provider abstraction**: `sense.rs` hardcodes one endpoint, so AGENTS.md rule
+11 ("provider choice is config, not code") is a promise the code does not keep.
 
 What facty already has bears on the question. `facty-gate/src/sense.rs` makes
 typed calls to the model over HTTP with a disk cache keyed by
@@ -46,7 +50,14 @@ needs a framework.**
    (`--max-attempts`, `--max-stalled`, plus the gate and the ontology's
    source-and-tests rule), never the model's own judgement about being done.
 
-5. **A crate is adopted only when it beats the loop on evidence.** The criteria,
+5. **Provider choice is the one overlap worth an experiment.** Not a framework
+   adoption: a shim. Two providers behind one small trait of facty's own, the
+   pinned corpus replayed through both, and the verdicts compared. `rig` covers
+   this today (20+ providers, a release this month, pre-1.0 with breaking
+   releases); whether it is worth the churn is answered by that replay, not by
+   its download count.
+
+6. **A crate is adopted only when it beats the loop on evidence.** The criteria,
    in order: it replays from a disk cache with no network; it validates typed
    output against a schema facty defines; it can be kept out of the verdict path;
    and it wins the same slice twice — once on facty's loop, once on its — on
@@ -58,14 +69,12 @@ needs a framework.**
 - No new dependency today. The primitive to reuse is `SenseCache`: prompt in,
    text out, cached, deterministic on replay, and the one thing every framework
   would have to reimplement anyway.
-- The concrete gap this names: facty calls the model directly to sense, and not
-  to propose. Both loops shell out for proposals. The next slice is a typed,
-  cached proposer (`facty propose`) so authoring a pack or proposing slices for
-  an opportunity does not require an external CLI in the loop.
+- The gap this named — facty calls the model directly to sense, and not to
+  propose — is closed: `facty-gate::propose` and `facty strategy propose-slices`
+  ask the model directly and the tree judges the answer before anybody reads it.
 - DSPy's actual contribution, prompt optimisation against a metric, has a facty
   analogue that is not yet built: the benchmark corpus plus the sensing cache
   can measure a prompt change, and nothing optimises one. That is a later
   experiment, and it is a measurement rather than a dependency.
-- If the egress block is lifted, the survey is a short read at the pinned
-  versions, and this ADR's criteria decide it. The ADR does not need rewriting to
-  add the answer.
+- The provider shim is a slice of its own. Until it lands, a second provider
+  means editing `sense.rs`, and this ADR says so rather than implying otherwise.

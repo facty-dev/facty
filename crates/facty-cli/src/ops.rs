@@ -339,6 +339,43 @@ pub const OPS: &[Op] = &[
         run: ost_spec_derive,
     },
     Op {
+        name: "ost_propose_slices",
+        cli: &["strategy", "propose-slices"],
+        summary: "Ask the model for candidate slices that would test a bet, and let the tree \
+                  judge them: a slice with no measure, or a threshold that is not a comparison, \
+                  is refused before anybody reads it. The answer is pinned by prompt, so asking \
+                  the same question about the same tree replays without a call. Writes nothing. \
+                  Not callable by a model, because it spends a budget.",
+        params: &[
+            Param {
+                name: "solution",
+                description: "The bet's id, as in SOL-1",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "live",
+                description: "Pay for the answer if it is not pinned yet (default false)",
+                required: false,
+                kind: "boolean",
+            },
+            Param {
+                name: "cache",
+                description: "Where pinned answers live (default .facty/claims)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "repo",
+                description: "The checkout holding strategy/tree.json (default: the current directory)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: false,
+        run: ost_propose_slices,
+    },
+    Op {
         name: "ost_experiment_evaluate",
         cli: &["strategy", "experiment-evaluate"],
         summary: "Read an experiment's pass signal from the artifact it names and record met, \
@@ -612,6 +649,15 @@ fn ost_run(args: &Value) -> Result<String, String> {
             run.experiment, run.attempts, run.worktree
         ),
     })
+}
+
+fn ost_propose_slices(args: &Value) -> Result<String, String> {
+    let root = repo_root(args);
+    let cache = optional_arg(args, "cache")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join(".facty/claims"));
+    let live = args.get("live").and_then(Value::as_bool).unwrap_or(false);
+    crate::strategy::propose_slices(&root, &text_arg(args, "solution")?, &cache, live)
 }
 
 fn ost_spec_derive(args: &Value) -> Result<String, String> {
