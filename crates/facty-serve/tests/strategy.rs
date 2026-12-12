@@ -287,3 +287,56 @@ async fn an_unknown_slice_says_so_rather_than_rendering_an_empty_page() {
         .assert_see("EXP-404")
         .assert_see("not a slice");
 }
+
+/// The first step of a slice is a click, not a copy-paste: the spec is derived
+/// from the tree and the ontology, with no model involved, so a button is safe.
+#[tokio::test]
+async fn the_spec_can_be_written_from_the_page() {
+    let dir = scratch("spec-button");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "claims without evidence",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", None)?;
+            tree.add_experiment(
+                "SOL-1",
+                "a veto can be found after the fact",
+                Some("open a review and read why".to_string()),
+                facty_model::ost::PassSignal {
+                    measure: "false rejections".into(),
+                    threshold: facty_model::ost::Threshold::AtMost(0.0),
+                    source: "reviews:blocked".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed a slice");
+    std::fs::create_dir_all(dir.join(".facty")).unwrap();
+    std::fs::write(
+        dir.join(".facty/ontology.json"),
+        r#"{"repo":"t","source":{"path_pattern":"crates/**","language":"rust"},
+            "tests":{"path_pattern":"crates/**/tests/**","framework":"cargo test",
+            "assertion_tokens":["assert!"]},"config":{"path_patterns":["*.md"]},"other":[]}"#,
+    )
+    .unwrap();
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.post("/strategy/slices/EXP-1/spec").await.assert_redirect();
+
+    let spec = std::fs::read_to_string(dir.join("strategy/specs/EXP-1.md")).expect("the spec was written");
+    assert!(spec.starts_with("# EXP-1 — a veto can be found after the fact"));
+    assert!(spec.contains("cargo test"), "the ontology is quoted: {spec}");
+
+    let tree = facty_store::strategy::StrategyStore::open(&dir)
+        .load()
+        .unwrap()
+        .unwrap();
+    assert_eq!(tree.experiments[0].spec.as_deref(), Some("strategy/specs/EXP-1.md"));
+}

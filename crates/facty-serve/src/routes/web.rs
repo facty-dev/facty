@@ -11,6 +11,7 @@ pub fn routes(route: &mut Router) {
     route.post("/strategy/problems", strategy::create_problem);
     route.post("/strategy/bets", strategy::create_bet);
     route.post("/strategy/slices", strategy::create_slice);
+    route.post("/strategy/slices/{id}/spec", strategy::derive_spec);
     route.post("/strategy/slices/{id}/run", strategy::start_run);
     route.post("/strategy/evidence", strategy::attach_evidence);
     route.post("/strategy/evaluate", strategy::evaluate);

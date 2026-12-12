@@ -147,6 +147,13 @@ pub async fn attach_evidence(request: Request) -> laravel::Result<Redirect> {
     Ok(tell(outcome))
 }
 
+/// Write the spec for one slice. No model, no spend: the tree and the
+/// repository's ontology decide every word.
+pub async fn derive_spec(Params(id): Params<String>) -> laravel::Result<Redirect> {
+    let outcome = checkout().and_then(|dir| actions::derive_spec(&dir, &id));
+    Ok(tell(outcome))
+}
+
 #[laravel::input]
 struct RunForm {
     proposer: Option<String>,

@@ -13,9 +13,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::strategy::StrategyStore;
 use facty_gate::Ontology;
 use facty_model::ost::{Experiment, OstTree};
-use facty_store::strategy::StrategyStore;
 
 /// Where specs live, relative to the repository they belong to.
 pub const SPECS: &str = "strategy/specs";

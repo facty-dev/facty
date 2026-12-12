@@ -51,6 +51,15 @@ pub fn add_slice(
     })
 }
 
+/// Derive the slice's spec. Deterministic: the tree and the ontology in, a
+/// document out, no model call, so a button is safe to offer.
+pub fn derive_spec(root: &Path, experiment: &str) -> Result<String, String> {
+    let ontology = root.join(".facty/ontology.json");
+    let wrote = facty_store::spec::derive(root, experiment, &ontology)?;
+    let path = wrote.lines().next().unwrap_or_default();
+    Ok(format!("Derived {path} from the slice and this repository's ontology."))
+}
+
 pub fn attach_evidence(
     root: &Path,
     node: &str,

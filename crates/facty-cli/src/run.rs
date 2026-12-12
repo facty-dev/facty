@@ -54,9 +54,9 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     // A run without a spec is a run without a brief. Derive one first, so the
     // thing the loop works from exists on disk where a person can read it.
     if experiment.spec.is_none() {
-        crate::spec::derive(root, &options.experiment, ontology)?;
+        facty_store::spec::derive(root, &options.experiment, ontology)?;
     }
-    let spec_path = crate::spec::path_for(root, &options.experiment);
+    let spec_path = facty_store::spec::path_for(root, &options.experiment);
     let spec =
         std::fs::read_to_string(&spec_path).map_err(|e| format!("{}: {e}", spec_path.display()))?;
 

@@ -112,6 +112,10 @@
             No spec yet. It is written from this slice's journey and this repository's
             ontology, so it says where code goes before anybody writes any.
         </p>
+        <form method="post" action="/strategy/slices/{{ id }}/spec">
+            {{ csrf_field() }}
+            <button type="submit">Write the spec</button>
+        </form>
     {% endif %}
 </section>
 

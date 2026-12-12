@@ -5,7 +5,8 @@
 //! `.facty/reviews/` so a screen can show it without paying for another run
 //! ([`review`]); the intent tree is a committed artifact at
 //! `strategy/tree.json` ([`strategy`]); a run record is what a code loop did
-//! ([`run`]).
+//! ([`run`]). [`spec`] turns a slice and the repository's ontology into the
+//! document that says what implementing it means.
 //!
 //! ## The case store
 //!
@@ -31,6 +32,7 @@
 pub mod review;
 pub mod run;
 pub mod signal;
+pub mod spec;
 pub mod strategy;
 
 use std::collections::BTreeMap;

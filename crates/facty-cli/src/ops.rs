@@ -618,7 +618,7 @@ fn ost_spec_derive(args: &Value) -> Result<String, String> {
     let ontology = optional_arg(args, "ontology")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(".facty/ontology.json"));
-    crate::spec::derive(&repo_root(args), &text_arg(args, "experiment")?, &ontology)
+    facty_store::spec::derive(&repo_root(args), &text_arg(args, "experiment")?, &ontology)
 }
 
 fn ost_experiment_evaluate(args: &Value) -> Result<String, String> {

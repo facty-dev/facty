@@ -11,7 +11,6 @@ mod mcp;
 mod ops;
 mod render;
 mod run;
-mod spec;
 mod strategy;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -521,7 +520,8 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
         StrategyCmd::Spec {
             experiment,
             ontology,
-        } => spec::derive(root, &experiment, &ontology).map_err(|e| anyhow::anyhow!(e))?,
+        } => facty_store::spec::derive(root, &experiment, &ontology)
+            .map_err(|e| anyhow::anyhow!(e))?,
         StrategyCmd::ExperimentEvaluate { experiment } => {
             let at = jiff::Timestamp::now().to_string();
             strategy::experiment_evaluate(root, &experiment, &at).map_err(|e| anyhow::anyhow!(e))?
