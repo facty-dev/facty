@@ -52,3 +52,34 @@ factory-floor view reads them.
   billing, teams, cloud sync remain future-tier. Postgres here is the
   local single-tenant factory's own operational store, not a
   multi-tenant feature.
+
+## Update (2026-12-12): the abductive model in Postgres, and the format question closed
+
+Two things were settled in practice that this record did not name.
+
+**The judgement projects into Postgres, and the projection is abductive.** A review
+record stays an artifact under `.facty/reviews/`, and the dashboard additionally
+writes `judgement_runs` and `judgement_frames`: one row per review, one per frame,
+with the frame's slots in `hstore` (`claim`, `observed` today). A new slot costs no
+migration, and the claim ledger — which claim fires most, whether evidence ever
+retires it — is one grouped query. That is the same shape ADR-0024 gives a
+judgement on paper: claims, what was observed, survivors. So the abductive model
+is in Postgres at the level a product needs to count it, while git keeps the record
+that replays.
+
+**The ontology format question is closed, by decision.** Standards interop — RDF,
+OWL, SHACL, JSON-LD, Apache Ossie — is out of scope. The
+[spike](../research/spike-portable-ontology-format-2026-12-12.md) found the useful
+part of those specifications is conventions (a closed root, a version pin,
+namespaces, an annotation bag) and that adopting the stack would cost the three
+properties this repository sells: offline replay, byte-level signing and reviewable
+diffs. What the engine needs is its own data model read and judged, not another
+ontology language.
+
+The consequence worth carrying forward: the ontology's induced knowledge has to be
+*typed* before anything can judge with it. Eight Python-era documents in
+`.facty/ontologies/` hold calibrated priors (`{claim, rate, sample, source}`) and
+exemptions (`{claim, scope, source}`) that no code reads, because the Rust shape kept
+four glob fields and dropped the rest. That is the outstanding work on this record's
+own terms — the rules engine reading what the ontology learned — and it is a typing
+job, not a format migration.

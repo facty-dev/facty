@@ -70,16 +70,21 @@ human is the higher-level decision making: *why* something is needed,
 whether it serves the ultimate goals, what to build next. The machine
 owns the integrity of the changeset; the human owns the intent.
 
-## The ontology's format is a portability question, not a semantic one
+## The format question is closed; the typing question is not
 
 The layers above are layers of *knowledge*; the file they land in is a separate
-question, and the one that decides whether a repository that is not facty can read
-what facty knows. The [portable ontology
+question, and it is settled: no RDF, OWL, SHACL or JSON-LD. The [portable ontology
 spike](research/spike-portable-ontology-format-2026-12-12.md) reads Apache Ossie's
 specification and the three standards-compliant alternatives, and finds the useful
-part is conventions rather than a vocabulary: a closed root, a version pin,
-namespaces, an annotation bag. RDF is deliberately out until something needs to
-query rather than read.
+part is conventions rather than a vocabulary — a closed root, a version pin,
+namespaces, an annotation bag — while the stack itself would cost offline replay,
+byte-level signing and reviewable diffs. The decision is recorded in
+[ADR-0021](adr/0021-orchestration-schema-postgres.md).
+
+What is left is the part that changes a verdict: the ontology has to *type* what it
+learned. Eight induced documents hold priors and exemptions — a claim, a rate, a
+sample, the evidence — and no code reads them, because the shape kept four glob
+fields.
 
 ## The persistence layer is measured, not assumed
 

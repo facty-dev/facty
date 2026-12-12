@@ -11,6 +11,12 @@ knows, without giving up deterministic, offline, signed artifacts?
 root, a version pin, namespaces, an open annotation bag. Adopting RDF — or Ossie's
 nouns — is not, and the reasons are structural rather than a matter of effort.
 
+**Settled the same day (PO, 2026-12-12):** standards interop is out of scope. The
+rules engine reading the abductive data model, with Postgres as the relational view,
+is what matters; the format question closes here. Recorded in
+[ADR-0021](../adr/0021-orchestration-schema-postgres.md). Read the rest of
+this note as evidence for that decision rather than as a roadmap.
+
 The finding that changes the shape of the answer: facty's fact is already a triple.
 `{subject, predicate, value, confidence, source, observedAt}` is a statement with
 provenance. What it lacks is not an RDF stack but **names**. `subject: "matter"`,
@@ -190,7 +196,9 @@ hashes files. Compiling keeps all three, the way a lockfile keeps a dependency
 graph while the authored manifest stays readable. The compiled document keeps every
 field name it has today, so the change is a superset and no reader changes.
 
-Migration in five slices, each shippable on its own:
+Migration in five slices, each shippable on its own. The decision of 2026-12-12
+keeps the fourth and drops the rest, so list this as the ordering the work would
+have taken rather than the plan:
 
 1. **Schema and check.** Vendor `docs/schema/ontology.schema.json` (draft 2020-12,
    closed root, version `const`), add `facty ontology check`, and a test that the
@@ -238,22 +246,20 @@ Migration in five slices, each shippable on its own:
 
 ## Recommendation
 
-Adopt the conventions, not the stack. Keep JSON as the wire format, vendor a schema
-with a closed root and a version pin, add `prefixes` and `iri`, introduce the
-authored/compiled split with `facty ontology compile`, and leave RDF behind an
-exporter until something actually queries.
+**What survives the decision above is one slice, and it is the one that changes a
+verdict:** type the knowledge the ontology already learned. `prior {claim, rate,
+sample, source}` and `exemption {claim, scope, source}` come back into the compiled
+document, and a gate claim reads the exemption that matches this changeset — "this
+repository merges docs-only changes without tests, and here is the pull request that
+shows it" is the cheapest evidence a reviewer can be handed. That is the rules engine
+working with the abductive data model, which is the criterion that matters.
 
-The reason to do it now is not tidiness: eight induced documents hold calibrated
-priors and exemptions that no code reads, because the current shape cannot carry
-them. A format that types `prior {claim, rate, sample, source}` and
-`exemption {claim, scope, source}` gets that knowledge back into the gate, where an
-exemption matching a changeset is the cheapest evidence a reviewer can be handed —
-and it makes the document portable as a side effect of making it honest.
+**What is dropped:** the authored YAML, `facty ontology compile`, the schema file,
+`prefixes`, `iri`, and the RDF exporter. If a convention from Ossie costs nothing
+when a field is next touched — a `version` string, an annotation bag — it can ride
+along; nothing waits on it.
 
-Four slices: schema and check; compile; namespaces; the dropped half. The last one
-is the only one that changes a verdict, and it is the one worth scheduling first
-after the schema lands.
-
-The trigger to revisit RDF is concrete: an external tool that needs to *query* the
-ontology, or a customer who needs SPDX or Ossie on the way out. Until then, `export`
-is a smaller thing to build than a graph store is to keep deterministic.
+**What would reopen it:** a consumer that needs to *query* the ontology, or a
+customer who needs SPDX or Ossie on the way out. Until one exists, `export` is a
+smaller thing to build than a graph store is to keep deterministic, and this
+repository's own record (ADR-0021) puts the effort on typing instead.
