@@ -134,6 +134,7 @@ async fn a_committed_tree_becomes_the_same_tree_in_rows(_app: Application) {
         .expect("the slice is projected");
     assert_eq!(slice.statement, "a change names its slice");
     assert_eq!(slice.signal_source, "reviews:ready");
+    assert_eq!(slice.stage, "spike", "a slice is born a spike");
     assert_eq!(slice.threshold_kind, "at-least");
     assert_eq!(slice.threshold_number, Some(1.0));
     assert_eq!(slice.outcome_measured.as_deref(), Some("3"));

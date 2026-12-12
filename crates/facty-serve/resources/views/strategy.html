@@ -214,6 +214,9 @@
     <span><strong>{{ counts.solutions }}</strong> bets</span>
     <span><strong>{{ counts.experiments }}</strong> slices</span>
     <span{% if counts.missed > 0 %} class="flag"{% endif %}><strong>{{ counts.missed }}</strong> missed</span>
+    {% if stage %}
+    <span><strong>{{ stage }}</strong> overall</span>
+    {% endif %}
 </div>
 
 {% if problems | length > 0 %}

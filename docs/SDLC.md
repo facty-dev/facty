@@ -45,6 +45,66 @@ A structured, gated SDLC driven by two AI agents (decision + coding) with human 
 
 ---
 
+## The three diamonds, and the ladder inside the third
+
+The diamonds are not phases that finish. Each one opens out and closes down, and
+the same person moves between them as evidence arrives. What changes between the
+diamonds is the kind of question being answered.
+
+| Diamond | Opens out (diverge) | Closes down (converge) | In the tree |
+|---|---|---|---|
+| 1. Outcome | what is in the way: interviews, incidents, support, sales | the outcome, and the problems worth solving | `goal`, `opportunities` |
+| 2. Solution | what we could do about them: bets, alternatives, vendors | the bets worth testing, and the slice that would falsify each | `solutions`, `experiments` |
+| 3. Delivery | how to build one slice well: options, approaches, unknowns | the approach that survives its evidence | `experiments[].stage` and `.mode` |
+
+The SDLC ladder lives in the third diamond. Each rung is a small diamond of its
+own, so a slice records two things: **how far** it has gone, and **which half of
+the loop** it is in.
+
+| Rung | What it retires | What convergence means |
+|---|---|---|
+| **Spike** | an unknown: a vendor, a dependency, a feasibility question | one option survives; the rest are written off |
+| **Proof of principle** | whether it can work at all | a thin demonstration, with no user-facing test yet |
+| **Proof of concept** | whether it works integrated | deployable, and a user can exercise it |
+| **Minimum viable product** | whether it works in production | the first version real users run |
+
+A slice is born a spike, diverging. `facty strategy experiment-stage` moves the
+rung and `facty strategy experiment-turn` switches the half; both are edits to
+the tree, so both are commits. The dashboard shows the same two facts on the
+slice page and offers both moves.
+
+The product's own rung is the **lowest** one any of its slices has reached. A
+production claim with a spike still open is a claim nobody can defend, so the
+aggregate says what the weakest branch says, and `facty strategy tree` prints it
+per slice.
+
+### The interview that feeds the first two diamonds
+
+The ladder is only as good as the slices fed into it, and those come from the
+two diamonds upstream. Those diamonds are interviews, not documents: a
+questionnaire whose questions are bound to a diamond and a half, and whose
+answers become tree edits a person confirms.
+
+| Diamond | Half | Question, in the shape it has to be answered |
+|---|---|---|
+| 1 | diverge | Who has a problem, and what did they say it costs them? |
+| 1 | converge | Which outcome would we recognise as the problem being gone, and how would we measure it? |
+| 2 | diverge | What are all the ways this could be addressed, including the ones we would not choose? |
+| 2 | converge | Which bet do we make, what does it change, and which slice would falsify it? |
+| 3 | diverge | What would we have to learn before we could build this slice? |
+| 3 | converge | What is the smallest demonstration that retires that unknown? |
+
+The rule for a question is the rule for a slice: it must be answerable, and an
+answer must be able to be wrong. A question that can only be agreed with is a
+survey, not discovery.
+
+`facty interview` is the command that walks this questionnaire (roadmap:
+[docs/discovery/roadmap-mvp-rust.md](discovery/roadmap-mvp-rust.md)). Until it
+lands, the same questions are the create forms on `/strategy`, which is why those
+forms ask for a measure and a threshold rather than a title.
+
+---
+
 ## Phase 1: Discovery (Continuous)
 
 **Goal:** Build an Opportunity Solution Tree (OST) from stakeholder input.

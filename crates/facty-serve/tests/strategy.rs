@@ -388,3 +388,97 @@ async fn starting_a_run_from_the_page_spawns_the_loop_with_the_right_arguments()
         "{recorded}"
     );
 }
+
+/// The ladder is edited from the slice page, and the edit lands in the tree the
+/// CLI reads: one path for a browser and a terminal, as every other edit is.
+#[tokio::test]
+async fn the_browser_can_move_a_slice_up_the_ladder() {
+    let dir = scratch("browser-stage");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the verdict is invisible",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", None)?;
+            tree.add_experiment(
+                "SOL-1",
+                "a verdict can be found again",
+                None,
+                facty_model::ost::PassSignal {
+                    measure: "false rejections".into(),
+                    threshold: facty_model::ost::Threshold::AtMost(0.0),
+                    source: "json:report.json#/misses".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed a slice");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    let page = app.get("/strategy/slices/EXP-1").await;
+    page.assert_ok().assert_see("How far it has gone").assert_see("Spike");
+
+    app.post("/strategy/slices/EXP-1/stage")
+        .form(serde_json::json!({ "experiment": "EXP-1", "stage": "proof-of-concept" }))
+        .await
+        .assert_redirect();
+
+    let tree = facty_store::strategy::StrategyStore::open(&dir)
+        .load()
+        .expect("load")
+        .expect("a tree");
+    assert_eq!(tree.experiments[0].stage, facty_model::ost::Stage::ProofOfConcept);
+    assert_eq!(tree.stage(), Some(facty_model::ost::Stage::ProofOfConcept));
+
+    // And the page reads the new rung back in the words a person reads.
+    app.get("/strategy/slices/EXP-1")
+        .await
+        .assert_ok()
+        .assert_see("Proof of concept");
+}
+
+/// A rung nobody defined is refused, and the tree is left as it was.
+#[tokio::test]
+async fn an_unknown_rung_leaves_the_slice_where_it_was() {
+    let dir = scratch("browser-stage-bad");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the verdict is invisible",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", None)?;
+            tree.add_experiment(
+                "SOL-1",
+                "a verdict can be found again",
+                None,
+                facty_model::ost::PassSignal {
+                    measure: "false rejections".into(),
+                    threshold: facty_model::ost::Threshold::AtMost(0.0),
+                    source: "json:report.json#/misses".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed a slice");
+    let before = std::fs::read_to_string(facty_store::strategy::StrategyStore::open(&dir).path()).expect("read");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+    app.post("/strategy/slices/EXP-1/stage")
+        .form(serde_json::json!({ "experiment": "EXP-1", "stage": "production" }))
+        .await
+        .assert_redirect();
+
+    let after = std::fs::read_to_string(facty_store::strategy::StrategyStore::open(&dir).path()).expect("read");
+    assert_eq!(before, after, "a refused rung leaves the tree as it was");
+}

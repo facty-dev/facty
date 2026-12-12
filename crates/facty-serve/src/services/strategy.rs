@@ -108,6 +108,8 @@ pub async fn sync(root: &Path) -> Result<Synced, String> {
                 journey: &experiment.journey,
                 spec: &experiment.spec,
                 status: experiment.status.as_str(),
+                stage: experiment.stage.as_str(),
+                mode: experiment.mode.as_str(),
                 measure: &experiment.pass_signal.measure,
                 threshold_kind: kind,
                 threshold_number: number,

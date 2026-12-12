@@ -203,6 +203,37 @@ struct EvaluateForm {
     experiment: Option<String>,
 }
 
+#[laravel::input]
+struct StageForm {
+    experiment: Option<String>,
+    stage: Option<String>,
+}
+
+/// Move a slice up or down the ladder from the slice page.
+pub async fn set_stage(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<StageForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::set_stage(
+            &dir,
+            form.experiment.as_deref().unwrap_or_default(),
+            form.stage.as_deref().unwrap_or_default(),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
+struct TurnForm {
+    experiment: Option<String>,
+}
+
+/// Turn the loop: diverging becomes converging, and back.
+pub async fn turn_mode(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<TurnForm>()?;
+    let outcome = checkout().and_then(|dir| actions::turn_mode(&dir, form.experiment.as_deref().unwrap_or_default()));
+    Ok(tell(outcome))
+}
+
 pub async fn evaluate(request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<EvaluateForm>()?;
     let at = jiff::Timestamp::now().to_string();

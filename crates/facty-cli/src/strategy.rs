@@ -61,10 +61,12 @@ fn walk(tree: &OstTree, parent: Option<&str>, depth: usize, out: &mut Vec<String
             ));
             for experiment in tree.experiments_for(&solution.id) {
                 out.push(format!(
-                    "{pad}    {}  {}  [{}] — passes when {} {}",
+                    "{pad}    {}  {}  [{} · {} · {}] — passes when {} {}",
                     experiment.id,
                     experiment.statement,
                     experiment.status.as_str(),
+                    experiment.stage.as_str(),
+                    experiment.mode.as_str(),
                     experiment.pass_signal.threshold.wording(),
                     experiment.pass_signal.measure
                 ));
@@ -168,6 +170,25 @@ pub fn experiment_create(
 /// The reading is mechanical, so this is the one status change that needs no
 /// judgement: the artifact decides. `inconclusive` is a real answer and is left
 /// visible rather than retried into something that looks like a result.
+/// Move a slice to a rung of the ladder.
+///
+/// The rung is a claim about how far the work has gone, so the CLI records it and
+/// leaves the commit to a person, exactly as an edit to the tree does.
+pub fn stage(root: &Path, experiment: &str, stage: &str) -> Result<String, String> {
+    let rung = facty_model::ost::Stage::parse(stage)?;
+    let moved = store(root).edit(|tree| tree.set_stage(experiment, rung))?;
+    Ok(format!("{experiment} is at {}.", moved.wording()))
+}
+
+/// Turn the loop at a slice's current rung.
+pub fn turn_mode(root: &Path, experiment: &str) -> Result<String, String> {
+    let mode = store(root).edit(|tree| tree.turn_mode(experiment))?;
+    Ok(format!(
+        "{experiment} is now {}.",
+        mode.wording().to_lowercase()
+    ))
+}
+
 pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
     let store = StrategyStore::open(root);
     let source = store

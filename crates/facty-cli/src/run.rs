@@ -748,6 +748,8 @@ RS"#;
                 threshold: Threshold::AtMost(0.0),
                 source: String::new(),
             },
+            stage: facty_model::ost::Stage::Spike,
+            mode: facty_model::ost::Mode::Diverge,
             spec: None,
             status: facty_model::ost::ExperimentStatus::Planned,
             outcome: None,

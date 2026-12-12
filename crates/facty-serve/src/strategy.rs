@@ -15,7 +15,7 @@ use std::path::Path;
 
 use facty_model::ost::{
     Evidence, EvidenceKind, Experiment, ExperimentStatus, Goal, GoalStatus, Opportunity, OpportunityStatus, OstTree,
-    Solution, SolutionStatus,
+    Solution, SolutionStatus, Stage,
 };
 use facty_store::review::{ReviewRecord, ReviewStore};
 use facty_store::strategy::StrategyStore;
@@ -35,6 +35,11 @@ pub struct Strategy {
     /// than only what exists.
     pub problems: Vec<ProblemView>,
     pub counts: Counts,
+    /// The rung the product has reached: the lowest one any slice has reached,
+    /// in words. Absent when the tree states no slices.
+    pub stage: Option<String>,
+    /// How many slices sit on each rung, spike first, empty rungs left out.
+    pub stages: Vec<StageCount>,
     /// Every problem, as a flat list, so a form can offer them by name rather
     /// than asking a person to type an id.
     pub choices: Vec<Choice>,
@@ -100,6 +105,15 @@ pub struct ExperimentView {
     pub journey: Option<String>,
     pub status: String,
     pub tone: &'static str,
+    /// How far the slice has gone, in the words a person reads: "Spike",
+    /// "Proof of principle", "Proof of concept", "Minimum viable product".
+    pub stage: String,
+    /// The same rung as the file spells it, so a form can submit it.
+    pub stage_word: String,
+    /// Which half of the loop it is in, in words: "Diverging" or "Converging".
+    pub mode: String,
+    /// The half it would move to, in words, so the button says what it does.
+    pub mode_next: String,
     /// The measure, the threshold and where the value is read from, in one
     /// sentence a person can check.
     pub signal: String,
@@ -145,6 +159,33 @@ pub struct EvidenceView {
     pub note: Option<String>,
     /// Where the evidence can be followed, when it can.
     pub href: Option<String>,
+}
+
+/// One rung of the ladder, with how many slices are on it.
+#[derive(Serialize, Clone)]
+pub struct StageCount {
+    pub wording: String,
+    pub count: usize,
+}
+
+/// One rung, as a form offers it.
+#[derive(Serialize, Clone)]
+pub struct StageOption {
+    pub word: String,
+    pub wording: String,
+    pub selected: bool,
+}
+
+/// The ladder, for a form, with the slice's own rung marked.
+pub fn stage_options(current: Stage) -> Vec<StageOption> {
+    [Stage::Spike, Stage::ProofOfPrinciple, Stage::ProofOfConcept, Stage::Mvp]
+        .into_iter()
+        .map(|rung| StageOption {
+            word: rung.as_str().to_string(),
+            wording: rung.wording().to_string(),
+            selected: rung == current,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -249,6 +290,15 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
             })
             .collect(),
         counts,
+        stage: tree.stage().map(|rung| rung.wording().to_string()),
+        stages: tree
+            .stages()
+            .into_iter()
+            .map(|(rung, count)| StageCount {
+                wording: rung.wording().to_string(),
+                count,
+            })
+            .collect(),
         root: root.display().to_string(),
     }
 }
@@ -345,6 +395,10 @@ fn experiment_view(
         statement: experiment.statement.clone(),
         journey: experiment.journey.clone(),
         status: experiment.status.as_str().to_string(),
+        stage: experiment.stage.wording().to_string(),
+        stage_word: experiment.stage.as_str().to_string(),
+        mode: experiment.mode.wording().to_string(),
+        mode_next: experiment.mode.other().wording().to_string(),
         tone: match experiment.status {
             ExperimentStatus::Met => "ok",
             ExperimentStatus::Missed => "bad",
@@ -493,6 +547,8 @@ mod tests {
                     threshold: Threshold::AtMost(0.0),
                     source: "calibration report".into(),
                 },
+                stage: Stage::ProofOfConcept,
+                mode: facty_model::ost::Mode::Converge,
                 spec: None,
                 status: ExperimentStatus::Missed,
                 outcome: None,
@@ -736,6 +792,8 @@ pub struct SlicePage {
     pub running: bool,
     /// Where the run's own output goes, when a run is going.
     pub log: Option<String>,
+    /// The ladder, with this slice's rung marked, so a person can move it.
+    pub stages: Vec<StageOption>,
     /// What to do next, in order. Empty means the slice is where it should be.
     pub next: Vec<NextStep>,
     pub root: String,
@@ -785,6 +843,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         },
         running: false,
         log: None,
+        stages: Vec::new(),
         next: Vec::new(),
         root: root.display().to_string(),
     };
@@ -804,6 +863,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         page.problem = Some(format!("{id} is not a slice in this tree"));
         return page;
     };
+    page.stages = stage_options(experiment.stage);
 
     let records = ReviewStore::open(root).list().unwrap_or_default();
     let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();

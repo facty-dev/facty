@@ -82,6 +82,23 @@ pub fn attach_evidence(
     })
 }
 
+/// Move a slice to a rung of the ladder.
+///
+/// The edit is a person's: the tree keeps the rung, and a move down is a move
+/// the tree records rather than hides. Nothing here decides the stage — that is
+/// the whole point of it being an edit with a commit message.
+pub fn set_stage(root: &Path, experiment: &str, stage: &str) -> Result<String, String> {
+    let stage = facty_model::ost::Stage::parse(stage)?;
+    let moved = store(root).edit(|tree| tree.set_stage(experiment, stage))?;
+    Ok(format!("{experiment} is now at {}.", moved.wording()))
+}
+
+/// Turn the loop at the slice's current rung.
+pub fn turn_mode(root: &Path, experiment: &str) -> Result<String, String> {
+    let mode = store(root).edit(|tree| tree.turn_mode(experiment))?;
+    Ok(format!("{experiment} is now {}.", mode.wording().to_lowercase()))
+}
+
 /// Read the experiment's signal and record what it said. `at` is passed in so
 /// the caller decides what clock a record is stamped with.
 pub fn evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {

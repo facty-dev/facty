@@ -1179,3 +1179,17 @@ Before any adoption, the plan is: read the candidate's docs at the pinned
 version, then run the same slice twice — once on facty's own loop, once on the
 candidate's — and compare on replayability, token cost and failure modes. A
 survey from memory is not evidence.
+
+## `cargo test --workspace` is not the gate's test command (2026-12-12)
+
+`minijinja` (pulled in by `laravel-rust`'s view layer) enables
+`serde_json/preserve_order`. Feature unification is additive and workspace-wide,
+so running `cargo test --workspace` **including** `facty-serve` flips the key
+order of every `serde_json::Value` in the same build, and
+`crates/facty-gate/tests/decision_snapshots.rs` then fails on a diff that is only
+reordering: the decisions themselves are unchanged.
+
+This is exactly why `cargo xtask test` runs `--workspace --exclude facty-serve`,
+and why the dashboard has its own command. Use those two. If a gate snapshot ever
+fails on key order alone, check how the tests were invoked before touching the
+snapshot.

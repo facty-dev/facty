@@ -270,6 +270,8 @@ mod tests {
                     threshold: Threshold::AtMost(0.0),
                     source: "reviews:blocked".into(),
                 },
+                stage: facty_model::ost::Stage::Spike,
+                mode: facty_model::ost::Mode::Diverge,
                 spec: None,
                 status: facty_model::ost::ExperimentStatus::Planned,
                 outcome: None,

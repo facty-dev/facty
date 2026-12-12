@@ -349,6 +349,19 @@ enum StrategyCmd {
         /// The experiment id
         experiment: String,
     },
+    /// Turn the loop at a slice's rung: diverge becomes converge, and back
+    ExperimentTurn {
+        /// The experiment id
+        experiment: String,
+    },
+    /// Move a slice along the ladder: spike, proof-of-principle,
+    /// proof-of-concept, mvp
+    ExperimentStage {
+        /// The experiment id
+        experiment: String,
+        /// The rung it has reached
+        stage: String,
+    },
     /// Attach evidence to any node
     EvidenceAttach {
         /// The node id: GOAL-1, OPP-2, SOL-1, EXP-3
@@ -527,6 +540,12 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             let ontology = ontology.unwrap_or_else(|| root.join(".facty/ontology.json"));
             facty_store::spec::derive(root, &experiment, &ontology)
                 .map_err(|e| anyhow::anyhow!(e))?
+        }
+        StrategyCmd::ExperimentTurn { experiment } => {
+            strategy::turn_mode(root, &experiment).map_err(|e| anyhow::anyhow!(e))?
+        }
+        StrategyCmd::ExperimentStage { experiment, stage } => {
+            strategy::stage(root, &experiment, &stage).map_err(|e| anyhow::anyhow!(e))?
         }
         StrategyCmd::ExperimentEvaluate { experiment } => {
             let at = jiff::Timestamp::now().to_string();

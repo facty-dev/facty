@@ -86,6 +86,13 @@ pub struct StrategyExperiment {
     pub spec: Option<String>,
     pub status: String,
 
+    /// How far the slice has gone: `spike`, `proof-of-principle`,
+    /// `proof-of-concept` or `mvp`. The ladder is `facty_model::ost::Stage`; the
+    /// column holds its word, so a screen and a file agree on the spelling.
+    pub stage: String,
+    /// Which half of the loop it is in at that rung: `diverge` or `converge`.
+    pub mode: String,
+
     /// `pass_signal.measure`, in words.
     pub measure: String,
     /// `pass_signal.threshold`, kept as its kind plus one populated value, so

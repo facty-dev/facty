@@ -24,7 +24,10 @@
             <span class="muted">({{ solution_id }})</span>.
         </p>
     </div>
-    <span class="tag {{ experiment.tone }} big">{{ experiment.status }}</span>
+    <div class="slice-tags">
+        <span class="tag {{ experiment.tone }} big">{{ experiment.status }}</span>
+        <span class="tag mute big">{{ experiment.stage }} · {{ experiment.mode }}</span>
+    </div>
 </div>
 
 {% if experiment.journey %}
@@ -101,6 +104,33 @@
     <p class="note ok">Nothing is waiting on this slice: it is built, judged and measured.</p>
 </section>
 {% endif %}
+
+<section>
+    <h2>How far it has gone</h2>
+    <p class="where">
+        A slice starts as a spike, retires an unknown, and climbs from there:
+        a proof of principle shows the feasibility, a proof of concept adds the
+        integration and the user-facing tests, and a minimum viable product is
+        the first version in production. The rung is a claim about how far the
+        work has gone, so moving it is a commit.
+    </p>
+    <form method="post" action="/strategy/slices/{{ id }}/stage" class="inline">
+        {{ csrf_field() }}
+        <input type="hidden" name="experiment" value="{{ id }}">
+        <label for="stage">Rung</label>
+        <select id="stage" name="stage">
+            {% for rung in stages %}
+            <option value="{{ rung.word }}"{% if rung.selected %} selected{% endif %}>{{ rung.wording }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit">Move it</button>
+    </form>
+    <form method="post" action="/strategy/slices/{{ id }}/turn" class="inline">
+        {{ csrf_field() }}
+        <input type="hidden" name="experiment" value="{{ id }}">
+        <button type="submit">Switch to {{ experiment.mode_next }}</button>
+    </form>
+</section>
 
 <section>
     <h2>The spec</h2>

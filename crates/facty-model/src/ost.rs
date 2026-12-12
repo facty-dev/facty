@@ -323,6 +323,138 @@ pub struct Solution {
     pub evidence: Vec<Evidence>,
 }
 
+/// How far a slice has gone, from de-risking to production.
+///
+/// The rungs are the vocabulary product development already uses, in order. A
+/// **spike** retires an unknown — a vendor, a dependency, a feasibility question
+/// — with code meant to be thrown away. A **proof of principle** shows the
+/// feasibility in a thin demonstration, without the user-facing tests. A
+/// **proof of concept** adds the integration, deployability and testability a
+/// user could exercise. A **minimum viable product** is the first version tested
+/// in a production setting.
+///
+/// A rung is a claim about how far the work has gone, so it is set by a person
+/// and justified by the slice's evidence. [`OstTree::stage`] reads the aggregate:
+/// the product has reached the rung its least advanced slice has reached, because
+/// a production claim with a spike still open is not one.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stage {
+    /// An unknown being retired. Code here is allowed to be thrown away.
+    #[default]
+    Spike,
+    /// Feasibility shown thinly, with no user-facing test yet.
+    ProofOfPrinciple,
+    /// Integrated enough to deploy, and testable by a user.
+    ProofOfConcept,
+    /// The first version in a production setting.
+    Mvp,
+}
+
+impl Stage {
+    /// The word the JSON carries. One spelling, so a file and a screen agree.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Stage::Spike => "spike",
+            Stage::ProofOfPrinciple => "proof-of-principle",
+            Stage::ProofOfConcept => "proof-of-concept",
+            Stage::Mvp => "mvp",
+        }
+    }
+
+    /// The rung in the words a person reads.
+    pub fn wording(&self) -> &'static str {
+        match self {
+            Stage::Spike => "Spike",
+            Stage::ProofOfPrinciple => "Proof of principle",
+            Stage::ProofOfConcept => "Proof of concept",
+            Stage::Mvp => "Minimum viable product",
+        }
+    }
+
+    /// The rung above this one, or this one at the top. Climbing stops at the
+    /// last rung instead of inventing a next one.
+    pub fn next(&self) -> Stage {
+        match self {
+            Stage::Spike => Stage::ProofOfPrinciple,
+            Stage::ProofOfPrinciple => Stage::ProofOfConcept,
+            Stage::ProofOfConcept | Stage::Mvp => Stage::Mvp,
+        }
+    }
+
+    /// Parse the word a person or a script writes. The error lists the
+    /// vocabulary, because a caller that guessed needs the options.
+    pub fn parse(text: &str) -> Result<Stage, String> {
+        match text.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "spike" => Ok(Stage::Spike),
+            "proof-of-principle" | "pop" | "principle" => Ok(Stage::ProofOfPrinciple),
+            "proof-of-concept" | "poc" | "concept" => Ok(Stage::ProofOfConcept),
+            "mvp" | "minimum-viable-product" => Ok(Stage::Mvp),
+            other => Err(format!(
+                "{other:?} is not a stage; use spike, proof-of-principle, proof-of-concept or mvp"
+            )),
+        }
+    }
+}
+
+/// Which half of the loop a slice is in.
+///
+/// Every rung on the ladder is a diamond, not a step: the work first opens out
+/// (options, vendors, approaches, unknowns) and then closes down (this one, on
+/// this evidence). A slice that reports a stage without reporting which half it
+/// is in hides the half where the cost is — an open spike and a converging spike
+/// are different conversations.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Opening out: options, alternatives, unknowns worth retiring.
+    #[default]
+    Diverge,
+    /// Closing down: the one that survives the evidence.
+    Converge,
+}
+
+impl Mode {
+    /// The word the JSON carries.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Mode::Diverge => "diverge",
+            Mode::Converge => "converge",
+        }
+    }
+
+    /// The half in the words a person reads.
+    pub fn wording(&self) -> &'static str {
+        match self {
+            Mode::Diverge => "Diverging",
+            Mode::Converge => "Converging",
+        }
+    }
+
+    /// The other half. A loop that cannot turn is a queue.
+    pub fn other(&self) -> Mode {
+        match self {
+            Mode::Diverge => Mode::Converge,
+            Mode::Converge => Mode::Diverge,
+        }
+    }
+
+    /// Parse the word a person or a script writes.
+    pub fn parse(text: &str) -> Result<Mode, String> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "diverge" | "diverging" | "explore" | "exploring" => Ok(Mode::Diverge),
+            "converge" | "converging" | "exploit" | "exploiting" => Ok(Mode::Converge),
+            other => Err(format!(
+                "{other:?} is not a half of the loop; use diverge or converge"
+            )),
+        }
+    }
+}
+
 /// One vertical slice, stated so that it can fail.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -337,6 +469,13 @@ pub struct Experiment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub journey: Option<String>,
     pub pass_signal: PassSignal,
+    /// How far this slice has gone on the ladder from spike to production. A
+    /// slice is born a spike: the first thing a slice does is retire an unknown.
+    #[serde(default)]
+    pub stage: Stage,
+    /// Which half of the loop the slice is in, at that rung.
+    #[serde(default)]
+    pub mode: Mode,
     /// The derived code spec, once one exists. Absent means nobody has turned
     /// this experiment into work yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -650,6 +789,8 @@ impl OstTree {
             statement: statement.trim().to_string(),
             journey,
             pass_signal,
+            stage: Stage::Spike,
+            mode: Mode::Diverge,
             spec: None,
             status: ExperimentStatus::Planned,
             outcome: None,
@@ -763,6 +904,75 @@ impl OstTree {
         Ok(status)
     }
 
+    /// Move a slice to a rung of the ladder.
+    ///
+    /// The edit is a person's, not a rule's: a stage is a claim about how far the
+    /// work has gone, and moving it is worth a commit. Moving down is allowed
+    /// and recorded, because a proof of concept that fails integration is back
+    /// at a proof of principle, and a tree that could not say so would lie.
+    pub fn set_stage(&mut self, experiment: &str, stage: Stage) -> Result<Stage, String> {
+        let target = self
+            .experiments
+            .iter_mut()
+            .find(|e| e.id == experiment)
+            .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+        target.stage = stage;
+        Ok(stage)
+    }
+
+    /// Turn the loop at the slice's current rung: diverging becomes converging
+    /// and back. This is what "each rung has two halves" means in the artifact.
+    pub fn turn_mode(&mut self, experiment: &str) -> Result<Mode, String> {
+        let target = self
+            .experiments
+            .iter_mut()
+            .find(|e| e.id == experiment)
+            .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+        target.mode = target.mode.other();
+        Ok(target.mode)
+    }
+
+    /// How many slices are opening out and how many are closing down.
+    pub fn modes(&self) -> (usize, usize) {
+        let diverging = self
+            .experiments
+            .iter()
+            .filter(|e| e.mode == Mode::Diverge)
+            .count();
+        (diverging, self.experiments.len() - diverging)
+    }
+
+    /// The rung the product has reached: the lowest one any slice has reached.
+    ///
+    /// This is deliberately the floor rather than the average or the best slice:
+    /// a production claim with a spike still open is a claim nobody can defend.
+    /// `None` when the tree states no slices at all, which is not the same as a
+    /// tree whose slices are all spikes.
+    pub fn stage(&self) -> Option<Stage> {
+        self.experiments.iter().map(|e| e.stage).min()
+    }
+
+    /// How many slices sit on each rung, spike first, with the empty rungs left
+    /// out so a screen shows what exists rather than a row of zeroes.
+    pub fn stages(&self) -> Vec<(Stage, usize)> {
+        let rungs = [
+            Stage::Spike,
+            Stage::ProofOfPrinciple,
+            Stage::ProofOfConcept,
+            Stage::Mvp,
+        ];
+        rungs
+            .into_iter()
+            .map(|rung| {
+                (
+                    rung,
+                    self.experiments.iter().filter(|e| e.stage == rung).count(),
+                )
+            })
+            .filter(|(_, count)| *count > 0)
+            .collect()
+    }
+
     /// The committed artifact shape: `@type` on the tree and on every node,
     /// matching the rest of the artifact model. Attached at the boundary, so
     /// the structs carry content and the discriminator is written once, here.
@@ -852,11 +1062,116 @@ mod tests {
             statement: "a change that adds a test is judged cleanly".into(),
             journey: Some("open a pull request, see a verdict".into()),
             pass_signal: signal(),
+            stage: Stage::Spike,
+            mode: Mode::Diverge,
             spec: None,
             status: ExperimentStatus::Planned,
             outcome: None,
             evidence: Vec::new(),
         }
+    }
+
+    /// A slice is born a spike: the first thing it does is retire an unknown, so
+    /// a new one cannot claim more than that.
+    #[test]
+    fn a_new_slice_is_a_spike() {
+        let mut tree = tree();
+        let id = tree
+            .add_experiment("SOL-1", "a slice can be stated", None, signal())
+            .expect("a slice");
+        let experiment = tree
+            .experiments
+            .iter()
+            .find(|e| e.id == id)
+            .expect("it exists");
+        assert_eq!(experiment.stage, Stage::Spike);
+    }
+
+    /// The aggregate is the floor, not the best slice: a production claim with a
+    /// spike still open is one nobody can defend.
+    #[test]
+    fn the_product_reaches_only_as_far_as_its_least_advanced_slice() {
+        let mut tree = tree();
+        let added = tree
+            .add_experiment("SOL-1", "the second slice", None, signal())
+            .expect("a slice");
+
+        // The fixture's own slice climbs, and the new one does not.
+        tree.set_stage("EXP-1", Stage::ProofOfConcept).expect("set");
+        tree.set_stage(&added, Stage::ProofOfPrinciple)
+            .expect("set");
+
+        assert_eq!(tree.stage(), Some(Stage::ProofOfPrinciple));
+        assert_eq!(
+            tree.stages(),
+            vec![(Stage::ProofOfPrinciple, 1), (Stage::ProofOfConcept, 1)],
+            "the rungs with slices, in order"
+        );
+    }
+
+    /// A tree with no slices states no stage. That is not the same answer as a
+    /// tree whose slices are all spikes.
+    #[test]
+    fn a_tree_with_no_slices_has_no_stage() {
+        let tree = OstTree::default();
+        assert_eq!(tree.stage(), None);
+        assert_eq!(tree.stages(), Vec::new());
+    }
+
+    /// Old trees predate the ladder, and a missing stage reads as the rung
+    /// everything starts on rather than as a parse failure.
+    #[test]
+    fn a_tree_without_a_stage_reads_as_a_spike() {
+        let json = r#"{"id":"EXP-1","solution":"SOL-1","statement":"s","passSignal":{"measure":"m","threshold":{"atLeast":1.0},"source":"a"},"status":"planned"}"#;
+        let experiment: Experiment = serde_json::from_str(json).expect("it parses");
+        assert_eq!(experiment.stage, Stage::Spike);
+    }
+
+    /// A missed rung is recorded, not silently undone: moving a slice down the
+    /// ladder is an edit, and the tree keeps it.
+    #[test]
+    fn a_slice_can_come_back_down_the_ladder() {
+        let mut tree = tree();
+        tree.set_stage("EXP-1", Stage::Mvp).expect("up");
+        assert_eq!(tree.stage(), Some(Stage::Mvp));
+        tree.set_stage("EXP-1", Stage::ProofOfPrinciple)
+            .expect("down");
+        assert_eq!(tree.stage(), Some(Stage::ProofOfPrinciple));
+    }
+
+    /// Every rung is a diamond: the loop turns at the rung, and turning twice
+    /// comes back rather than getting stuck.
+    #[test]
+    fn a_rung_has_two_halves_and_they_turn() {
+        let mut tree = tree();
+        assert_eq!(tree.modes(), (1, 0), "a new slice is opening out");
+        assert_eq!(tree.turn_mode("EXP-1"), Ok(Mode::Converge));
+        assert_eq!(tree.modes(), (0, 1));
+        assert_eq!(tree.turn_mode("EXP-1"), Ok(Mode::Diverge));
+    }
+
+    /// A tree written before the halves existed reads as diverging, which is the
+    /// half every slice starts in.
+    #[test]
+    fn a_tree_without_a_mode_reads_as_diverging() {
+        let json = r#"{"id":"EXP-1","solution":"SOL-1","statement":"s","passSignal":{"measure":"m","threshold":{"atLeast":1.0},"source":"a"},"status":"planned"}"#;
+        let experiment: Experiment = serde_json::from_str(json).expect("it parses");
+        assert_eq!(experiment.mode, Mode::Diverge);
+    }
+
+    /// The words a screen reads and the word the JSON carries are one source.
+    #[test]
+    fn every_stage_parses_from_its_own_word() {
+        for stage in [
+            Stage::Spike,
+            Stage::ProofOfPrinciple,
+            Stage::ProofOfConcept,
+            Stage::Mvp,
+        ] {
+            assert_eq!(Stage::parse(stage.as_str()).as_ref(), Ok(&stage));
+            assert!(!stage.wording().is_empty());
+        }
+        assert!(Stage::parse("production").is_err());
     }
 
     fn tree() -> OstTree {

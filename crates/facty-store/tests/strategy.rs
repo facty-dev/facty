@@ -62,6 +62,8 @@ fn tree() -> OstTree {
                 threshold: Threshold::AtMost(0.0),
                 source: "the replay test".into(),
             },
+            stage: facty_model::ost::Stage::Spike,
+            mode: facty_model::ost::Mode::Diverge,
             spec: None,
             status: ExperimentStatus::Planned,
             outcome: None,
