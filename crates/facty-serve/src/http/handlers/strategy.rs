@@ -44,6 +44,26 @@ pub async fn slice_json(Params(id): Params<String>) -> Json<crate::strategy::Sli
     Json(page)
 }
 
+/// A node and everything under it, read from the projection.
+///
+/// The branch is one indexed Postgres query
+/// ([`crate::services::strategy::subtree`]): the dashboard's own tree is a file
+/// it parses whole, but a client asking about one branch should not have to load
+/// every node to answer, and the answer is the vertical slice — problems, bets
+/// and slices together.
+pub async fn subtree_json(Params(id): Params<String>) -> laravel::Result<Json<serde_json::Value>> {
+    let rows = crate::services::strategy::subtree(&id)
+        .await
+        .map_err(|e| laravel::abort_with(503, format!("the projection is not readable: {e}")))?;
+    if rows.is_empty() {
+        return Err(laravel::abort_with(
+            404,
+            format!("{id} is not in the projection; run facty:sync after editing the tree"),
+        ));
+    }
+    Ok(Json(serde_json::json!({ "id": id, "nodes": rows })))
+}
+
 /// Where a write lands: back on the page that carries the form.
 fn tell(message: Result<String, String>) -> Redirect {
     match message {

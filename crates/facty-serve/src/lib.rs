@@ -11,6 +11,7 @@ pub mod root;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+pub mod services;
 pub mod strategy;
 pub mod strategy_actions;
 pub mod testing;

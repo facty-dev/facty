@@ -273,6 +273,7 @@ cargo xtask adopt <checkout> [--remote owner/repo]
 
 # The dashboard (crates/facty-serve)
 cargo xtask serve db / migrate / run / test / stop
+cargo xtask serve sync            # project the tree and the review records into Postgres
 
 # Assets and the git-native pipeline
 cargo xtask asset init / status / sync

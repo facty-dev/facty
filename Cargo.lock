@@ -1024,6 +1024,7 @@ dependencies = [
  "jiff 1.1.1",
  "laravel-rust",
  "mimalloc",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror",

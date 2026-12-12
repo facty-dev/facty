@@ -11,4 +11,5 @@ pub fn routes(route: &mut Router) {
     route.get("/reviews/{key}/{number}", reviews::show_json);
     route.get("/strategy", strategy::json);
     route.get("/strategy/slices/{id}", strategy::slice_json);
+    route.get("/strategy/problems/{id}", strategy::subtree_json);
 }

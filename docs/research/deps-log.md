@@ -1089,3 +1089,93 @@ Both are independent of the complexity score and predate it.
 
 Either defect produces a false `unparseable-changeset`, which is a false block —
 the error class the roadmap's acceptance criterion exists to forbid.
+
+## `laravel-rust` 0.3.0 — migrations, schema, models (read 2026-12-12)
+
+The 2026-12-11 read left `migrations`, `schema`, `models` and
+`model-relationships` known only by heading, and ADR-0021's schema needed them.
+They ship version-matched inside the crate (`docs/*.md` in
+`~/.cargo/registry/src/*/laravel-rust-0.3.0/`), which is the same text the site
+renders, so these were read locally at the pinned version.
+
+Read in full: `migrations.md`, and the sections of `schema.md`, `models.md`,
+`model-relationships.md` and `queries.md` below. Read in the source, because the
+docs do not cover them: `db/schema/blueprint.rs` (the column and index API),
+`db/schema/inspect.rs` (`columns`, `indexes`, `foreign_keys`), `db/query.rs`
+(`select_as`, `statement`), `db.rs` (`transaction`, `default_connection`).
+
+Facts that touch our code:
+
+- **Migrations are Rust files registered by macro.** `db::migrations!(fn
+  migrations = "database/migrations")` in `src/app.rs`, plus `build.rs`
+  re-running on the directory. Each file is `pub async fn migrate(tx: &mut
+  Transaction<'_>) -> laravel::Result<()>`. A migration *may* run queries, which
+  is how the two extensions are created.
+- **`create extension` needs no superuser for a trusted extension** (ltree,
+  hstore). Verified against the local Postgres 17: both created inside a
+  migration transaction, in the per-test databases `refresh_database` builds.
+- **The schema builder has no ltree or hstore column type.** `Type` covers
+  integers, `string`/`text`, `json`/`jsonb`, `uuid`/`ulid`, `vector`, `geometry`,
+  enums, timestamps. An extension type needs `alter table … add column` as raw
+  SQL in the same migration, which is why `judgement_frames.slots` is added by
+  hand.
+- **`foreign(..).references(..)` accepts `.deferrable()`**, and Postgres is the
+  only driver that honours it. That is what lets a self-referencing parent column
+  be a foreign key while the tree is written in any order.
+- **`#[model]` infers table, key and columns by convention** (`BlogPost` →
+  `blog_posts`, the `id` field is the key, `#[key]` moves it, `#[model(table =
+  "…")]` overrides). Key types: integers are database-assigned, `Uuid`/`Ulid`
+  are generated, `String` must be supplied — which is what a `EXP-1`-style
+  artifact id needs.
+- **A model's field type set is closed**: integers, floats, `Decimal`, `bool`,
+  `String`, `Vec<u8>`, `Timestamp`, `civil::*`, `Uuid`/`Ulid`, `IpAddr`,
+  `Json<T>`/`serde_json::Value`, `#[derive(Enum)]`, `Vector`, `Encrypted<T>`,
+  `PasswordHash`, `RememberToken`. **There is no map of strings to strings**, so
+  an `hstore` column cannot be a model field. Model queries also select every
+  column, so an undecodable column on the table breaks every model read of it.
+  → a table carrying an extension-typed column is read with `db::FromRow` over an
+  explicit column list instead.
+- **Relations are attributes**: `#[belongs_to] pub user: BelongsTo<User>`,
+  `#[has_many] pub posts: HasMany<Post>`, with `foreign_key`/`owner_key`
+  overrides, and `BelongsTo<Option<User>>` when the key is nullable.
+- **`db::transaction(async |tx| …)` makes every query-builder call inside it
+  join the transaction.** So the projection writes with `create!` and `db::table`
+  and still commits or rolls back as one.
+- **`db::query!` binds `{name}` from scope; it rejects `?`** anywhere in the
+  string, which collides with hstore's `?` existence operator. Use
+  `slots->'key' is not null` instead. Trailing `name = value` bindings are not
+  part of the macro; bind a local first.
+- **A cast in a `UNION`'s `ORDER BY` is rejected** ("only result column names can
+  be used"). Wrap the union in a subquery and order outside it — that is the
+  shape `services/strategy.rs::subtree` uses.
+
+## ltree + hstore for the intent tree (probed 2026-12-12)
+
+Both were probed against the local cluster before the schema committed to them:
+
+- `create index … using gist ((path::ltree))` on a `text` column is accepted, and
+  `path::ltree <@ 'goal_1.opp_1'::ltree` returns the descendants — so the column
+  stays text (a model read decodes it) while the query is indexed.
+- `text::ltree` is immutable, which is why the expression index is allowed at all.
+- ltree labels allow `[A-Za-z0-9_]`, so `OPP-1a` becomes `opp_1a`; the projection
+  is the only place that rewrite happens, and a test asserts the full path.
+
+## Rust equivalents of LangGraph / pydantic-ai / DSPy — NOT READ (egress blocked)
+
+Scheduled 2026-12-12 and **not done**: every crates.io request from this session
+failed (no response, not a 4xx), so no version, download count or document for
+`rig`, `swiftide`, `dspy`, `llm-chain`, `graph-flow`, `kalosm` or `adk-rust` was
+verified. Nothing may be adopted on the strength of this entry.
+
+What can be said without the docs, and is therefore all that ADR-0026 relies on:
+facty already ships the two pieces those frameworks sell — a typed, cached model
+call (`facty-gate/src/sense.rs`, `ureq`, cache keyed by
+`sha256("<backend>|text|<prompt>")`) and a deterministic coordinator that owns the
+state machine (`facty-engine`, plus the claim ledger in `facty-gate::decide`).
+The loop *around* the model is a pluggable external command in both
+`facty-author` and `facty run`, so neither is coupled to a framework.
+
+Before any adoption, the plan is: read the candidate's docs at the pinned
+version, then run the same slice twice — once on facty's own loop, once on the
+candidate's — and compare on replayability, token cost and failure modes. A
+survey from memory is not evidence.

@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::reviews::{self, ReviewCard, ReviewRow};
 use crate::root;
+use crate::services::judgement::{self, ClaimRow};
 
 /// The list, newest first, with the repository it was read from.
 #[derive(Serialize)]
@@ -19,6 +20,11 @@ pub struct Index {
     pub count: usize,
     pub root: String,
     pub problem: Option<String>,
+    /// Every claim the gate has evaluated, counted across the reviews that were
+    /// projected. Empty until `facty:sync` has run, which the page says plainly
+    /// instead of showing a confident zero.
+    pub claims: Vec<ClaimRow>,
+    pub claims_note: Option<String>,
 }
 
 fn index_data() -> Index {
@@ -34,15 +40,38 @@ fn index_data() -> Index {
         rows,
         root,
         problem,
+        claims: Vec::new(),
+        claims_note: None,
     }
 }
 
+/// Add the claim counts, and say why they are missing when they are.
+///
+/// A review record is an artifact the gate wrote; the counts come from the
+/// projection of those records. An empty projection with records on disk is not
+/// "nothing blocks us" — it is a projection nobody has refreshed, and the page
+/// has to tell the two apart.
+async fn with_claims(mut data: Index) -> Index {
+    match judgement::claims().await {
+        Ok(claims) if !claims.is_empty() => data.claims = claims,
+        Ok(_) if data.count > 0 => {
+            data.claims_note = Some(
+                "The verdicts on disk have not been counted yet. Run `cargo xtask serve sync` and this table fills from the projection."
+                    .to_string(),
+            )
+        }
+        Ok(_) => {}
+        Err(e) => data.claims_note = Some(format!("The claim counts could not be read: {e}")),
+    }
+    data
+}
+
 pub async fn index() -> View {
-    view("reviews", index_data())
+    view("reviews", with_claims(index_data()).await)
 }
 
 pub async fn index_json() -> Json<serde_json::Value> {
-    let data = index_data();
+    let data = with_claims(index_data()).await;
     Json(serde_json::json!({
         "count": data.count,
         "root": data.root,

@@ -88,6 +88,8 @@ enum Serve {
     Test,
     /// Serve the dashboard on http://127.0.0.1:8000
     Run,
+    /// Project the committed tree and the review records into the database
+    Sync,
     /// Stop a running dashboard
     Stop,
 }
@@ -286,6 +288,7 @@ fn run_serve(serve: Serve) -> Result<(), String> {
         Serve::Migrate => in_serve(&["run", "--quiet", "--", "migrate"]),
         Serve::Test => in_serve(&["test"]),
         Serve::Run => in_serve(&["run"]),
+        Serve::Sync => in_serve(&["run", "--quiet", "--", "facty:sync"]),
         Serve::Stop => {
             let stopped = Command::new("pkill")
                 .args(["-f", "target/debug/facty-serve"])

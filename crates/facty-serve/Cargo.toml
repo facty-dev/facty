@@ -30,3 +30,8 @@ facty-store = { path = "../facty-store" }
 facty-gate = { path = "../facty-gate" }
 # Stamp the moment a measurement was taken, so a record says when it was read.
 jiff = { workspace = true }
+
+[dev-dependencies]
+# The drift test compares the tables against the schemas `facty-model` derives,
+# so a field added to an artifact without a migration fails the build.
+schemars = { workspace = true }

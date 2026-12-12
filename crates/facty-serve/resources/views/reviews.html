@@ -61,4 +61,43 @@
     </tbody>
 </table>
 {% endif %}
+
+    </tbody>
+</table>
+
+{% if claims | length > 0 %}
+<h2>What the gate keeps refusing</h2>
+<p class="where">
+    Counted across every verdict in the projection. A claim whose evidence
+    retired it is doing its job; a claim that has never been retired is the one
+    to argue about, and a claim nobody could evaluate is why a verdict came out
+    unproven.
+</p>
+<table>
+    <thead>
+        <tr>
+            <th scope="col">Claim</th>
+            <th scope="col">Verdicts</th>
+            <th scope="col">Stood</th>
+            <th scope="col">Retired</th>
+            <th scope="col">Not evaluated</th>
+            <th scope="col">Last seen</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for claim in claims %}
+        <tr>
+            <td>{{ claim.title }}</td>
+            <td class="mono">{{ claim.reviewed }}</td>
+            <td class="mono">{{ claim.survives }}</td>
+            <td class="mono">{{ claim.retired }}</td>
+            <td class="mono">{{ claim.open }}</td>
+            <td class="muted">{{ claim.observed }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% elif claims_note %}
+<p class="note">{{ claims_note }}</p>
+{% endif %}
 {% endblock %}
