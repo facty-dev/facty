@@ -3,6 +3,9 @@
 //! The dashboard reads artifacts; it never writes one. A bundle that fails
 //! verification is reported as unverified with the reason it failed, because
 //! showing it as signed would be a claim the engine cannot back.
+//!
+//! The repository root is an argument rather than a constant, so a screen can
+//! be pointed at any checkout and a test can build one ([`crate::root`]).
 
 use std::path::{Path, PathBuf};
 
@@ -21,15 +24,10 @@ pub struct BundleRow {
     pub reason: String,
 }
 
-/// The repository root, from this application's own manifest directory.
-pub fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 /// Every bundle directory that carries a manifest, in name order so the page
 /// does not reshuffle between requests.
-pub fn bundles() -> Vec<BundleRow> {
-    let dir = root().join("bundles");
+pub fn bundles(root: &Path) -> Vec<BundleRow> {
+    let dir = root.join("bundles");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
     };

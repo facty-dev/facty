@@ -41,3 +41,93 @@ tbody tr:last-child td { border-bottom: 0; }
 .empty { padding: 24px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
 footer { max-width: 1040px; margin: 0 auto; padding: 0 32px 32px; color: var(--muted); font-size: 12px; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+
+/* Navigation. One row, quiet, and it says where you are. */
+.bar nav { display: flex; gap: 18px; margin-left: 8px; }
+.bar nav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 14px;
+    padding-bottom: 2px;
+    border-bottom: 2px solid transparent;
+}
+.bar nav a.current { color: var(--ink); border-bottom-color: var(--ink); }
+.bar nav a:hover { color: var(--ink); }
+.bar .motto { margin-left: auto; }
+
+.tag.warn { color: #92400e; background: #fffbeb; }
+.tag.big { font-size: 13px; padding: 3px 12px; }
+
+.note { padding: 12px 14px; border-radius: 8px; font-size: 14px; }
+.note.bad { background: #fef2f2; color: var(--bad); border: 1px solid #fecaca; }
+.where { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+a.pr { color: var(--ink); text-decoration: none; font-weight: 600; }
+a.pr:hover { text-decoration: underline; }
+.why { display: block; font-size: 13px; }
+
+/* The review card. Reads top to bottom: what, why, then the evidence. */
+.crumb { font-size: 13px; margin: 0 0 12px; }
+.crumb a { color: var(--muted); text-decoration: none; }
+.crumb a:hover { color: var(--ink); }
+.verdict-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.verdict-head .lede { margin-bottom: 20px; }
+.meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin: 0 0 32px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+.meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 3px; }
+.meta dd { margin: 0; font-size: 14px; }
+h2 { font-size: 16px; margin: 0 0 12px; letter-spacing: -0.01em; }
+section { margin-bottom: 32px; }
+
+ul.reasons { list-style: none; padding: 0; margin: 0; }
+ul.reasons li {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--bad);
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin-bottom: 10px;
+}
+ul.reasons strong { font-size: 14px; }
+ul.reasons p { margin: 6px 0 0; color: var(--muted); font-size: 14px; max-width: 72ch; }
+
+ul.checks { list-style: none; padding: 0; margin: 0; }
+ul.checks li {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    gap: 4px 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 14px;
+}
+ul.checks li:last-child { border-bottom: 0; }
+ul.checks .mark {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding-top: 2px;
+}
+ul.checks li.fired .mark { color: var(--bad); }
+ul.checks li.clean .mark { color: var(--ok); }
+ul.checks .detail { grid-column: 2; color: var(--muted); font-size: 13px; }
+
+details { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+summary::marker { color: var(--muted); }
+ol.trace { margin: 12px 0 0; padding-left: 22px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+pre.diff {
+    margin: 12px 0 0;
+    padding: 14px;
+    background: #f8f8fa;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: 12px;
+    line-height: 1.55;
+}

@@ -22,3 +22,9 @@ tracing = "0.1"
 # The dashboard reads artifacts the engine already wrote. It never writes one.
 facty-model = { path = "../facty-model" }
 facty-bundle = { path = "../facty-bundle" }
+# Review records are read through the store that writes them, so the dashboard
+# and the gate cannot disagree about the record's shape.
+facty-store = { path = "../facty-store" }
+# The reason registry: the single source of the words a person reads about a
+# verdict (AGENTS.md rule 10).
+facty-gate = { path = "../facty-gate" }

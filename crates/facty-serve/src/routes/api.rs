@@ -1,10 +1,12 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::overview;
+use crate::http::handlers::{overview, reviews};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || {
         Json(serde_json::json!({ "laravel": laravel::VERSION }))
     });
     route.get("/bundles", overview::json);
+    route.get("/reviews", reviews::index_json);
+    route.get("/reviews/{key}/{number}", reviews::show_json);
 }

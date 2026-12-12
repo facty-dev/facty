@@ -9,6 +9,10 @@
     <body>
         <header class="bar">
             <a class="brand" href="/">facty<span class="dot">.</span></a>
+            <nav>
+                <a href="/" class="{% block nav_overview %}{% endblock %}">Overview</a>
+                <a href="/reviews" class="{% block nav_reviews %}{% endblock %}">Reviews</a>
+            </nav>
             <span class="motto">Evidence in, verdict out</span>
         </header>
         <main>

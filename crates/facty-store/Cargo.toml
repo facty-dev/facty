@@ -8,6 +8,9 @@ license.workspace = true
 facty-model = { path = "../facty-model" }
 facty-engine = { path = "../facty-engine" }
 facty-bundle = { path = "../facty-bundle" }
+# Review records carry the gate's `Decision` verbatim, so the store depends on
+# the gate rather than restating the verdict type (and drifting from it).
+facty-gate = { path = "../facty-gate" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

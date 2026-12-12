@@ -1,0 +1,147 @@
+//! What a person reads on the review list and the review card.
+//!
+//! Two jobs, kept apart. The gate decides and writes a record; this module
+//! turns a record into rows a template can lay out without knowing the gate's
+//! field names, and asks the reason registry for the plain-language title and
+//! remedy of everything that fired. A slug never reaches the screen: rule 10
+//! says the reason registry is the single source for the words a person reads,
+//! and this is the surface where that has to hold.
+
+use std::path::Path;
+
+use facty_gate::reasons;
+use facty_store::StoreError;
+use facty_store::review::{ReviewRecord, ReviewStore};
+use serde::Serialize;
+
+/// One row of the review list.
+#[derive(Serialize, Clone)]
+pub struct ReviewRow {
+    /// The directory key, so the link needs no escaping of `owner/repo`.
+    pub key: String,
+    pub repo: String,
+    pub number: u64,
+    pub verdict: String,
+    /// `ok`, `bad` or `warn` — the class the template puts on the badge.
+    pub tone: &'static str,
+    /// The gate's own one-line summary, which was written for a person.
+    pub headline: String,
+    /// Why, in the registry's words.
+    pub reasons: Vec<ReasonRow>,
+    pub at: String,
+    /// The first seven characters of the judged commit, or a dash.
+    pub head: String,
+    pub experiment: Option<String>,
+}
+
+/// One reason the verdict came out as it did.
+#[derive(Serialize, Clone)]
+pub struct ReasonRow {
+    pub title: String,
+    pub remedy: String,
+}
+
+/// One check the gate ran, fired or not. A check that did not fire is worth
+/// showing: "we looked and found nothing" is a different claim from silence.
+#[derive(Serialize, Clone)]
+pub struct CheckRow {
+    pub title: String,
+    pub fired: bool,
+    pub detail: String,
+}
+
+/// The review card: the row plus the evidence a reviewer needs.
+#[derive(Serialize, Clone)]
+pub struct ReviewCard {
+    #[serde(flatten)]
+    pub row: ReviewRow,
+    pub checks: Vec<CheckRow>,
+    pub trace: Vec<String>,
+    /// Model calls and tokens the verdict cost. Zero on a replay is the point.
+    pub calls: u32,
+    pub tokens: u64,
+    /// The changeset, when the run kept one.
+    pub diff: Option<String>,
+}
+
+/// Every record on disk, newest first.
+///
+/// Newest first is the operator's question — "what changed lately" — and the
+/// timestamp sorts lexicographically because one writer stamps it, always in
+/// UTC.
+pub fn list(root: &Path) -> Result<Vec<ReviewRow>, StoreError> {
+    let mut rows: Vec<ReviewRow> = ReviewStore::open(root).list()?.iter().map(row).collect();
+    rows.sort_by(|a, b| (&b.at, b.number).cmp(&(&a.at, a.number)));
+    Ok(rows)
+}
+
+/// One review, by the key the URL carries.
+pub fn card(root: &Path, key: &str, number: u64) -> Result<ReviewCard, StoreError> {
+    let store = ReviewStore::open(root);
+    let record = store.read_key(key, number)?;
+    Ok(ReviewCard {
+        row: row(&record),
+        checks: record.decision.checks.iter().map(check).collect(),
+        trace: record.decision.trace.clone(),
+        calls: record.decision.calls,
+        tokens: record.decision.tokens,
+        diff: store.diff_key(key, number).ok(),
+    })
+}
+
+fn row(record: &ReviewRecord) -> ReviewRow {
+    ReviewRow {
+        key: record.key(),
+        repo: record.repo.clone(),
+        number: record.number,
+        verdict: record.decision.verdict.clone(),
+        tone: tone(&record.decision.verdict),
+        headline: record.decision.summary.clone(),
+        reasons: record
+            .decision
+            .reasons
+            .iter()
+            .map(|slug| ReasonRow {
+                title: human(slug),
+                remedy: reasons::remedy(slug).to_string(),
+            })
+            .collect(),
+        at: record.at.clone(),
+        head: record.head.as_deref().map(short).unwrap_or_else(|| "—".into()),
+        experiment: record.experiment.clone(),
+    }
+}
+
+fn check(check: &facty_gate::Check) -> CheckRow {
+    CheckRow {
+        title: human(&check.rule),
+        fired: check.fired,
+        detail: check.detail.clone(),
+    }
+}
+
+/// The three verdicts the gate can reach, as the class the badge wears. They
+/// are the same three words the verdict vocabulary uses everywhere else.
+fn tone(verdict: &str) -> &'static str {
+    match verdict {
+        "ready" => "ok",
+        "blocked" => "bad",
+        _ => "warn",
+    }
+}
+
+/// The registry's title for a rule, and a name for one the registry does not
+/// know. The registry returns the slug unchanged for an unknown key, which is
+/// how a missing entry stays visible — but as a parenthetical trace key, never
+/// as the sentence a person reads.
+fn human(slug: &str) -> String {
+    let title = reasons::title(slug);
+    match title == slug {
+        true => format!("Unregistered check ({slug})"),
+        false => title.to_string(),
+    }
+}
+
+fn short(sha: &str) -> String {
+    sha.chars().take(7).collect()
+}

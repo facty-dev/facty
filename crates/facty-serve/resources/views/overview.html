@@ -1,6 +1,7 @@
 {% extends "layouts.app" %}
 
 {% block title %}Overview · {{ app_name }}{% endblock %}
+{% block nav_overview %}current{% endblock %}
 
 {% block content %}
 <h1>Signed bundles</h1>
@@ -9,8 +10,14 @@
     A bundle that fails verification is listed as unverified with the reason, never as signed.
 </p>
 
+{% if problem %}
+    <p class="note bad">{{ problem }}</p>
+{% endif %}
+
 {% if count == 0 %}
+    {% if not problem %}
     <p class="empty">No bundles found. The catalog reads <code>bundles/</code> from the repository root.</p>
+    {% endif %}
 {% else %}
 <table>
     <thead>

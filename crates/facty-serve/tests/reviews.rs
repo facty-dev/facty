@@ -1,0 +1,162 @@
+//! The review screens: what a person reads, and the words they read it in.
+
+use laravel::testing::prelude::*;
+
+use app::reviews;
+use facty_gate::{Check, Decision};
+use facty_store::review::{ReviewRecord, ReviewStore};
+
+fn decision(verdict: &str, reasons: &[&str]) -> Decision {
+    Decision {
+        verdict: verdict.into(),
+        reasons: reasons.iter().map(|r| r.to_string()).collect(),
+        summary: "Blocked: the pull request's tests assert nothing.".into(),
+        checks: vec![
+            Check {
+                rule: "hollow-test".into(),
+                fired: true,
+                detail: "no assertion added in tests/test_order.py".into(),
+            },
+            Check {
+                rule: "unparseable-changeset".into(),
+                fired: false,
+                detail: String::new(),
+            },
+            // Not in the reason registry: the screen must still name it in
+            // prose rather than printing a machine code as the heading.
+            Check {
+                rule: "made-up-rule".into(),
+                fired: false,
+                detail: String::new(),
+            },
+        ],
+        trace: vec!["diff: 2 files changed".into()],
+        calls: 3,
+        tokens: 1200,
+    }
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("facty-serve-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch");
+    dir
+}
+
+fn seed(root: &std::path::Path, number: u64, verdict: &str, reasons: &[&str]) {
+    ReviewStore::open(root)
+        .save(
+            &ReviewRecord {
+                repo: "facty-dev/facty".into(),
+                number,
+                head: Some("a1b2c3d4e5".into()),
+                experiment: Some("EXP-1".into()),
+                at: "2026-12-11T09:14:07Z".into(),
+                decision: decision(verdict, reasons),
+            },
+            Some("diff --git a/x b/x\n"),
+        )
+        .expect("seed");
+}
+
+#[test]
+fn the_card_names_every_reason_in_plain_words() {
+    let root = scratch("card");
+    seed(&root, 42, "blocked", &["hollow-test"]);
+
+    let card = reviews::card(&root, "facty-dev-facty", 42).expect("card");
+
+    assert_eq!(card.row.verdict, "blocked");
+    assert_eq!(card.row.tone, "bad");
+    assert_eq!(card.row.key, "facty-dev-facty");
+    assert_eq!(card.row.head, "a1b2c3d", "the commit is shown short");
+    assert_eq!(card.row.reasons.len(), 1);
+    assert_eq!(card.row.reasons[0].title, "The pull request's tests assert nothing");
+    assert!(
+        card.row.reasons[0].remedy.contains("Add real assertions"),
+        "the remedy tells a person what to do: {:?}",
+        card.row.reasons[0].remedy
+    );
+    assert_eq!(card.diff.as_deref(), Some("diff --git a/x b/x\n"));
+    assert_eq!(card.calls, 3);
+}
+
+#[test]
+fn a_rule_outside_the_registry_is_named_in_prose_not_as_a_code() {
+    let root = scratch("unregistered");
+    seed(&root, 7, "ready", &[]);
+
+    let card = reviews::card(&root, "facty-dev-facty", 7).expect("card");
+    let unknown = card
+        .checks
+        .iter()
+        .find(|c| c.title.contains("made-up-rule"))
+        .expect("the unregistered check is still listed");
+
+    assert!(
+        unknown.title.starts_with("Unregistered check"),
+        "a slug must never be the primary name: {}",
+        unknown.title
+    );
+}
+
+#[test]
+fn the_three_verdicts_carry_three_treatments() {
+    let root = scratch("tones");
+    for (number, verdict, tone) in [(1, "ready", "ok"), (2, "blocked", "bad"), (3, "unproven", "warn")] {
+        seed(&root, number, verdict, &[]);
+        assert_eq!(reviews::card(&root, "facty-dev-facty", number).unwrap().row.tone, tone);
+    }
+}
+
+#[test]
+fn the_list_is_newest_first() {
+    let root = scratch("order");
+    for (number, at) in [
+        (1, "2026-12-09T08:00:00Z"),
+        (2, "2026-12-11T09:14:07Z"),
+        (3, "2026-12-10T12:00:00Z"),
+    ] {
+        ReviewStore::open(&root)
+            .save(
+                &ReviewRecord {
+                    repo: "facty-dev/facty".into(),
+                    number,
+                    head: None,
+                    experiment: None,
+                    at: at.into(),
+                    decision: decision("ready", &[]),
+                },
+                None,
+            )
+            .unwrap();
+    }
+
+    let rows = reviews::list(&root).expect("list");
+    let order: Vec<u64> = rows.iter().map(|r| r.number).collect();
+    assert_eq!(order, vec![2, 3, 1]);
+    assert_eq!(rows[0].head, "—", "a record with no commit says so");
+}
+
+/// The list must render whatever the checkout holds. Asserting the empty state
+/// here would make the test depend on `.facty/reviews/` being clean on the
+/// machine that runs it, which is local state rather than a contract.
+#[laravel::test]
+async fn the_review_list_renders(app: Application) {
+    app.get("/reviews")
+        .await
+        .assert_ok()
+        .assert_see("Reviews")
+        .assert_see("Every pull request the gate has judged");
+}
+
+#[laravel::test]
+async fn the_review_api_answers_with_a_count(app: Application) {
+    let response = app.get("/api/reviews").await;
+    response.assert_ok();
+    let body = response.json();
+    assert!(
+        body["count"].is_u64(),
+        "the index reports how many reviews it holds: {body}"
+    );
+}

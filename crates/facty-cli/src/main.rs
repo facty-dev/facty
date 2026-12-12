@@ -132,7 +132,8 @@ enum Cmd {
         /// check is running while it decides. Repeatable.
         #[arg(long = "ignore-check")]
         ignore_checks: Vec<String>,
-        /// The target checkout, read for `.facty/auto-merge.json`
+        /// The target checkout: where the review record is kept, and where
+        /// `.facty/auto-merge.json` is read
         #[arg(long)]
         repo_dir: Option<PathBuf>,
     },
@@ -1256,6 +1257,24 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
     let decision = decide(&dir, &onto, sensed.as_ref())?;
     let decision_json = serde_json::to_string_pretty(&decision)?;
     std::fs::write(dir.join("decision.json"), format!("{decision_json}\n"))?;
+
+    // The decision is a document, not console output. The workdir above is
+    // scratch and the operating system clears it whenever it likes, so a
+    // verdict that lived only there was one nobody could review twice. Keep a
+    // record in the target checkout, where the dashboard reads it.
+    let reviewed = facty_store::review::ReviewRecord {
+        repo: repo.clone(),
+        number,
+        head: pr.head.as_ref().map(|h| h.sha.clone()),
+        experiment: None,
+        at: jiff::Timestamp::now().to_string(),
+        decision: decision.clone(),
+    };
+    let store_root = repo_dir.clone().unwrap_or_else(|| PathBuf::from("."));
+    let record =
+        facty_store::review::ReviewStore::open(&store_root).save(&reviewed, Some(&diff))?;
+    eprintln!("recorded {}", record.display());
+
     println!("{}", render_review(&serde_json::to_value(&decision)?));
 
     if comment {

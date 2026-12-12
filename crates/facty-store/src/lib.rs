@@ -1,4 +1,11 @@
-//! The git-backed case store — the substrate, in Rust.
+//! The on-disk artifact stores — cases and review records.
+//!
+//! Two stores, two lifetimes. A case is the substrate in ADR-0019 and lives in
+//! git; a review record is the decision a gate run rendered, kept under
+//! `.facty/reviews/` so a screen can show it without paying for another run
+//! ([`review`]).
+//!
+//! ## The case store
 //!
 //! Per ADR-0019: git is the system of record. A case is a branch; a worktree
 //! per case gives concurrent sessions their own checkout; every write is a
@@ -18,6 +25,8 @@
 //! The store shells to the `git` binary: the same porcelain the Python store
 //! uses, no C dependency, and the working tree stays inspectable. A later
 //! slice can swap the plumbing for gitoxide without changing this surface.
+
+pub mod review;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

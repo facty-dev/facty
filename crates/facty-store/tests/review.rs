@@ -1,0 +1,160 @@
+//! The review record's contract: what a gate run leaves behind, and what a
+//! dashboard may believe about it.
+
+use std::path::PathBuf;
+
+use facty_gate::{Check, Decision};
+use facty_store::StoreError;
+use facty_store::review::{ReviewRecord, ReviewStore};
+
+/// A directory of this test binary's own, emptied before each use so a re-run
+/// starts clean without depending on a tempfile crate the workspace does not
+/// carry.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("facty-review-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch");
+    dir
+}
+
+fn decision(verdict: &str, reason: &str) -> Decision {
+    Decision {
+        verdict: verdict.into(),
+        reasons: if reason.is_empty() {
+            Vec::new()
+        } else {
+            vec![reason.into()]
+        },
+        summary: "Blocked.".into(),
+        checks: vec![Check {
+            rule: "hollow-test".into(),
+            fired: true,
+            detail: "test body asserts nothing".into(),
+        }],
+        trace: vec!["evidence/diff.patch: 1 file".into()],
+        calls: 2,
+        tokens: 4096,
+    }
+}
+
+fn record(repo: &str, number: u64, verdict: &str) -> ReviewRecord {
+    ReviewRecord {
+        repo: repo.into(),
+        number,
+        head: Some("a1b2c3".into()),
+        experiment: None,
+        at: "2026-12-11T09:14:07Z".into(),
+        decision: decision(verdict, "hollow-test"),
+    }
+}
+
+#[test]
+fn a_saved_record_reads_back_byte_for_byte() {
+    let store = ReviewStore::open(scratch("roundtrip"));
+    let written = record("facty-dev/facty", 42, "blocked");
+
+    store.save(&written, Some("diff --git a/x b/x\n")).unwrap();
+    let read = store.read("facty-dev/facty", 42).unwrap();
+
+    assert_eq!(read.repo, "facty-dev/facty");
+    assert_eq!(read.number, 42);
+    assert_eq!(read.head.as_deref(), Some("a1b2c3"));
+    assert_eq!(read.at, "2026-12-11T09:14:07Z");
+    assert_eq!(read.decision, written.decision);
+    assert!(read.blocked());
+    assert_eq!(
+        store.diff("facty-dev/facty", 42).unwrap(),
+        "diff --git a/x b/x\n"
+    );
+}
+
+#[test]
+fn two_repositories_reviewing_the_same_number_stay_apart() {
+    let store = ReviewStore::open(scratch("apart"));
+
+    store
+        .save(&record("facty-dev/facty", 7, "blocked"), None)
+        .unwrap();
+    store.save(&record("other/repo", 7, "ready"), None).unwrap();
+
+    assert_eq!(
+        store.read("facty-dev/facty", 7).unwrap().verdict(),
+        "blocked"
+    );
+    assert_eq!(store.read("other/repo", 7).unwrap().verdict(), "ready");
+}
+
+#[test]
+fn re_reviewing_replaces_the_record_rather_than_stacking_copies() {
+    let store = ReviewStore::open(scratch("replace"));
+
+    store
+        .save(&record("facty-dev/facty", 42, "blocked"), None)
+        .unwrap();
+    store
+        .save(&record("facty-dev/facty", 42, "ready"), None)
+        .unwrap();
+
+    assert_eq!(store.list().unwrap().len(), 1);
+    assert_eq!(
+        store.read("facty-dev/facty", 42).unwrap().verdict(),
+        "ready"
+    );
+}
+
+#[test]
+fn a_repository_name_that_would_escape_the_reviews_directory_is_refused() {
+    let store = ReviewStore::open(scratch("escape"));
+
+    for name in ["../../etc", "nobody", "/abs", "a//b", "a/.."] {
+        let err = store.save(&record(name, 1, "ready"), None).unwrap_err();
+        assert!(
+            matches!(err, StoreError::InvalidId(_)),
+            "{name} should be refused, got {err}"
+        );
+    }
+}
+
+#[test]
+fn a_record_that_will_not_parse_is_an_error_not_a_missing_review() {
+    let store = ReviewStore::open(scratch("parse"));
+    store
+        .save(&record("facty-dev/facty", 42, "ready"), None)
+        .unwrap();
+    let path = store.dir("facty-dev/facty", 42).join("record.json");
+    std::fs::write(&path, "{\"repo\": ").unwrap();
+
+    assert!(matches!(store.list(), Err(StoreError::Json { .. })));
+}
+
+#[test]
+fn the_index_is_ordered_by_repository_then_number() {
+    let store = ReviewStore::open(scratch("order"));
+    for (repo, number) in [("zeta/z", 3), ("alpha/a", 9), ("alpha/a", 2), ("zeta/z", 1)] {
+        store.save(&record(repo, number, "ready"), None).unwrap();
+    }
+
+    let listed: Vec<(String, u64)> = store
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.repo, r.number))
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            ("alpha/a".to_string(), 2),
+            ("alpha/a".to_string(), 9),
+            ("zeta/z".to_string(), 1),
+            ("zeta/z".to_string(), 3),
+        ]
+    );
+}
+
+#[test]
+fn an_unreviewed_repository_is_empty_rather_than_absent() {
+    let store = ReviewStore::open(scratch("empty"));
+
+    assert!(store.list().unwrap().is_empty());
+    assert!(!store.root().exists());
+}

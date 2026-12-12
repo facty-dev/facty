@@ -1,0 +1,64 @@
+{% extends "layouts.app" %}
+
+{% block title %}Reviews · {{ app_name }}{% endblock %}
+{% block nav_reviews %}current{% endblock %}
+
+{% block content %}
+<h1>Reviews</h1>
+<p class="lede">
+    Every pull request the gate has judged in this checkout, newest first.
+    A verdict is kept as a document rather than console output, so reading one
+    again costs nothing and replays the same words.
+</p>
+
+{% if problem %}
+    <p class="note bad">{{ problem }}</p>
+{% endif %}
+
+{% if count == 0 %}
+    {% if not problem %}
+    <p class="empty">
+        Nothing reviewed yet. Run
+        <code>./facty gate-pr &lt;owner/repo&gt; &lt;number&gt; --ontology .facty/ontology.json --repo-dir .</code>
+        and the verdict appears here.
+    </p>
+    {% endif %}
+{% else %}
+<p class="where">Read from <span class="mono">{{ root }}</span></p>
+<table>
+    <thead>
+        <tr>
+            <th scope="col">Pull request</th>
+            <th scope="col">Verdict</th>
+            <th scope="col">Why</th>
+            <th scope="col">Judged commit</th>
+            <th scope="col">When</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+        <tr>
+            <td>
+                <a class="pr" href="/reviews/{{ row.key }}/{{ row.number }}">
+                    <span class="mono">{{ row.repo }}</span> #{{ row.number }}
+                </a>
+                <span class="reason">{{ row.headline }}</span>
+            </td>
+            <td><span class="tag {{ row.tone }}">{{ row.verdict }}</span></td>
+            <td>
+                {% if row.reasons | length == 0 %}
+                    <span class="muted">No rule fired</span>
+                {% else %}
+                    {% for reason in row.reasons %}
+                        <span class="why">{{ reason.title }}</span>
+                    {% endfor %}
+                {% endif %}
+            </td>
+            <td class="mono muted">{{ row.head }}</td>
+            <td class="mono muted">{{ row.at }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}

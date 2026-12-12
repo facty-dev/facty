@@ -1,0 +1,86 @@
+{% extends "layouts.app" %}
+
+{% block title %}{{ row.repo }} #{{ row.number }} · {{ app_name }}{% endblock %}
+{% block nav_reviews %}current{% endblock %}
+
+{% block content %}
+<p class="crumb"><a href="/reviews">Reviews</a></p>
+
+<div class="verdict-head">
+    <div>
+        <h1><span class="mono">{{ row.repo }}</span> <span class="muted">#{{ row.number }}</span></h1>
+        <p class="lede">{{ row.headline }}</p>
+    </div>
+    <span class="tag {{ row.tone }} big">{{ row.verdict }}</span>
+</div>
+
+<dl class="meta">
+    <div><dt>Judged commit</dt><dd class="mono">{{ row.head }}</dd></div>
+    <div><dt>Judged at</dt><dd class="mono">{{ row.at }}</dd></div>
+    <div>
+        <dt>What it cost</dt>
+        <dd>{{ calls }} model calls, {{ tokens }} tokens</dd>
+    </div>
+    <div>
+        <dt>Experiment</dt>
+        <dd>
+            {% if row.experiment %}
+                <span class="mono">{{ row.experiment }}</span>
+            {% else %}
+                <span class="muted">Nobody has claimed one</span>
+            {% endif %}
+        </dd>
+    </div>
+</dl>
+
+<section>
+    <h2>Why</h2>
+    {% if row.reasons | length == 0 %}
+        <p class="muted">No rule fired. The mechanical checks ran and found nothing to report.</p>
+    {% else %}
+        <ul class="reasons">
+        {% for reason in row.reasons %}
+            <li>
+                <strong>{{ reason.title }}</strong>
+                <p>{{ reason.remedy }}</p>
+            </li>
+        {% endfor %}
+        </ul>
+    {% endif %}
+</section>
+
+<section>
+    <h2>What the review checked</h2>
+    <ul class="checks">
+    {% for check in checks %}
+        <li class="{% if check.fired %}fired{% else %}clean{% endif %}">
+            <span class="mark">{% if check.fired %}fired{% else %}clean{% endif %}</span>
+            <span class="what">{{ check.title }}</span>
+            {% if check.detail %}<span class="detail">{{ check.detail }}</span>{% endif %}
+        </li>
+    {% endfor %}
+    </ul>
+</section>
+
+{% if trace | length > 0 %}
+<section>
+    <details>
+        <summary>Trace — how the verdict was reached</summary>
+        <ol class="trace">
+        {% for line in trace %}
+            <li class="mono">{{ line }}</li>
+        {% endfor %}
+        </ol>
+    </details>
+</section>
+{% endif %}
+
+{% if diff %}
+<section>
+    <details>
+        <summary>The changeset that was judged</summary>
+        <pre class="diff">{{ diff }}</pre>
+    </details>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,9 +1,15 @@
-# CI: the Rust workspace — lint, test, and the acceptance gate.
+# CI: the Rust workspace — lint, test, the dashboard, and the acceptance gate.
 #
-# Two jobs, one language, one cache:
+# Four jobs, one language:
 #   "Lint and test" — cargo fmt --check, clippy (warnings are errors),
-#                     cargo test --workspace (includes the gate corpus replay);
-#                     facty-serve is excluded, its tests need Postgres
+#                     cargo test --workspace (includes the gate corpus replay).
+#                     Compiled from the workspace root, which is where the
+#                     workspace lives now.
+#   "Dashboard"     — crates/facty-serve's own tests against a Postgres
+#                     service. Excluded from "Lint and test" only because it
+#                     needs a database, not because it is optional: a screen
+#                     whose tests never run is a screen nobody has checked.
+#   "Advisories"    — cargo audit over the lockfile
 #   "Acceptance"    — facty selftest: every signed bundle replays to its
 #                     expected verdict, deterministically
 #
@@ -23,9 +29,6 @@ jobs:
   lint-and-test:
     name: Lint and test
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: rust
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +54,57 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --exclude facty-serve
+
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # The app reads its views and migrations from the base path, and running
+        # its tests from its own directory is how a person runs them.
+        working-directory: crates/facty-serve
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: facty_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # No .env is committed, by design: the job supplies the runtime settings a
+      # checkout would otherwise carry. APP_KEY is generated because a committed
+      # one would be a committed secret.
+      APP_ENV: testing
+      APP_DEBUG: "true"
+      DB_CONNECTION: postgres
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/facty_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-dashboard-${{ hashFiles('Cargo.lock') }}
+
+      - name: Generate the application key
+        run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
+      - name: Tests
+        run: cargo test
 
   advisories:
     name: Advisories
