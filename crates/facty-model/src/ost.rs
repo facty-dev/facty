@@ -27,6 +27,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Where the tree is committed, relative to the repository it belongs to.
+/// Named here so the store and the message a failed edit prints agree.
+pub const TREE_PATH: &str = "strategy/tree.json";
+
 /// Where a claim about the work came from.
 ///
 /// `reference` is the address of the artifact in its own vocabulary, not a
@@ -515,6 +519,196 @@ impl OstTree {
         problems
     }
 
+    /// The next free id for a prefix, so a caller does not invent one.
+    ///
+    /// Ids are trace keys, not labels (rule 10): they exist to be referred to,
+    /// which is why they are never renumbered and never reused.
+    pub fn next_id(&self, prefix: &str) -> String {
+        let taken: Vec<u64> = [self.goal.id.as_str()]
+            .into_iter()
+            .chain(self.opportunities.iter().map(|o| o.id.as_str()))
+            .chain(self.solutions.iter().map(|s| s.id.as_str()))
+            .chain(self.experiments.iter().map(|e| e.id.as_str()))
+            .filter_map(|id| id.strip_prefix(prefix)?.strip_prefix('-')?.parse().ok())
+            .collect();
+        format!("{prefix}-{}", taken.iter().max().copied().unwrap_or(0) + 1)
+    }
+
+    /// State the outcome. One goal per tree, so this fails when one is already
+    /// stated rather than quietly replacing the outcome the work serves.
+    pub fn set_goal(
+        &mut self,
+        statement: &str,
+        measure: Option<String>,
+        horizon: Option<String>,
+    ) -> Result<String, String> {
+        if !self.goal.statement.trim().is_empty() {
+            return Err(format!(
+                "the tree already states an outcome ({}); edit {} to change it",
+                self.goal.id,
+                crate::ost::TREE_PATH
+            ));
+        }
+        if statement.trim().is_empty() {
+            return Err("an outcome needs a statement".into());
+        }
+        self.goal.statement = statement.trim().to_string();
+        self.goal.measure = measure;
+        self.goal.horizon = horizon;
+        Ok(self.goal.id.clone())
+    }
+
+    pub fn add_opportunity(
+        &mut self,
+        statement: &str,
+        parent: Option<&str>,
+        status: OpportunityStatus,
+    ) -> Result<String, String> {
+        if statement.trim().is_empty() {
+            return Err("a problem needs a statement, in the words of whoever has it".into());
+        }
+        if let Some(parent) = parent
+            && !self.opportunities.iter().any(|o| o.id == parent)
+        {
+            return Err(format!("{parent} is not a problem in this tree"));
+        }
+        let id = self.next_id("OPP");
+        self.opportunities.push(Opportunity {
+            id: id.clone(),
+            parent: parent.map(str::to_string),
+            statement: statement.trim().to_string(),
+            status,
+            evidence: Vec::new(),
+        });
+        Ok(id)
+    }
+
+    pub fn add_solution(
+        &mut self,
+        opportunity: &str,
+        statement: &str,
+        bet: Option<String>,
+    ) -> Result<String, String> {
+        if !self.opportunities.iter().any(|o| o.id == opportunity) {
+            return Err(format!("{opportunity} is not a problem in this tree"));
+        }
+        if statement.trim().is_empty() {
+            return Err("a solution needs a statement".into());
+        }
+        let id = self.next_id("SOL");
+        self.solutions.push(Solution {
+            id: id.clone(),
+            opportunity: opportunity.to_string(),
+            statement: statement.trim().to_string(),
+            bet,
+            status: SolutionStatus::Proposed,
+            evidence: Vec::new(),
+        });
+        Ok(id)
+    }
+
+    pub fn add_experiment(
+        &mut self,
+        solution: &str,
+        statement: &str,
+        journey: Option<String>,
+        pass_signal: PassSignal,
+    ) -> Result<String, String> {
+        if !self.solutions.iter().any(|s| s.id == solution) {
+            return Err(format!("{solution} is not a solution in this tree"));
+        }
+        if statement.trim().is_empty() {
+            return Err("an experiment needs a hypothesis, stated so it can fail".into());
+        }
+        if pass_signal.measure.trim().is_empty() {
+            return Err("an experiment needs a measure".into());
+        }
+        if pass_signal.source.trim().is_empty() {
+            return Err("a measure needs an artifact to read the value from".into());
+        }
+        let id = self.next_id("EXP");
+        self.experiments.push(Experiment {
+            id: id.clone(),
+            solution: solution.to_string(),
+            statement: statement.trim().to_string(),
+            journey,
+            pass_signal,
+            spec: None,
+            status: ExperimentStatus::Planned,
+            outcome: None,
+            evidence: Vec::new(),
+        });
+        Ok(id)
+    }
+
+    /// Attach evidence to any node by id. The node has to exist: evidence that
+    /// lands nowhere would leave the tree claiming support it does not have.
+    pub fn attach_evidence(&mut self, node: &str, evidence: Evidence) -> Result<(), String> {
+        if evidence.reference.trim().is_empty() {
+            return Err("evidence needs a reference to point at".into());
+        }
+        if self.goal.id == node {
+            self.goal.evidence.push(evidence);
+            return Ok(());
+        }
+        if let Some(opportunity) = self.opportunities.iter_mut().find(|o| o.id == node) {
+            opportunity.evidence.push(evidence);
+            return Ok(());
+        }
+        if let Some(solution) = self.solutions.iter_mut().find(|s| s.id == node) {
+            solution.evidence.push(evidence);
+            return Ok(());
+        }
+        if let Some(experiment) = self.experiments.iter_mut().find(|e| e.id == node) {
+            experiment.evidence.push(evidence);
+            return Ok(());
+        }
+        Err(format!("{node} is not a node in this tree"))
+    }
+
+    /// Parse a threshold the way a person or a model would write it:
+    /// `at most 0`, `at least 80%`, `exactly clean`. The form is stated in
+    /// every help text that takes one.
+    pub fn parse_threshold(text: &str) -> Result<Threshold, String> {
+        let text = text.trim();
+        let lower = text.to_ascii_lowercase();
+        let rest = |at: usize| text[at..].trim();
+        let number = |value: &str| -> Result<f64, String> {
+            let percent = value.ends_with('%');
+            let cleaned = value.trim_end_matches('%');
+            let parsed: f64 = cleaned
+                .parse()
+                .map_err(|_| format!("{value:?} is not a number"))?;
+            Ok(match percent {
+                true => parsed / 100.0,
+                false => parsed,
+            })
+        };
+
+        // Two words before one: `at most` is one comparison, not a comparison
+        // called `at`.
+        for (prefix, kind) in [
+            ("at most ", "most"),
+            ("atmost ", "most"),
+            ("at least ", "least"),
+            ("atleast ", "least"),
+            ("exactly ", "exact"),
+            ("is ", "exact"),
+        ] {
+            if lower.starts_with(prefix) {
+                let value = rest(prefix.len());
+                return match kind {
+                    "most" => Ok(Threshold::AtMost(number(value)?)),
+                    "least" => Ok(Threshold::AtLeast(number(value)?)),
+                    _ => Ok(Threshold::Exactly(value.to_string())),
+                };
+            }
+        }
+        Err(format!(
+            "{text:?} is not a comparison; use `at most 0`, `at least 0.8` or `exactly clean`"
+        ))
+    }
+
     /// The committed artifact shape: `@type` on the tree and on every node,
     /// matching the rest of the artifact model. Attached at the boundary, so
     /// the structs carry content and the discriminator is written once, here.
@@ -785,6 +979,124 @@ mod tests {
 
     fn evidence_of(kind: EvidenceKind, reference: &str) -> Evidence {
         evidence(kind, reference)
+    }
+
+    #[test]
+    fn a_new_node_gets_the_next_free_id() {
+        let mut tree = tree();
+        assert_eq!(tree.next_id("OPP"), "OPP-3");
+        assert_eq!(tree.next_id("SOL"), "SOL-2");
+        assert_eq!(tree.next_id("EXP"), "EXP-2");
+        assert_eq!(tree.next_id("GOAL"), "GOAL-2");
+
+        let id = tree
+            .add_opportunity("the queue is invisible", None, OpportunityStatus::Supported)
+            .unwrap();
+        assert_eq!(id, "OPP-3");
+        assert_eq!(tree.next_id("OPP"), "OPP-4");
+    }
+
+    #[test]
+    fn an_edit_that_would_leave_a_dangling_reference_is_refused() {
+        let mut tree = tree();
+
+        let no_parent =
+            tree.add_opportunity("orphan", Some("OPP-404"), OpportunityStatus::Supported);
+        assert!(no_parent.is_err(), "{no_parent:?}");
+
+        let no_opportunity = tree.add_solution("OPP-404", "a bet", None);
+        assert!(no_opportunity.is_err(), "{no_opportunity:?}");
+
+        let no_solution = tree.add_experiment("SOL-404", "a claim", None, signal());
+        assert!(no_solution.is_err(), "{no_solution:?}");
+
+        // Nothing was half-added.
+        assert_eq!(tree, self::tree());
+    }
+
+    #[test]
+    fn an_experiment_without_a_readable_signal_is_refused() {
+        let mut tree = tree();
+        let mut sourceless = signal();
+        sourceless.source = "  ".into();
+
+        let refused = tree.add_experiment("SOL-1", "a claim", None, sourceless);
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(tree.experiments.len(), 1);
+    }
+
+    #[test]
+    fn evidence_lands_on_the_node_it_names_and_nowhere_else() {
+        let mut tree = tree();
+        tree.attach_evidence("OPP-2", evidence(EvidenceKind::Fact, "f01"))
+            .unwrap();
+        tree.attach_evidence("SOL-1", evidence(EvidenceKind::PullRequest, "o/r#4"))
+            .unwrap();
+
+        assert_eq!(tree.opportunities[1].evidence.len(), 1);
+        assert_eq!(tree.solutions[0].evidence.len(), 1);
+        assert!(
+            tree.opportunities[0].evidence.len() == 1,
+            "others untouched"
+        );
+
+        let nowhere = tree.attach_evidence("OPP-404", evidence(EvidenceKind::Fact, "f02"));
+        assert!(nowhere.is_err());
+    }
+
+    #[test]
+    fn an_opportunity_stops_being_unproven_once_evidence_lands_on_it() {
+        let mut tree = tree();
+        assert!(tree.opportunities[1].unproven());
+
+        tree.attach_evidence("OPP-2", evidence(EvidenceKind::Incident, "INC-7"))
+            .unwrap();
+
+        assert!(!tree.opportunities[1].unproven());
+        assert_eq!(
+            tree.opportunities[1].effective_status(),
+            OpportunityStatus::Validated
+        );
+    }
+
+    #[test]
+    fn the_outcome_is_stated_once_and_then_it_is_the_projects_to_change() {
+        let mut fresh = OstTree::default();
+        let id = fresh
+            .set_goal("the maintainer trusts the merge", Some("m".into()), None)
+            .expect("the first statement is accepted");
+        assert_eq!(id, "GOAL-1");
+        assert_eq!(fresh.goal.measure.as_deref(), Some("m"));
+
+        let again = fresh.set_goal("something else", None, None);
+        assert!(
+            again.is_err(),
+            "replacing the outcome silently would let the work drift from its goal"
+        );
+        assert_eq!(fresh.goal.statement, "the maintainer trusts the merge");
+    }
+
+    #[test]
+    fn a_threshold_parses_from_the_way_it_is_written() {
+        assert_eq!(
+            OstTree::parse_threshold("at most 0").unwrap(),
+            Threshold::AtMost(0.0)
+        );
+        assert_eq!(
+            OstTree::parse_threshold("at least 80%").unwrap(),
+            Threshold::AtLeast(0.8)
+        );
+        assert_eq!(
+            OstTree::parse_threshold("exactly clean").unwrap(),
+            Threshold::Exactly("clean".into())
+        );
+        assert_eq!(
+            OstTree::parse_threshold("AT MOST 3").unwrap(),
+            Threshold::AtMost(3.0)
+        );
+        assert!(OstTree::parse_threshold("most 3").is_err());
+        assert!(OstTree::parse_threshold("at most").is_err());
+        assert!(OstTree::parse_threshold("at most lots").is_err());
     }
 
     #[test]

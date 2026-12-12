@@ -10,6 +10,7 @@ mod hook;
 mod mcp;
 mod ops;
 mod render;
+mod strategy;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -176,6 +177,14 @@ enum Cmd {
         #[command(subcommand)]
         cmd: SensesCmd,
     },
+    /// The intent tree: the outcome, the problems, the bets, the slices
+    Strategy {
+        #[command(subcommand)]
+        cmd: StrategyCmd,
+        /// The checkout holding strategy/tree.json
+        #[arg(long, default_value = ".", global = true)]
+        repo_dir: PathBuf,
+    },
     /// The operation registry: every operation, its CLI path, and whether a model may call it
     Ops {
         /// Machine-readable table
@@ -226,6 +235,123 @@ enum Cmd {
         #[arg(long)]
         ontology: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum StrategyCmd {
+    /// The tree: ids and statements, indented by depth
+    Tree {
+        /// The committed document rather than a reading of it
+        #[arg(long)]
+        json: bool,
+    },
+    /// State the outcome this project serves (one per tree)
+    GoalCreate {
+        /// The outcome, in one sentence
+        statement: String,
+        /// How the outcome would be recognised
+        #[arg(long)]
+        measure: Option<String>,
+        /// When it should be true
+        #[arg(long)]
+        horizon: Option<String>,
+    },
+    /// Add a problem, in the words of whoever has it
+    OpportunityCreate {
+        statement: String,
+        /// The problem this one sits under
+        #[arg(long)]
+        parent: Option<String>,
+        /// supported, validated or retired (default: supported)
+        #[arg(long)]
+        status: Option<String>,
+    },
+    /// Propose a bet against a problem
+    SolutionCreate {
+        /// The problem this answers
+        opportunity: String,
+        statement: String,
+        /// What we are betting this changes
+        #[arg(long)]
+        bet: Option<String>,
+    },
+    /// State an experiment: a hypothesis and a signal that can pass or fail
+    ExperimentCreate {
+        /// The solution this tests
+        solution: String,
+        /// The hypothesis, stated so it can fail
+        statement: String,
+        /// As in `at most 0`, `at least 0.8` or `exactly clean`
+        #[arg(long)]
+        threshold: String,
+        /// What is being measured
+        #[arg(long)]
+        measure: String,
+        /// The committed artifact that carries the value
+        #[arg(long)]
+        source: String,
+        /// The happy path a person walks
+        #[arg(long)]
+        journey: Option<String>,
+    },
+    /// Attach evidence to any node
+    EvidenceAttach {
+        /// The node id: GOAL-1, OPP-2, SOL-1, EXP-3
+        node: String,
+        /// fact, pull-request, decision, incident or document
+        #[arg(long)]
+        kind: String,
+        /// A fact id, `owner/repo#42`, a decision document, or a path
+        #[arg(long)]
+        reference: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+}
+
+/// `facty strategy` — every branch prints the one line the caller needs.
+fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
+    let said = match cmd {
+        StrategyCmd::Tree { json } => strategy::tree(root, json).map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::GoalCreate {
+            statement,
+            measure,
+            horizon,
+        } => strategy::goal_create(root, &statement, measure, horizon)
+            .map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::OpportunityCreate {
+            statement,
+            parent,
+            status,
+        } => strategy::opportunity_create(root, &statement, parent, status)
+            .map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::SolutionCreate {
+            opportunity,
+            statement,
+            bet,
+        } => strategy::solution_create(root, &opportunity, &statement, bet)
+            .map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::ExperimentCreate {
+            solution,
+            statement,
+            threshold,
+            measure,
+            source,
+            journey,
+        } => strategy::experiment_create(
+            root, &solution, &statement, &threshold, &measure, &source, journey,
+        )
+        .map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::EvidenceAttach {
+            node,
+            kind,
+            reference,
+            note,
+        } => strategy::evidence_attach(root, &node, &kind, &reference, note)
+            .map_err(|e| anyhow::anyhow!(e))?,
+    };
+    println!("{said}");
+    Ok(())
 }
 
 /// Apply the candidate mechanical rule to every labelled case and report
@@ -774,6 +900,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Senses { cmd } => cmd_senses(cmd),
+        Cmd::Strategy { cmd, repo_dir } => cmd_strategy(cmd, &repo_dir),
         Cmd::Ops { json } => {
             let index = ops::index();
             if json {

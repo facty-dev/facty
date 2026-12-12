@@ -175,13 +175,25 @@ mod tests {
             [
                 "facty_senses_pmat",
                 "facty_senses_list",
+                "facty_ost_tree",
+                "facty_ost_solution_create",
+                "facty_ost_experiment_create",
+                "facty_ost_evidence_attach",
                 "facty_why",
                 "facty_diagnose"
             ]
         );
+        // A human-only operation is absent by construction, not by omission
+        // from this list: the goal and the problem are where intent enters.
+        assert!(
+            !names.contains(&"facty_ost_goal_create")
+                && !names.contains(&"facty_ost_opportunity_create"),
+            "a model may propose a bet, not decide what is in the way"
+        );
         // The schema comes from the declared parameters, not from this file.
         assert_eq!(tools[0]["inputSchema"]["required"], json!(["repo"]));
-        assert_eq!(tools[2]["inputSchema"]["required"], json!(["case"]));
+        assert_eq!(tools[2]["inputSchema"]["required"], json!([]));
+        assert_eq!(tools[6]["inputSchema"]["required"], json!(["case"]));
     }
 
     #[test]

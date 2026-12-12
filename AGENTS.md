@@ -202,12 +202,24 @@ schema = ontology, enforced on every write).
 ./facty keys init|list               # Ed25519 keys in ~/.facty/keys (never committed)
 ./facty bundle sign|verify <dir>     # the signed-bundle gate (ADR-0006)
 ./facty case|store|target|ontology|author ...   # the factory surface
+./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, bets, slices
+./facty strategy goal-create|opportunity-create|solution-create|experiment-create|evidence-attach
 ./facty senses pmat --repo <dir> [--out f]  # deterministic sensing: complexity + debt facts
 ./facty senses list                  # which mechanical sensors this binary can reach
 ./facty mcp                          # MCP server on stdio (tools/list, tools/call)
 ./facty ops [--json]                 # the operation registry: CLI path + whether a model may call it
 ./facty hook                         # the harness hook handler (JSON on stdin)
 ```
+
+`strategy` edits the intent tree at `strategy/tree.json` — the outcome the
+project serves, the problems in the way, the bets, and the slices that test
+them ([PRD-008](docs/prd/PRD-008-opportunity-solution-tree.md)). A problem with
+no evidence attached reads as `unproven` on every surface, including
+`strategy tree`, which is the rule rather than a rendering quirk. The tree is
+one committed document because its invariants are between nodes: a solution
+names a problem that has to exist. `goal-create` and `opportunity-create` are
+marked `mcp: false` in the ops registry — intent enters from a person, and a
+model may propose a bet or an experiment because the pass signal decides.
 
 `senses` is the mechanical half of sensing, the counterpart to `sense.rs`:
 an external analyzer counts, nothing is inferred, every fact carries

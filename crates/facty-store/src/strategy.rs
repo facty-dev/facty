@@ -17,8 +17,9 @@ use facty_model::ost::OstTree;
 
 use crate::StoreError;
 
-/// The tree, relative to the repository it belongs to.
-pub const STRATEGY: &str = "strategy/tree.json";
+/// The tree, relative to the repository it belongs to. Defined with the
+/// artifact so a message that names the path cannot drift from the store.
+pub const STRATEGY: &str = facty_model::ost::TREE_PATH;
 
 pub struct StrategyStore {
     root: PathBuf,

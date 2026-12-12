@@ -71,6 +71,194 @@ pub const OPS: &[Op] = &[
         run: senses_list,
     },
     Op {
+        name: "ost_tree",
+        cli: &["strategy", "tree"],
+        summary: "The project's intent tree: the outcome it serves, the problems in the way, the \
+                  bets, and the slices that test them. A problem with no evidence attached reads \
+                  as unproven. Read-only.",
+        params: &[
+            Param {
+                name: "repo",
+                description: "The checkout holding strategy/tree.json (default: the current directory)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "json",
+                description: "The committed document rather than a reading of it",
+                required: false,
+                kind: "boolean",
+            },
+        ],
+        mcp: true,
+        run: ost_tree,
+    },
+    Op {
+        name: "ost_opportunity_create",
+        cli: &["strategy", "opportunity-create"],
+        summary: "Add a problem to the tree, in the words of whoever has it. Not callable by a \
+                  model: what is in the way is the person's account of their own situation.",
+        params: &[
+            Param {
+                name: "statement",
+                description: "The problem, as the person who has it would say it",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "parent",
+                description: "The id of the problem this one sits under",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "status",
+                description: "supported, validated or retired (default: supported)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: false,
+        run: ost_opportunity_create,
+    },
+    Op {
+        name: "ost_goal_create",
+        cli: &["strategy", "goal-create"],
+        summary: "State the outcome the project serves. One per tree, and not callable by a \
+                  model: this is where intent enters.",
+        params: &[
+            Param {
+                name: "statement",
+                description: "The outcome, in one sentence",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "measure",
+                description: "How the outcome would be recognised",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "horizon",
+                description: "When it should be true",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: false,
+        run: ost_goal_create,
+    },
+    Op {
+        name: "ost_solution_create",
+        cli: &["strategy", "solution-create"],
+        summary: "Propose a bet against a problem. A model may propose one because the bet is \
+                  falsifiable: the pass signal decides, not the proposal.",
+        params: &[
+            Param {
+                name: "opportunity",
+                description: "The id of the problem this answers",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "statement",
+                description: "The solution, in one sentence",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "bet",
+                description: "What this is betting will change",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: ost_solution_create,
+    },
+    Op {
+        name: "ost_experiment_create",
+        cli: &["strategy", "experiment-create"],
+        summary: "State an experiment: a hypothesis, and a signal naming a measure, a threshold \
+                  and the committed artifact that carries the value. Pass or fail is decided by \
+                  reading that artifact.",
+        params: &[
+            Param {
+                name: "solution",
+                description: "The id of the bet this tests",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "statement",
+                description: "The hypothesis, stated so it can fail",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "threshold",
+                description: "As in `at most 0`, `at least 0.8` or `exactly clean`",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "measure",
+                description: "What is being measured",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "source",
+                description: "The committed artifact that carries the current value",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "journey",
+                description: "The happy path a person walks",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: ost_experiment_create,
+    },
+    Op {
+        name: "ost_evidence_attach",
+        cli: &["strategy", "evidence-attach"],
+        summary: "Attach evidence to any node in the tree. A problem with none reads as unproven, \
+                  so this is the operation that turns an assertion into a claim.",
+        params: &[
+            Param {
+                name: "node",
+                description: "The node id: GOAL-1, OPP-2, SOL-1, EXP-3",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "kind",
+                description: "fact, pull-request, decision, incident or document",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "reference",
+                description: "A fact id, `owner/repo#42`, a decision document, or a path",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "note",
+                description: "Why this is evidence, in one sentence",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: ost_evidence_attach,
+    },
+    Op {
         name: "why",
         cli: &["why"],
         summary: "Explain a case in plain language: the verdict, the chain of conclusions that \
@@ -223,6 +411,66 @@ fn run_case(
     let mut state = files.state();
     let result = facty_engine::run_phase(&files.pack, &mut state, &case, &phase);
     Ok((files.pack, state, result))
+}
+
+fn repo_root(args: &Value) -> std::path::PathBuf {
+    optional_arg(args, "repo")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+fn ost_tree(args: &Value) -> Result<String, String> {
+    let json = args.get("json").and_then(Value::as_bool).unwrap_or(false);
+    crate::strategy::tree(&repo_root(args), json)
+}
+
+fn ost_goal_create(args: &Value) -> Result<String, String> {
+    crate::strategy::goal_create(
+        &repo_root(args),
+        &text_arg(args, "statement")?,
+        optional_arg(args, "measure"),
+        optional_arg(args, "horizon"),
+    )
+}
+
+fn ost_opportunity_create(args: &Value) -> Result<String, String> {
+    crate::strategy::opportunity_create(
+        &repo_root(args),
+        &text_arg(args, "statement")?,
+        optional_arg(args, "parent"),
+        optional_arg(args, "status"),
+    )
+}
+
+fn ost_solution_create(args: &Value) -> Result<String, String> {
+    crate::strategy::solution_create(
+        &repo_root(args),
+        &text_arg(args, "opportunity")?,
+        &text_arg(args, "statement")?,
+        optional_arg(args, "bet"),
+    )
+}
+
+fn ost_experiment_create(args: &Value) -> Result<String, String> {
+    crate::strategy::experiment_create(
+        &repo_root(args),
+        &text_arg(args, "solution")?,
+        &text_arg(args, "statement")?,
+        &text_arg(args, "threshold")?,
+        &text_arg(args, "measure")?,
+        &text_arg(args, "source")?,
+        optional_arg(args, "journey"),
+    )
+}
+
+fn ost_evidence_attach(args: &Value) -> Result<String, String> {
+    crate::strategy::evidence_attach(
+        &repo_root(args),
+        &text_arg(args, "node")?,
+        &text_arg(args, "kind")?,
+        &text_arg(args, "reference")?,
+        optional_arg(args, "note"),
+    )
 }
 
 fn why(args: &Value) -> Result<String, String> {
