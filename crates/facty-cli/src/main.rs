@@ -692,87 +692,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Selftest { bundles } => selftest(&bundles),
-        Cmd::Ontology { cmd } => match cmd {
-            OntologyCmd::Induce { repo, out } => {
-                let ontology = induce_ontology(&repo)?;
-                let text = serde_json::to_string_pretty(&ontology)?;
-                match out {
-                    Some(path) => {
-                        std::fs::write(&path, text + "\n")?;
-                        println!("wrote {}", path.display());
-                    }
-                    None => println!("{text}"),
-                }
-                Ok(())
-            }
-            OntologyCmd::Observe { repo, out } => {
-                let observation = observe(&repo)?;
-                let text = serde_json::to_string_pretty(&observation)?;
-                match out {
-                    Some(path) => {
-                        std::fs::write(&path, text + "\n")?;
-                        println!("wrote {}", path.display());
-                    }
-                    None => println!("{text}"),
-                }
-                Ok(())
-            }
-            OntologyCmd::Drift {
-                repo,
-                ontology,
-                out,
-            } => {
-                let onto = Ontology::load(&ontology)?;
-                let report = drift(&onto, &repo)?;
-                let text = serde_json::to_string_pretty(&report)?;
-                match out {
-                    Some(path) => {
-                        std::fs::write(&path, text + "\n")?;
-                        println!("wrote {}", path.display());
-                    }
-                    None => println!("{text}"),
-                }
-                Ok(())
-            }
-        },
-        Cmd::Author { cmd } => match cmd {
-            AuthorCmd::Loop {
-                pack,
-                facts,
-                expect,
-                proposer,
-                proposer_timeout_secs,
-                case,
-                max_attempts,
-                out,
-                log_dir,
-            } => {
-                let pack_docs: Vec<serde_json::Value> = read_json(&pack)?;
-                let facts_docs: Vec<serde_json::Value> = read_json(&facts)?;
-                let expectation: Expectation = read_json(&expect)?;
-                let config = LoopConfig {
-                    case,
-                    max_attempts,
-                    log_dir,
-                };
-                let mut proposer = CommandProposer {
-                    command: proposer,
-                    timeout_secs: proposer_timeout_secs,
-                };
-                let outcome =
-                    run_loop(pack_docs, facts_docs, &expectation, &config, &mut proposer)?;
-                println!(
-                    "accepted after {} attempt(s): {} document(s)",
-                    outcome.attempts,
-                    outcome.pack.len()
-                );
-                if let Some(out) = out {
-                    std::fs::write(&out, serde_json::to_string_pretty(&outcome.pack)?)?;
-                    println!("wrote {}", out.display());
-                }
-                Ok(())
-            }
-        },
+        Cmd::Ontology { cmd } => cmd_ontology(cmd),
+        Cmd::Author { cmd } => cmd_author(cmd),
         Cmd::GatePr {
             repo,
             number,
@@ -806,44 +727,13 @@ fn main() -> Result<()> {
             cache,
             live,
             limit,
-        } => {
-            let ontology = induce_ontology(&dir)?;
-            let calibration = match &remote {
-                Some(repo) => {
-                    let forge = facty_forge::Forge::from_env();
-                    Some(calibrate::calibrate_repo(
-                        &forge,
-                        repo,
-                        &ontology,
-                        cache.as_deref(),
-                        live,
-                        limit,
-                    )?)
-                }
-                None => None,
-            };
-            let adopted = adopt::Adopted {
-                dir: dir.display().to_string(),
-                ontology,
-                calibration,
-            };
-            let report = adopt::write_outputs(&adopted, &dir)?;
-            println!("{}", adopted.summary());
-            println!("report: {}", report.display());
-            println!(
-                "next:   facty gate-pr <owner/repo> <number> --ontology {} --cache {} --comment",
-                dir.join(".facty/ontology.json").display(),
-                dir.join(".facty/claims").display()
-            );
-            if adopted
-                .calibration
-                .as_ref()
-                .is_some_and(|cal| !cal.is_clean())
-            {
-                std::process::exit(2);
-            }
-            Ok(())
-        }
+        } => adopt(AdoptArgs {
+            dir,
+            remote,
+            cache,
+            live,
+            limit,
+        }),
         Cmd::CalibratePrs {
             repo,
             ontology,
@@ -865,38 +755,7 @@ fn main() -> Result<()> {
             mcp::serve()?;
             Ok(())
         }
-        Cmd::Senses { cmd } => match cmd {
-            SensesCmd::List => {
-                let body = ops::run("senses_list", &serde_json::json!({}))
-                    .map_err(|e| anyhow::anyhow!(e))?;
-                println!("{body}");
-                Ok(())
-            }
-            SensesCmd::Pmat { repo, out, bin } => {
-                let mut args = serde_json::json!({"repo": repo.to_string_lossy()});
-                if let Some(bin) = &bin {
-                    args["bin"] = serde_json::json!(bin.to_string_lossy());
-                }
-                let body = ops::run("senses_pmat", &args).map_err(|e| anyhow::anyhow!(e))?;
-                match &out {
-                    Some(path) => std::fs::write(path, format!("{body}\n"))
-                        .with_context(|| format!("write {}", path.display()))?,
-                    None => println!("{body}"),
-                }
-                let facts: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
-                let census = facts
-                    .iter()
-                    .filter(|f| f.get("type").and_then(|t| t.as_str()) == Some("sensor-census"))
-                    .count();
-                eprintln!(
-                    "{} fact(s) ({} census) over {}",
-                    facts.len(),
-                    census,
-                    repo.display()
-                );
-                Ok(())
-            }
-        },
+        Cmd::Senses { cmd } => cmd_senses(cmd),
         Cmd::Ops { json } => {
             let index = ops::index();
             if json {
@@ -1059,139 +918,17 @@ fn main() -> Result<()> {
             mechanical_only,
             print_prompts,
             live,
-        } => {
-            let onto = Ontology::load(&ontology)?;
-            if print_prompts {
-                let diff = std::fs::read_to_string(case.join("evidence/diff.patch"))?;
-                let paths = facty_gate::diff_paths(&diff);
-                let src: Vec<String> = paths
-                    .iter()
-                    .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
-                    .cloned()
-                    .collect();
-                let tests: Vec<String> = paths
-                    .iter()
-                    .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
-                    .cloned()
-                    .collect();
-                let behavioral = facty_gate::sense::behavioral_src_files(&diff, &src);
-                println!("===DESC===");
-                println!("{}", facty_gate::sense::description_prompt(&case)?);
-                println!("===COV===");
-                println!(
-                    "{}",
-                    facty_gate::sense::coverage_prompt(&case, &diff, &src, &tests, &behavioral)?
-                );
-                return Ok(());
-            }
-            let sensed = if mechanical_only {
-                None
-            } else {
-                let dir = cache.as_deref().ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "--cache <dir> is required for the sensed gate (or pass --mechanical-only)"
-                    )
-                })?;
-                let mut cache = SenseCache::new(dir);
-                if live {
-                    cache.live = true;
-                }
-                Some(cache)
-            };
-            let decision = decide(&case, &onto, sensed.as_ref())?;
-            println!("{}", serde_json::to_string_pretty(&decision)?);
-            Ok(())
-        }
-        Cmd::Store { cmd } => match cmd {
-            StoreCmd::Init { dir } => {
-                let store = Store::init(&dir)?;
-                println!("store initialized at {}", store.root().display());
-                Ok(())
-            }
-        },
-        Cmd::Case { cmd } => match cmd {
-            CaseCmd::Create { id, bundle, store } => {
-                let bundle = Bundle::load(&bundle)?;
-                let store = Store::open(&store)?;
-                let path = store.create_case(&id, &bundle)?;
-                println!("created case {id} at {}", path.display());
-                Ok(())
-            }
-            CaseCmd::List { store } => {
-                let store = Store::open(&store)?;
-                for id in store.list_cases()? {
-                    println!("{id}");
-                }
-                Ok(())
-            }
-            CaseCmd::AddFacts { id, facts, store } => {
-                let store = Store::open(&store)?;
-                let added = store.add_facts(&id, load_facts(&facts)?)?;
-                println!("added {added} fact(s) to {id}");
-                Ok(())
-            }
-            CaseCmd::Run { id, phase, store } => {
-                let store = Store::open(&store)?;
-                let files = store.read_case(&id)?;
-                let mut state = files.state();
-                let result = run_phase(&files.pack, &mut state, &id, &phase);
-                let verdict = result.verdict.to_doc();
-                match store.write_run(&id, &phase, &state, &verdict)? {
-                    facty_store::WriteOutcome::Committed => {}
-                    facty_store::WriteOutcome::Unchanged => eprintln!("replay: no changes"),
-                }
-                println!("{}", serde_json::to_string_pretty(&verdict)?);
-                Ok(())
-            }
-            CaseCmd::Verdict { id, phase, store } => {
-                let store = Store::open(&store)?;
-                let verdict = store.read_verdict(&id, &phase)?;
-                println!("{}", serde_json::to_string_pretty(&verdict)?);
-                Ok(())
-            }
-        },
-        Cmd::Target { cmd } => match cmd {
-            TargetCmd::Worktree {
-                repo,
-                name,
-                rev,
-                branch,
-            } => {
-                let target = TargetRepo::open(&repo)?;
-                let path = match branch {
-                    Some(branch) => target.worktree_branch(&name, &branch)?,
-                    None => target.worktree_detached(&name, &rev)?,
-                };
-                println!("{}", path.display());
-                Ok(())
-            }
-            TargetCmd::Changed { repo, base, head } => {
-                let target = TargetRepo::open(&repo)?;
-                let changes = target.changed(&base, &head)?;
-                let json: Vec<serde_json::Value> = changes
-                    .iter()
-                    .map(|c| serde_json::json!({"status": c.status, "path": c.path}))
-                    .collect();
-                println!("{}", serde_json::to_string_pretty(&json)?);
-                Ok(())
-            }
-            TargetCmd::Branch { repo, name, rev } => {
-                let target = TargetRepo::open(&repo)?;
-                target.branch_from(&name, &rev)?;
-                println!("branch {name} at {rev}");
-                Ok(())
-            }
-            TargetCmd::Merge {
-                repo,
-                branch,
-                no_ff,
-            } => {
-                let target = TargetRepo::open(&repo)?;
-                target.merge(&branch, no_ff)?;
-                println!("merged {branch}");
-                Ok(())
-            }
-        },
+        } => gate(GateArgs {
+            case,
+            ontology,
+            cache,
+            mechanical_only,
+            print_prompts,
+            live,
+        }),
+        Cmd::Store { cmd } => cmd_store(cmd),
+        Cmd::Case { cmd } => cmd_case(cmd),
+        Cmd::Target { cmd } => cmd_target(cmd),
     }
 }
 
@@ -1570,6 +1307,347 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         }
     }
     if decision.verdict != "ready" {
+        std::process::exit(2);
+    }
+    Ok(())
+}
+
+fn cmd_target(cmd: TargetCmd) -> Result<()> {
+    match cmd {
+        TargetCmd::Worktree {
+            repo,
+            name,
+            rev,
+            branch,
+        } => {
+            let target = TargetRepo::open(&repo)?;
+            let path = match branch {
+                Some(branch) => target.worktree_branch(&name, &branch)?,
+                None => target.worktree_detached(&name, &rev)?,
+            };
+            println!("{}", path.display());
+            Ok(())
+        }
+        TargetCmd::Changed { repo, base, head } => {
+            let target = TargetRepo::open(&repo)?;
+            let changes = target.changed(&base, &head)?;
+            let json: Vec<serde_json::Value> = changes
+                .iter()
+                .map(|c| serde_json::json!({"status": c.status, "path": c.path}))
+                .collect();
+            println!("{}", serde_json::to_string_pretty(&json)?);
+            Ok(())
+        }
+        TargetCmd::Branch { repo, name, rev } => {
+            let target = TargetRepo::open(&repo)?;
+            target.branch_from(&name, &rev)?;
+            println!("branch {name} at {rev}");
+            Ok(())
+        }
+        TargetCmd::Merge {
+            repo,
+            branch,
+            no_ff,
+        } => {
+            let target = TargetRepo::open(&repo)?;
+            target.merge(&branch, no_ff)?;
+            println!("merged {branch}");
+            Ok(())
+        }
+    }
+}
+
+fn cmd_case(cmd: CaseCmd) -> Result<()> {
+    match cmd {
+        CaseCmd::Create { id, bundle, store } => {
+            let bundle = Bundle::load(&bundle)?;
+            let store = Store::open(&store)?;
+            let path = store.create_case(&id, &bundle)?;
+            println!("created case {id} at {}", path.display());
+            Ok(())
+        }
+        CaseCmd::List { store } => {
+            let store = Store::open(&store)?;
+            for id in store.list_cases()? {
+                println!("{id}");
+            }
+            Ok(())
+        }
+        CaseCmd::AddFacts { id, facts, store } => {
+            let store = Store::open(&store)?;
+            let added = store.add_facts(&id, load_facts(&facts)?)?;
+            println!("added {added} fact(s) to {id}");
+            Ok(())
+        }
+        CaseCmd::Run { id, phase, store } => {
+            let store = Store::open(&store)?;
+            let files = store.read_case(&id)?;
+            let mut state = files.state();
+            let result = run_phase(&files.pack, &mut state, &id, &phase);
+            let verdict = result.verdict.to_doc();
+            match store.write_run(&id, &phase, &state, &verdict)? {
+                facty_store::WriteOutcome::Committed => {}
+                facty_store::WriteOutcome::Unchanged => eprintln!("replay: no changes"),
+            }
+            println!("{}", serde_json::to_string_pretty(&verdict)?);
+            Ok(())
+        }
+        CaseCmd::Verdict { id, phase, store } => {
+            let store = Store::open(&store)?;
+            let verdict = store.read_verdict(&id, &phase)?;
+            println!("{}", serde_json::to_string_pretty(&verdict)?);
+            Ok(())
+        }
+    }
+}
+
+fn cmd_store(cmd: StoreCmd) -> Result<()> {
+    match cmd {
+        StoreCmd::Init { dir } => {
+            let store = Store::init(&dir)?;
+            println!("store initialized at {}", store.root().display());
+            Ok(())
+        }
+    }
+}
+
+fn cmd_senses(cmd: SensesCmd) -> Result<()> {
+    match cmd {
+        SensesCmd::List => {
+            let body =
+                ops::run("senses_list", &serde_json::json!({})).map_err(|e| anyhow::anyhow!(e))?;
+            println!("{body}");
+            Ok(())
+        }
+        SensesCmd::Pmat { repo, out, bin } => {
+            let mut args = serde_json::json!({"repo": repo.to_string_lossy()});
+            if let Some(bin) = &bin {
+                args["bin"] = serde_json::json!(bin.to_string_lossy());
+            }
+            let body = ops::run("senses_pmat", &args).map_err(|e| anyhow::anyhow!(e))?;
+            match &out {
+                Some(path) => std::fs::write(path, format!("{body}\n"))
+                    .with_context(|| format!("write {}", path.display()))?,
+                None => println!("{body}"),
+            }
+            let facts: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
+            let census = facts
+                .iter()
+                .filter(|f| f.get("type").and_then(|t| t.as_str()) == Some("sensor-census"))
+                .count();
+            eprintln!(
+                "{} fact(s) ({} census) over {}",
+                facts.len(),
+                census,
+                repo.display()
+            );
+            Ok(())
+        }
+    }
+}
+
+fn cmd_author(cmd: AuthorCmd) -> Result<()> {
+    match cmd {
+        AuthorCmd::Loop {
+            pack,
+            facts,
+            expect,
+            proposer,
+            proposer_timeout_secs,
+            case,
+            max_attempts,
+            out,
+            log_dir,
+        } => {
+            let pack_docs: Vec<serde_json::Value> = read_json(&pack)?;
+            let facts_docs: Vec<serde_json::Value> = read_json(&facts)?;
+            let expectation: Expectation = read_json(&expect)?;
+            let config = LoopConfig {
+                case,
+                max_attempts,
+                log_dir,
+            };
+            let mut proposer = CommandProposer {
+                command: proposer,
+                timeout_secs: proposer_timeout_secs,
+            };
+            let outcome = run_loop(pack_docs, facts_docs, &expectation, &config, &mut proposer)?;
+            println!(
+                "accepted after {} attempt(s): {} document(s)",
+                outcome.attempts,
+                outcome.pack.len()
+            );
+            if let Some(out) = out {
+                std::fs::write(&out, serde_json::to_string_pretty(&outcome.pack)?)?;
+                println!("wrote {}", out.display());
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_ontology(cmd: OntologyCmd) -> Result<()> {
+    match cmd {
+        OntologyCmd::Induce { repo, out } => {
+            let ontology = induce_ontology(&repo)?;
+            let text = serde_json::to_string_pretty(&ontology)?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, text + "\n")?;
+                    println!("wrote {}", path.display());
+                }
+                None => println!("{text}"),
+            }
+            Ok(())
+        }
+        OntologyCmd::Observe { repo, out } => {
+            let observation = observe(&repo)?;
+            let text = serde_json::to_string_pretty(&observation)?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, text + "\n")?;
+                    println!("wrote {}", path.display());
+                }
+                None => println!("{text}"),
+            }
+            Ok(())
+        }
+        OntologyCmd::Drift {
+            repo,
+            ontology,
+            out,
+        } => {
+            let onto = Ontology::load(&ontology)?;
+            let report = drift(&onto, &repo)?;
+            let text = serde_json::to_string_pretty(&report)?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, text + "\n")?;
+                    println!("wrote {}", path.display());
+                }
+                None => println!("{text}"),
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The arguments of `Gate`, kept in a struct so no call site can
+/// transpose two of its fields.
+struct GateArgs {
+    case: PathBuf,
+    ontology: PathBuf,
+    cache: Option<PathBuf>,
+    mechanical_only: bool,
+    print_prompts: bool,
+    live: bool,
+}
+
+fn gate(args: GateArgs) -> Result<()> {
+    let GateArgs {
+        case,
+        ontology,
+        cache,
+        mechanical_only,
+        print_prompts,
+        live,
+    } = args;
+
+    let onto = Ontology::load(&ontology)?;
+    if print_prompts {
+        let diff = std::fs::read_to_string(case.join("evidence/diff.patch"))?;
+        let paths = facty_gate::diff_paths(&diff);
+        let src: Vec<String> = paths
+            .iter()
+            .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
+            .cloned()
+            .collect();
+        let tests: Vec<String> = paths
+            .iter()
+            .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
+            .cloned()
+            .collect();
+        let behavioral = facty_gate::sense::behavioral_src_files(&diff, &src);
+        println!("===DESC===");
+        println!("{}", facty_gate::sense::description_prompt(&case)?);
+        println!("===COV===");
+        println!(
+            "{}",
+            facty_gate::sense::coverage_prompt(&case, &diff, &src, &tests, &behavioral)?
+        );
+        return Ok(());
+    }
+    let sensed = if mechanical_only {
+        None
+    } else {
+        let dir = cache.as_deref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "--cache <dir> is required for the sensed gate (or pass --mechanical-only)"
+            )
+        })?;
+        let mut cache = SenseCache::new(dir);
+        if live {
+            cache.live = true;
+        }
+        Some(cache)
+    };
+    let decision = decide(&case, &onto, sensed.as_ref())?;
+    println!("{}", serde_json::to_string_pretty(&decision)?);
+    Ok(())
+}
+
+/// The arguments of `Adopt`, kept in a struct so no call site can
+/// transpose two of its fields.
+struct AdoptArgs {
+    dir: PathBuf,
+    remote: Option<String>,
+    cache: Option<PathBuf>,
+    live: bool,
+    limit: u64,
+}
+
+fn adopt(args: AdoptArgs) -> Result<()> {
+    let AdoptArgs {
+        dir,
+        remote,
+        cache,
+        live,
+        limit,
+    } = args;
+
+    let ontology = induce_ontology(&dir)?;
+    let calibration = match &remote {
+        Some(repo) => {
+            let forge = facty_forge::Forge::from_env();
+            Some(calibrate::calibrate_repo(
+                &forge,
+                repo,
+                &ontology,
+                cache.as_deref(),
+                live,
+                limit,
+            )?)
+        }
+        None => None,
+    };
+    let adopted = adopt::Adopted {
+        dir: dir.display().to_string(),
+        ontology,
+        calibration,
+    };
+    let report = adopt::write_outputs(&adopted, &dir)?;
+    println!("{}", adopted.summary());
+    println!("report: {}", report.display());
+    println!(
+        "next:   facty gate-pr <owner/repo> <number> --ontology {} --cache {} --comment",
+        dir.join(".facty/ontology.json").display(),
+        dir.join(".facty/claims").display()
+    );
+    if adopted
+        .calibration
+        .as_ref()
+        .is_some_and(|cal| !cal.is_clean())
+    {
         std::process::exit(2);
     }
     Ok(())
