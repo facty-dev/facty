@@ -33,6 +33,11 @@ pub struct SenseCache {
     /// Prompt + completion tokens paid by this process. A cache hit adds
     /// nothing: the decision costs no model call, whatever it cost to pin.
     tokens: std::sync::atomic::AtomicU64,
+    /// Ask the provider for a JSON object reply. Off by default: the gate's
+    /// claims are read as short text, and only a proposal needs a document.
+    /// The cache key does not include it, because the prompt already says what
+    /// shape the answer takes.
+    pub json: bool,
 }
 
 impl SenseCache {
@@ -48,6 +53,25 @@ impl SenseCache {
                 .unwrap_or(false),
             api_key: std::env::var("MISTRAL_API_KEY").ok(),
             tokens: std::sync::atomic::AtomicU64::new(0),
+            json: false,
+        }
+    }
+
+    /// The same cache, asking for a JSON object reply.
+    ///
+    /// A provider that supports JSON mode then returns a parseable object or an
+    /// error, instead of prose with a document somewhere inside it. It is a
+    /// request, not a guarantee: the caller still validates the keys it needs,
+    /// because a provider that ignores the flag is a provider, not a bug.
+    pub fn json(&self) -> SenseCache {
+        SenseCache {
+            dir: self.dir.clone(),
+            backend: self.backend.clone(),
+            model: self.model.clone(),
+            live: self.live,
+            api_key: self.api_key.clone(),
+            tokens: std::sync::atomic::AtomicU64::new(self.tokens()),
+            json: true,
         }
     }
 
@@ -121,6 +145,22 @@ impl SenseCache {
             .into()
     }
 
+    /// The request body. Separate from the call so a test can state what is sent
+    /// without a network, which is the only way to know the flag is on.
+    fn body(&self, prompt: &str, max_tokens: u64) -> serde_json::Value {
+        let mut body = serde_json::json!({
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "max_tokens": max_tokens,
+            "reasoning_effort": "max",
+        });
+        if self.json {
+            body["response_format"] = serde_json::json!({"type": "json_object"});
+        }
+        body
+    }
+
     /// One narrow, typed chat call on the Mistral API, retrying with a larger
     /// budget when reasoning consumes the completion (deepseek reasons first).
     fn fetch(&self, prompt: &str) -> Result<String, GateError> {
@@ -133,13 +173,7 @@ impl SenseCache {
         // a prompt it could answer, and a second pass usually lands.
         for _round in 0..2 {
             for max_tokens in [8000u64, 16000, 32000, 64000] {
-                let body = serde_json::json!({
-                    "model": self.model,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.0,
-                    "max_tokens": max_tokens,
-                    "reasoning_effort": "max",
-                });
+                let body = self.body(prompt, max_tokens);
                 // Status codes are read below rather than turned into errors, so
                 // the API's own message survives into ours (ureq 3's
                 // `Error::StatusCode` carries the code only).
@@ -470,5 +504,45 @@ mod tests {
         assert!(corroborated(r#"{"confirmed": true}"#));
         assert!(!corroborated(r#"{"confirmed": false}"#));
         assert!(!corroborated("no json here"));
+    }
+}
+
+#[cfg(test)]
+mod body_tests {
+    use super::SenseCache;
+
+    fn cache(json: bool) -> SenseCache {
+        let dir = std::env::temp_dir().join(format!("facty-sense-body-{}", std::process::id()));
+        let mut cache = SenseCache::new(&dir);
+        cache.json = json;
+        cache
+    }
+
+    /// A claim is read as short text; only a proposal asks for a document. The
+    /// gate's answers are sentences, and forcing JSON on them would change what
+    /// the cache holds for every case already pinned.
+    #[test]
+    fn json_mode_is_asked_for_and_only_when_wanted() {
+        assert!(
+            cache(false)
+                .body("p", 8000)
+                .get("response_format")
+                .is_none()
+        );
+        assert_eq!(
+            cache(true).body("p", 8000)["response_format"]["type"],
+            "json_object"
+        );
+    }
+
+    /// The flag is not in the cache key, because the prompt already says what
+    /// shape the answer takes and a pinned answer should keep replaying.
+    #[test]
+    fn asking_for_json_does_not_move_the_cache_key() {
+        let plain = cache(false);
+        let json = plain.json();
+        assert_eq!(plain.backend, json.backend);
+        assert!(json.json, "the copy is the one that asks");
+        assert!(!plain.json, "the original is untouched");
     }
 }

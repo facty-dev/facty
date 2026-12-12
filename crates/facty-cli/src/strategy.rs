@@ -9,6 +9,8 @@
 
 use std::path::Path;
 
+use serde::Serialize;
+
 use facty_model::ost::{Evidence, EvidenceKind, OpportunityStatus, OstTree, PassSignal};
 use facty_store::strategy::StrategyStore;
 
@@ -207,6 +209,24 @@ pub fn propose_slices(
     cache_dir: &Path,
     live: bool,
 ) -> Result<String, String> {
+    Ok(as_prose(&judging(root, solution, cache_dir, live)?))
+}
+
+/// The same call, answered as JSON, for a caller that wants the types rather
+/// than the sentences. It is the one an MCP tool would return (ADR-0026).
+pub fn propose_slices_json(
+    root: &Path,
+    solution: &str,
+    cache_dir: &Path,
+    live: bool,
+) -> Result<String, String> {
+    let judged = judging(root, solution, cache_dir, live)?;
+    serde_json::to_string_pretty(&judged).map_err(|e| e.to_string())
+}
+
+/// Ask, then judge. The one place the call is made, so the prose and the JSON
+/// surfaces cannot ask different questions.
+fn judging(root: &Path, solution: &str, cache_dir: &Path, live: bool) -> Result<Judged, String> {
     let tree = store(root)
         .load()
         .map_err(|e| e.to_string())?
@@ -229,17 +249,15 @@ pub fn propose_slices(
 
     let mut cache = facty_gate::SenseCache::new(cache_dir);
     cache.live = live;
-    let proposal = proposal(&tree, bet, opportunity);
-
-    let answer = facty_gate::propose::propose(&cache, &proposal).map_err(|error| match error {
-        facty_gate::GateError::Unpinned(_) => format!(
-            "this question is not pinned in {} yet; pass --live to pay for it once, then it replays",
-            cache_dir.display()
-        ),
-        other => other.to_string(),
-    })?;
-
-    Ok(render_proposal(&tree, solution, &answer))
+    let answer = facty_gate::propose::propose(&cache, &proposal(&tree, bet, opportunity))
+        .map_err(|error| match error {
+            facty_gate::GateError::Unpinned(_) => format!(
+                "this question is not pinned in {} yet; pass --live to pay for it once, then it replays",
+                cache_dir.display()
+            ),
+            other => other.to_string(),
+        })?;
+    Ok(judge(&tree, solution, &answer))
 }
 
 /// The question and the shape, so a test can state what the model was asked
@@ -280,60 +298,106 @@ fn proposal<'a>(
 }
 
 /// Ask the tree what it thinks of each proposed slice, and print both answers.
-fn render_proposal(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> String {
-    let empty = Vec::new();
-    let proposed = answer["slices"].as_array().unwrap_or(&empty);
-    if proposed.is_empty() {
-        return "The model proposed nothing it could state as a slice. That is an answer: this bet may need a sharper problem first.".to_string();
-    }
+/// One proposal the tree accepted, as data rather than as a sentence.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Accepted {
+    pub statement: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journey: Option<String>,
+    /// The threshold in the words the tree parses, so a caller can re-add it.
+    pub passes_when: String,
+    pub source: String,
+}
 
-    let mut out = Vec::new();
-    let (mut accepted, mut refused) = (0, 0);
-    for item in proposed {
+/// One proposal the tree refused, and why. The reason is the tree's own words.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Refused {
+    pub statement: String,
+    pub reason: String,
+}
+
+/// What the tree did with a proposal. Typed, because the next caller is a
+/// program: the CLI prints it, and an MCP tool returns the same value.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Judged {
+    pub solution: String,
+    pub accepted: Vec<Accepted>,
+    pub refused: Vec<Refused>,
+    /// Always false. A field rather than a comment, so a caller cannot mistake
+    /// a proposal for a change to the tree.
+    pub wrote: bool,
+}
+
+/// Ask the tree what it thinks of every proposed slice.
+fn judge(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> Judged {
+    let mut judged = Judged {
+        solution: solution.to_string(),
+        accepted: Vec::new(),
+        refused: Vec::new(),
+        wrote: false,
+    };
+    let empty = Vec::new();
+    for item in answer["slices"].as_array().unwrap_or(&empty) {
         let statement = item["statement"].as_str().unwrap_or_default().trim();
         let journey = item["journey"].as_str().map(str::to_string);
         let measure = item["measure"].as_str().unwrap_or_default().trim();
         let source = item["source"].as_str().unwrap_or_default().trim();
         let threshold = item["threshold"].as_str().unwrap_or_default().trim();
 
-        // The tree is the judge: build the signal the way a person would have to,
-        // then try the add on a copy so a refused proposal changes nothing.
-        let signal = OstTree::parse_threshold(threshold).map(|threshold| PassSignal {
-            measure: measure.to_string(),
-            threshold,
-            source: source.to_string(),
-        });
-        let verdict = signal.and_then(|signal| {
+        // Build the signal the way a person would have to, then try the add on a
+        // copy: the tree is the judge and a refusal changes nothing.
+        let verdict = OstTree::parse_threshold(threshold).and_then(|parsed| {
+            let signal = PassSignal {
+                measure: measure.to_string(),
+                threshold: parsed,
+                source: source.to_string(),
+            };
             let mut copy = tree.clone();
             copy.add_experiment(solution, statement, journey.clone(), signal)
                 .map(|_| ())
         });
 
         match verdict {
-            Ok(()) => {
-                accepted += 1;
-                out.push(format!("  {statement}"));
-                if let Some(journey) = journey.as_deref() {
-                    out.push(format!("    a person walks: {journey}"));
-                }
-                out.push(format!(
-                    "    passes when {} {measure}, read from {source}",
-                    threshold
-                ));
-            }
-            Err(reason) => {
-                refused += 1;
-                out.push(format!("  refused: {statement}"));
-                out.push(format!("    {reason}"));
-            }
+            Ok(()) => judged.accepted.push(Accepted {
+                statement: statement.to_string(),
+                journey,
+                passes_when: threshold.to_string(),
+                source: source.to_string(),
+            }),
+            Err(reason) => judged.refused.push(Refused {
+                statement: statement.to_string(),
+                reason,
+            }),
         }
     }
+    judged
+}
 
-    let mut header = vec![format!(
-        "{accepted} slice(s) the tree would accept, {refused} it would not. Nothing was written."
+/// What a person reads: the count, then each slice as the sentence it is.
+fn as_prose(judged: &Judged) -> String {
+    if judged.accepted.is_empty() && judged.refused.is_empty() {
+        return "The model proposed nothing it could state as a slice. That is an answer: this bet may need a sharper problem first.".to_string();
+    }
+    let mut out = vec![format!(
+        "{} slice(s) the tree would accept, {} it would not. Nothing was written.",
+        judged.accepted.len(),
+        judged.refused.len()
     )];
-    header.extend(out);
-    header.join("\n")
+    for accepted in &judged.accepted {
+        out.push(format!("  {}", accepted.statement));
+        if let Some(journey) = accepted.journey.as_deref() {
+            out.push(format!("    a person walks: {journey}"));
+        }
+        out.push(format!(
+            "    passes when {}, read from {}",
+            accepted.passes_when, accepted.source
+        ));
+    }
+    for refused in &judged.refused {
+        out.push(format!("  refused: {}", refused.statement));
+        out.push(format!("    {}", refused.reason));
+    }
+    out.join("\n")
 }
 
 pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
@@ -475,6 +539,55 @@ mod tests {
             store(&dir).load().unwrap().unwrap().experiments.is_empty(),
             "a proposal writes nothing"
         );
+    }
+
+    /// The JSON surface answers the same judgement as the prose one, with the
+    /// refusals as data: a caller can act on `refused[].reason` without
+    /// parsing a sentence.
+    #[test]
+    fn the_json_answer_says_what_the_tree_decided() {
+        let dir = scratch("propose-json");
+        let solution = seeded(&dir);
+
+        let tree = store(&dir).load().unwrap().unwrap();
+        let bet = tree.solutions.iter().find(|s| s.id == solution).unwrap();
+        let opportunity = tree
+            .opportunities
+            .iter()
+            .find(|o| o.id == bet.opportunity)
+            .unwrap();
+        let prompt = facty_gate::propose::prompt(&proposal(&tree, bet, opportunity));
+        let cache_dir = dir.join(".facty/claims");
+        facty_gate::SenseCache::new(&cache_dir)
+            .remember(
+                &prompt,
+                r#"{"slices": [
+                    {"statement": "a change names its slice", "journey": "open it",
+                     "measure": "pull requests naming a slice",
+                     "threshold": "at least 1", "source": "reviews:ready"},
+                    {"statement": "no measure at all", "journey": "open it",
+                     "measure": "", "threshold": "at least 1", "source": "reviews:ready"}
+                ]}"#,
+            )
+            .expect("pin");
+
+        let said = propose_slices_json(&dir, &solution, &cache_dir, false).expect("replays");
+        let value: serde_json::Value = serde_json::from_str(&said).expect("valid JSON");
+        assert_eq!(value["solution"], solution.as_str());
+        assert_eq!(
+            value["accepted"][0]["statement"],
+            "a change names its slice"
+        );
+        assert_eq!(value["accepted"][0]["passes_when"], "at least 1");
+        assert_eq!(value["refused"][0]["statement"], "no measure at all");
+        assert!(
+            value["refused"][0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("measure"),
+            "the tree's own reason: {said}"
+        );
+        assert_eq!(value["wrote"], false, "a proposal writes nothing");
     }
 
     /// A question nobody has paid for says so, and says what to do about it.

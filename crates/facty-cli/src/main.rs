@@ -359,6 +359,9 @@ enum StrategyCmd {
         /// Pay for the answer if it is not pinned yet, then keep it
         #[arg(long)]
         live: bool,
+        /// Answer as JSON: the accepted slices, the refused ones, and why
+        #[arg(long)]
+        json: bool,
     },
     /// Turn the loop at a slice's rung: diverge becomes converge, and back
     ExperimentTurn {
@@ -556,10 +559,14 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             solution,
             cache,
             live,
+            json,
         } => {
             let cache = cache.unwrap_or_else(|| root.join(".facty/claims"));
-            strategy::propose_slices(root, &solution, &cache, live)
-                .map_err(|e| anyhow::anyhow!(e))?
+            let answer = match json {
+                true => strategy::propose_slices_json(root, &solution, &cache, live),
+                false => strategy::propose_slices(root, &solution, &cache, live),
+            };
+            answer.map_err(|e| anyhow::anyhow!(e))?
         }
         StrategyCmd::ExperimentTurn { experiment } => {
             strategy::turn_mode(root, &experiment).map_err(|e| anyhow::anyhow!(e))?

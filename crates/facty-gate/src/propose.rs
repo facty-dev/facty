@@ -33,7 +33,10 @@ pub struct Proposal<'a> {
 /// rather than a partial answer.
 pub fn propose(cache: &SenseCache, proposal: &Proposal<'_>) -> Result<Value, GateError> {
     let prompt = prompt(proposal);
-    let text = cache.text(&prompt)?;
+    // Ask for a JSON object explicitly. A provider that honours the flag cannot
+    // answer with prose wrapped around the document, and the validator below
+    // stays as the belt for the providers that ignore it.
+    let text = cache.json().text(&prompt)?;
     parse(&text, &proposal.shape)
 }
 
