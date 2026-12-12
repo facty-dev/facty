@@ -183,78 +183,141 @@ fn balance(lang: &str, lines: &[String]) -> i32 {
     let mut balance = 0i32;
     let mut i = 0usize;
 
-    // `c_style` is the whole language distinction that matters here.
-    let c_style = matches!(lang, "js" | "rust" | "go");
-
     while i < chars.len() {
-        let ch = chars[i];
-        let next = chars.get(i + 1).copied().unwrap_or('\0');
-        let after = chars.get(i + 2).copied().unwrap_or('\0');
-        let ahead = chars.get(i + 3).copied().unwrap_or('\0');
-
-        match state {
-            Scan::LineComment => {
-                if ch == '\n' {
-                    state = Scan::Code;
-                }
-            }
-            Scan::BlockComment(depth) => {
-                if lang == "rust" && ch == '/' && next == '*' {
-                    state = Scan::BlockComment(depth + 1);
-                    i += 2;
-                    continue;
-                }
-                if ch == '*' && next == '/' {
-                    state = if depth > 1 {
-                        Scan::BlockComment(depth - 1)
-                    } else {
-                        Scan::Code
-                    };
-                    i += 2;
-                    continue;
-                }
-            }
-            Scan::Raw { hashes } => {
-                if ch == '"' && closes_raw(&chars[i + 1..], hashes) {
-                    state = Scan::Code;
-                    i += 1 + hashes;
-                    continue;
-                }
-            }
-            Scan::Quoted {
-                close,
-                width,
-                escapes,
-            } => {
-                if width == 3 {
-                    if ch == close && next == close && after == close {
-                        state = Scan::Code;
-                        i += 3;
-                        continue;
-                    }
-                } else if escapes && ch == '\\' {
-                    i += 2;
-                    continue;
-                } else if ch == close {
-                    state = Scan::Code;
-                }
-            }
-            Scan::Code => {
-                if let Some((next_state, advance)) = opener(lang, c_style, ch, next, after, ahead) {
-                    state = next_state;
-                    i += advance;
-                    continue;
-                }
-                if OPEN.contains(ch) {
-                    balance += 1;
-                } else if CLOSE.contains(ch) {
-                    balance -= 1;
-                }
-            }
-        }
-        i += 1;
+        let step = step(state, lang, &chars, i);
+        state = step.state;
+        balance += step.delta;
+        i += step.consumed;
     }
     balance
+}
+
+/// One character of scanning: where the scan moves to, how many characters it
+/// consumed, and how much the bracket count changes.
+struct Step {
+    state: Scan,
+    consumed: usize,
+    delta: i32,
+}
+
+impl Step {
+    /// A step that changes nothing but the position.
+    fn stay(state: Scan) -> Step {
+        Step {
+            state,
+            consumed: 1,
+            delta: 0,
+        }
+    }
+
+    fn move_to(state: Scan, consumed: usize) -> Step {
+        Step {
+            state,
+            consumed,
+            delta: 0,
+        }
+    }
+}
+
+/// Each state answers the same question, so the loop above never has to know
+/// what any of them mean.
+fn step(state: Scan, lang: &str, chars: &[char], i: usize) -> Step {
+    match state {
+        Scan::Code => code_step(lang, chars, i),
+        Scan::LineComment => line_comment_step(chars, i),
+        Scan::BlockComment(depth) => block_comment_step(lang, chars, i, depth),
+        Scan::Quoted {
+            close,
+            width,
+            escapes,
+        } => quoted_step(chars, i, close, width, escapes),
+        Scan::Raw { hashes } => raw_step(chars, i, hashes),
+    }
+}
+
+/// Code, where brackets count and an opener may start something else.
+fn code_step(lang: &str, chars: &[char], i: usize) -> Step {
+    let ch = chars[i];
+    let next = at(chars, i + 1);
+    let after = at(chars, i + 2);
+    let ahead = at(chars, i + 3);
+
+    if let Some((state, consumed)) = opener(lang, is_c_style(lang), ch, next, after, ahead) {
+        return Step::move_to(state, consumed);
+    }
+    let delta = if OPEN.contains(ch) {
+        1
+    } else if CLOSE.contains(ch) {
+        -1
+    } else {
+        0
+    };
+    Step {
+        state: Scan::Code,
+        consumed: 1,
+        delta,
+    }
+}
+
+fn line_comment_step(chars: &[char], i: usize) -> Step {
+    match chars[i] == '\n' {
+        true => Step::move_to(Scan::Code, 1),
+        false => Step::stay(Scan::LineComment),
+    }
+}
+
+fn block_comment_step(lang: &str, chars: &[char], i: usize, depth: usize) -> Step {
+    let (ch, next) = (chars[i], at(chars, i + 1));
+    if lang == "rust" && ch == '/' && next == '*' {
+        return Step::move_to(Scan::BlockComment(depth + 1), 2);
+    }
+    if ch == '*' && next == '/' {
+        let closed = if depth > 1 {
+            Scan::BlockComment(depth - 1)
+        } else {
+            Scan::Code
+        };
+        return Step::move_to(closed, 2);
+    }
+    Step::stay(Scan::BlockComment(depth))
+}
+
+fn quoted_step(chars: &[char], i: usize, close: char, width: usize, escapes: bool) -> Step {
+    let (ch, next, after) = (chars[i], at(chars, i + 1), at(chars, i + 2));
+    let state = Scan::Quoted {
+        close,
+        width,
+        escapes,
+    };
+    if width == 3 {
+        return match ch == close && next == close && after == close {
+            true => Step::move_to(Scan::Code, 3),
+            false => Step::stay(state),
+        };
+    }
+    if escapes && ch == '\\' {
+        return Step::move_to(state, 2);
+    }
+    match ch == close {
+        true => Step::move_to(Scan::Code, 1),
+        false => Step::stay(state),
+    }
+}
+
+fn raw_step(chars: &[char], i: usize, hashes: usize) -> Step {
+    if chars[i] == '"' && closes_raw(&chars[i + 1..], hashes) {
+        return Step::move_to(Scan::Code, 1 + hashes);
+    }
+    Step::stay(Scan::Raw { hashes })
+}
+
+/// The character at `i`, or a NUL past the end so callers need no bounds check.
+fn at(chars: &[char], i: usize) -> char {
+    chars.get(i).copied().unwrap_or('\0')
+}
+
+fn is_c_style(lang: &str) -> bool {
+    matches!(lang, "js" | "rust" | "go")
 }
 
 /// Whether `ch` opens a comment, a raw string or a quoted string, and how many
