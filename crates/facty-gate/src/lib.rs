@@ -357,6 +357,118 @@ pub fn is_code_path(path: &str) -> bool {
 /// The review gate, mechanical layer. Reproduces
 /// `gate_decision(case_dir, onto, mechanical_only=True)` byte for byte
 /// (same strings, same checks, same order).
+/// One claim the gate can make about a changeset, and what would falsify it.
+///
+/// A claim is a hypothesis: "this patch is hollow", "this source change is
+/// unaccounted for". The gate's job is not to hunt for reasons and stop at the
+/// first one — it is to eliminate the claims that do not hold and report the
+/// ones that survive. Which claims need the sensed layer is visible in the
+/// code: the mechanical ones are settled in `decide`, the others in
+/// `finish_sensed`, and a claim the sensing never reached stays unevaluated.
+struct Claim {
+    reason: &'static str,
+}
+
+const CLAIMS: &[Claim] = &[
+    Claim {
+        reason: "unparseable-changeset",
+    },
+    Claim {
+        reason: "unexplained-file",
+    },
+    Claim {
+        reason: "hollow-test",
+    },
+    Claim {
+        reason: "description-mismatch",
+    },
+    Claim {
+        reason: "uncovered-source-change",
+    },
+];
+
+fn claim(reason: &str) -> &'static Claim {
+    CLAIMS
+        .iter()
+        .find(|c| c.reason == reason)
+        .expect("every claim is declared once")
+}
+
+/// What the run has established: the checks it performed, the trail it leaves,
+/// and the claims still standing.
+#[derive(Default)]
+struct Ledger {
+    checks: Vec<Check>,
+    trace: Vec<String>,
+    surviving: Vec<String>,
+    calls: u32,
+}
+
+impl Ledger {
+    fn check(&mut self, rule: &str, fired: bool, detail: impl Into<String>) {
+        self.checks.push(Check {
+            rule: rule.into(),
+            fired,
+            detail: detail.into(),
+        });
+    }
+
+    fn note(&mut self, line: impl Into<String>) {
+        self.trace.push(line.into());
+    }
+
+    /// The evidence that would have retired this claim was present.
+    fn eliminated(&mut self) {}
+
+    /// Nothing retired it, so it stands and blocks.
+    fn survives(&mut self, claim: &Claim) {
+        if !self.surviving.iter().any(|r| r == claim.reason) {
+            self.surviving.push(claim.reason.to_string());
+        }
+    }
+
+    fn decision(&mut self, verdict: &str) -> Decision {
+        self.surviving.sort();
+        self.surviving.dedup();
+        Decision {
+            verdict: verdict.into(),
+            summary: summary_line(verdict, &self.surviving),
+            reasons: self.surviving.clone(),
+            checks: std::mem::take(&mut self.checks),
+            trace: std::mem::take(&mut self.trace),
+            calls: self.calls,
+            tokens: 0,
+        }
+    }
+}
+
+/// A counted fact from the mechanical layer, or zero when it was never sensed.
+fn quantity(facts: &[facty_model::Fact], predicate: &str) -> f64 {
+    facts
+        .iter()
+        .find(|f| f.predicate == predicate)
+        .and_then(|f| f.values.value_num)
+        .unwrap_or(0.0)
+}
+
+/// The falsifier for `hollow-test`: test content was added without a single
+/// assertion call or data entry, and scaffolding proves a test was declared.
+fn hollow_test_survives(facts: &[facty_model::Fact]) -> bool {
+    let added = quantity(facts, "added_test_lines");
+    quantity(facts, "test_files") > 0.0
+        && added > 0.0
+        && added > quantity(facts, "test_deletions")
+        && quantity(facts, "assertion_calls") == 0.0
+        && quantity(facts, "data_entries") == 0.0
+        && quantity(facts, "test_scaffolding") > 0.0
+}
+
+/// The verdict for a changeset: which claims survive the evidence, and why.
+///
+/// Every claim is evaluated once. A claim is eliminated when the fact that would
+/// falsify it is present, and stands when it is not. A claim whose falsifier
+/// could not be sensed stays unevaluated, which is what makes `unproven` a
+/// first-class verdict rather than a special case.
 pub fn decide(
     case_dir: &Path,
     onto: &Ontology,
@@ -366,286 +478,298 @@ pub fn decide(
     let diff_path = ev.join("diff.patch");
     let diff = read_normalized(&diff_path)?;
     let paths = diff_paths(&diff);
+    let facts = facts_from_diff(&diff, onto);
+    let mut ledger = Ledger::default();
 
-    let mut reasons: Vec<String> = Vec::new();
-    let mut trace: Vec<String> = Vec::new();
-    let mut checks: Vec<Check> = Vec::new();
-
-    // R9: changeset well-formedness, before any judgment.
+    // R9 outranks every other claim: an unparseable patch is not judged at all,
+    // so it settles the run before any sensing is spent.
     let orphaned = orphans(&diff);
-    checks.push(Check {
-        rule: "unparseable-changeset".into(),
-        fired: !orphaned.is_empty(),
-        detail: if orphaned.is_empty() {
+    let fires = !orphaned.is_empty();
+    ledger.check(
+        claim("unparseable-changeset").reason,
+        fires,
+        if fires {
+            format!("{} file(s) with orphaned closers", orphaned.len())
+        } else {
             format!(
                 "every added bracket and quote closes; all {} file(s) parse",
                 paths.len()
             )
-        } else {
-            format!("{} file(s) with orphaned closers", orphaned.len())
         },
-    });
-    if !orphaned.is_empty() {
+    );
+    if fires {
         let detail = orphaned
             .iter()
             .map(|d| format!("{}: added {} vs deleted {}", d.path, d.added, d.deleted))
             .collect::<Vec<_>>()
             .join("; ");
-        reasons.push("unparseable-changeset".into());
-        trace.push(format!(
+        ledger.survives(claim("unparseable-changeset"));
+        ledger.note(format!(
             "R9 fires: added lines orphan closers — the post-patch file cannot parse ({detail}); no sensing needed"
         ));
-        return Ok(Decision {
-            verdict: "blocked".into(),
-            summary: summary_line("blocked", &reasons),
-            reasons,
-            checks,
-            trace,
-            calls: 0,
-            tokens: 0,
-        });
+        return Ok(ledger.decision("blocked"));
     }
+    ledger.eliminated();
 
-    // EXEMPT: config-only diffs.
+    // Not a claim: an exemption says no claim applies at all.
     let config_only = onto.config.is_config_only(&paths);
-    checks.push(Check {
-        rule: "config-only-exemption".into(),
-        fired: config_only,
-        detail: if config_only {
+    ledger.check(
+        "config-only-exemption",
+        config_only,
+        if config_only {
             format!("{} file(s) all match config patterns", paths.len())
         } else {
             format!("{} file(s), not config-only", paths.len())
         },
-    });
+    );
     if config_only {
-        return Ok(Decision {
-            verdict: "ready".into(),
-            reasons: Vec::new(),
-            summary: "Ready — config-only changes, no rules apply.".into(),
-            checks,
-            trace: vec![format!(
-                "EXEMPT: all {} file(s) match config patterns — no rules apply",
-                paths.len()
-            )],
-            calls: 0,
-            tokens: 0,
-        });
+        ledger.note(format!(
+            "EXEMPT: all {} file(s) match config patterns — no rules apply",
+            paths.len()
+        ));
+        let mut decision = ledger.decision("ready");
+        decision.summary = "Ready — config-only changes, no rules apply.".into();
+        return Ok(decision);
     }
 
-    // A code file the repo's own structure cannot place. Mechanical: it needs
-    // no sensing call, and a description that names the file withdraws it
-    // (a PR that introduces a new tree says so).
-    if reasons.is_empty() {
-        let title_text = std::fs::read_to_string(ev.join("title.txt")).unwrap_or_default();
-        let body = std::fs::read_to_string(ev.join("body.md")).unwrap_or_default();
-        let described = format!("{title_text}\n{body}").to_lowercase();
-        let stray: Vec<String> = unclassified_code_paths(&diff, onto)
-            .into_iter()
-            .filter(|path| {
-                let path_lower = path.to_lowercase();
-                let base = path_lower.rsplit('/').next().unwrap_or(path_lower.as_str());
-                !described.contains(&path_lower) && !described.contains(base)
-            })
-            .collect();
-        let fired = !stray.is_empty();
-        checks.push(Check {
-            rule: "unexplained-file".into(),
-            fired,
-            detail: if fired {
-                stray.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-            } else {
-                "every code file falls in a known tree".into()
-            },
-        });
-        if fired {
-            reasons.push("unexplained-file".into());
-            trace.push(format!(
-                "R5 fires (unexplained file): {} source(s): {}",
-                stray.len(),
-                stray.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-            ));
-        }
-    }
-
-    // R1: hollow test — addition-dominant, assertion-free test content.
-    let hollow = hollow_test(&diff, onto);
-    let fires = hollow.test_files > 0
-        && hollow.added_test_lines > 0
-        && hollow.added_test_lines > hollow.test_deletions
-        && hollow.assertion_calls == 0
-        && hollow.data_entries == 0
-        && hollow.test_scaffolding > 0;
-    checks.push(Check {
-        rule: "hollow-test".into(),
-        fired: fires,
-        detail: format!(
-            "{} test file(s), {} content line(s), {} assertion call(s)",
-            hollow.test_files, hollow.added_test_lines, hollow.assertion_calls
-        ),
-    });
-    if fires {
-        reasons.push("hollow-test".into());
-        trace.push(format!(
-            "R1 fires: {} added test lines (incl. comments), 0 assertion calls",
-            hollow.added_test_any
+    // A code file the repo's own structure cannot place. Mechanical: a
+    // description that names the file withdraws the claim.
+    let title_text = std::fs::read_to_string(ev.join("title.txt")).unwrap_or_default();
+    let body = std::fs::read_to_string(ev.join("body.md")).unwrap_or_default();
+    let described = format!("{title_text}\n{body}").to_lowercase();
+    let unexplained: Vec<String> = unclassified_code_paths(&diff, onto)
+        .into_iter()
+        .filter(|path| {
+            let path_lower = path.to_lowercase();
+            let base = path_lower.rsplit('/').next().unwrap_or(path_lower.as_str());
+            !described.contains(&path_lower) && !described.contains(base)
+        })
+        .collect();
+    ledger.check(
+        claim("unexplained-file").reason,
+        !unexplained.is_empty(),
+        if unexplained.is_empty() {
+            "every code file falls in a known tree".into()
+        } else {
+            unexplained
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+    );
+    if unexplained.is_empty() {
+        ledger.eliminated();
+    } else {
+        ledger.survives(claim("unexplained-file"));
+        ledger.note(format!(
+            "R5 fires (unexplained file): {} source(s): {}",
+            unexplained.len(),
+            unexplained
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     }
 
-    let mut calls = 0u32;
+    // R1: hollow test — addition-dominant, assertion-free test content.
+    let fires = hollow_test_survives(&facts);
+    ledger.check(
+        claim("hollow-test").reason,
+        fires,
+        format!(
+            "{} test file(s), {} content line(s), {} assertion call(s)",
+            quantity(&facts, "test_files"),
+            quantity(&facts, "added_test_lines"),
+            quantity(&facts, "assertion_calls")
+        ),
+    );
+    if fires {
+        ledger.survives(claim("hollow-test"));
+        ledger.note(format!(
+            "R1 fires: {} added test lines (incl. comments), 0 assertion calls",
+            quantity(&facts, "added_test_any")
+        ));
+    } else {
+        ledger.eliminated();
+    }
+
     match sensed {
+        // Keyless: the mechanical claims are settled, the sensed ones are not.
+        // Abstention is the honest verdict, not "ready" — but only when nothing
+        // mechanical already stands.
         None => {
-            // Keyless mode: the mechanical layer is complete; the honest
-            // verdict is abstention, not "ready".
-            trace.push("sensing unavailable: description and coverage claims not evaluated".into());
-            checks.push(Check {
-                rule: "description-mismatch".into(),
-                fired: false,
-                detail: "not evaluated (no API key)".into(),
-            });
-            if reasons.is_empty() {
-                return Ok(Decision {
-                    verdict: "unproven".into(),
-                    reasons: Vec::new(),
-                    summary: summary_line("unproven", &[]),
-                    checks,
-                    trace,
-                    calls: 0,
-                    tokens: 0,
-                });
+            ledger.note("sensing unavailable: description and coverage claims not evaluated");
+            ledger.check(
+                claim("description-mismatch").reason,
+                false,
+                "not evaluated (no API key)",
+            );
+            if ledger.surviving.is_empty() {
+                let mut decision = ledger.decision("unproven");
+                decision.calls = 0;
+                decision.tokens = 0;
+                return Ok(decision);
             }
         }
         Some(cache) => {
-            // R5: description-diff mismatch. Evidence-bearing: a claimed
-            // contradiction must quote the description, and a second narrow
-            // check must confirm it before it can block.
-            let prompt = sense::description_prompt(case_dir)?;
-            let claim = sense::description_claim(&pinned!(cache, prompt, checks, trace, calls));
-            let quoted = claim.quote.trim().to_string();
-            if claim.matched {
-                checks.push(Check {
-                    rule: "description-mismatch".into(),
-                    fired: false,
-                    detail: "description matches the diff".into(),
-                });
-            } else if quoted.chars().count() < 12 {
-                checks.push(Check {
-                    rule: "description-mismatch".into(),
-                    fired: false,
-                    detail: "contradiction claimed without a quote — not actionable".into(),
-                });
-                trace
-                    .push("R5 candidate refused: the claim could not quote the description".into());
-            } else {
-                let cp = sense::corroboration_prompt(case_dir, &quoted)?;
-                let confirmed = sense::corroborated(&pinned!(cache, cp, checks, trace, calls));
-                checks.push(Check {
-                    rule: "description-mismatch".into(),
-                    fired: confirmed,
-                    detail: if confirmed {
-                        format!(
-                            "description contradicts the diff (quote: {})",
-                            truncate(&quoted, 120)
-                        )
-                    } else {
-                        "corroboration refuted the contradiction — withdrawn".into()
-                    },
-                });
-                if confirmed {
-                    if onto.source.touches(&paths) {
-                        reasons.push("description-mismatch".into());
-                        trace.push(format!(
-                            "R5 fires: description does not match the diff (quote: {}; source: {})",
-                            truncate(&quoted, 120),
-                            onto.source.path_pattern
-                        ));
-                    } else {
-                        trace.push("R5 candidate refused: no source in diff".into());
-                    }
-                } else {
-                    trace.push("R5 corroboration failed — claim withdrawn".into());
-                }
-            }
+            return finish_sensed(case_dir, onto, &paths, &diff, cache, ledger);
+        }
+    }
 
-            // R5-coverage: per-file claims, the rule does the AND.
-            if reasons.is_empty() {
-                let src_files: Vec<String> = paths
-                    .iter()
-                    .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
-                    .cloned()
-                    .collect();
-                let behavioral = sense::behavioral_src_files(&diff, &src_files);
-                if behavioral.is_empty() {
-                    checks.push(Check {
-                        rule: "uncovered-source-change".into(),
-                        fired: false,
-                        detail: "no source files with behavior changes".into(),
-                    });
-                } else {
-                    let test_files: Vec<String> = paths
-                        .iter()
-                        .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
-                        .cloned()
-                        .collect();
-                    let prompt = sense::coverage_prompt(
-                        case_dir,
-                        &diff,
-                        &src_files,
-                        &test_files,
-                        &behavioral,
-                    )?;
-                    let covered = sense::coverage_all(
-                        &pinned!(cache, prompt, checks, trace, calls),
-                        &behavioral,
-                    );
-                    let detail = format!(
-                        "{} source file(s) with behavior changes, {}",
-                        behavioral.len(),
-                        if covered {
-                            "accounted for"
-                        } else {
-                            "not accounted for"
-                        }
-                    );
-                    checks.push(Check {
-                        rule: "uncovered-source-change".into(),
-                        fired: !covered,
-                        detail,
-                    });
-                    if !covered {
-                        reasons.push("uncovered-source-change".into());
-                        trace.push(format!(
-                            "R5 fires (coverage): source changes not accounted for by changed tests or the described change (src: {})",
-                            behavioral.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
-                        ));
+    let verdict = if ledger.surviving.is_empty() {
+        "ready"
+    } else {
+        "blocked"
+    };
+    let mut decision = ledger.decision(verdict);
+    decision.tokens = sensed.map(|cache| cache.tokens()).unwrap_or(0);
+    Ok(decision)
+}
+
+/// The sensed half of the run: the two claims whose falsifiers need the model.
+///
+/// Kept in one function because `pinned!` bails out by returning a whole
+/// `Decision` — an abstention, when a claim is not pinned — so it can only be
+/// used where the return type is a decision.
+fn finish_sensed(
+    case_dir: &Path,
+    onto: &Ontology,
+    paths: &[String],
+    diff: &str,
+    cache: &SenseCache,
+    mut ledger: Ledger,
+) -> Result<Decision, GateError> {
+    // R5: a claimed contradiction must quote the description, and a second
+    // narrow check must confirm it before it can block.
+    let prompt = sense::description_prompt(case_dir)?;
+    let answer = sense::description_claim(&pinned!(
+        cache,
+        prompt,
+        ledger.checks,
+        ledger.trace,
+        ledger.calls
+    ));
+    let quoted = answer.quote.trim().to_string();
+
+    if answer.matched {
+        ledger.check(
+            claim("description-mismatch").reason,
+            false,
+            "description matches the diff",
+        );
+    } else if quoted.chars().count() < 12 {
+        ledger.check(
+            claim("description-mismatch").reason,
+            false,
+            "contradiction claimed without a quote — not actionable",
+        );
+        ledger.note("R5 candidate refused: the claim could not quote the description");
+    } else {
+        let corroboration = sense::corroboration_prompt(case_dir, &quoted)?;
+        let confirmed = sense::corroborated(&pinned!(
+            cache,
+            corroboration,
+            ledger.checks,
+            ledger.trace,
+            ledger.calls
+        ));
+        ledger.check(
+            claim("description-mismatch").reason,
+            confirmed,
+            if confirmed {
+                format!(
+                    "description contradicts the diff (quote: {})",
+                    truncate(&quoted, 120)
+                )
+            } else {
+                "corroboration refuted the contradiction — withdrawn".into()
+            },
+        );
+        if confirmed {
+            if onto.source.touches(paths) {
+                ledger.survives(claim("description-mismatch"));
+                ledger.note(format!(
+                    "R5 fires: description does not match the diff (quote: {}; source: {})",
+                    truncate(&quoted, 120),
+                    onto.source.path_pattern
+                ));
+            } else {
+                ledger.note("R5 candidate refused: no source in diff");
+            }
+        } else {
+            ledger.note("R5 corroboration failed — claim withdrawn");
+        }
+    }
+
+    // R5-coverage: per-file claims, the rule does the AND. Only worth asking
+    // when nothing more specific already stands.
+    // Coverage is only asked when nothing more specific already stands; the
+    // original contract leaves it out of the ledger entirely in that case.
+    if ledger.surviving.is_empty() {
+        let src_files: Vec<String> = paths
+            .iter()
+            .filter(|p| onto.source.touches(std::slice::from_ref(*p)))
+            .cloned()
+            .collect();
+        let behavioral = sense::behavioral_src_files(diff, &src_files);
+        if behavioral.is_empty() {
+            ledger.check(
+                claim("uncovered-source-change").reason,
+                false,
+                "no source files with behavior changes",
+            );
+        } else {
+            let test_files: Vec<String> = paths
+                .iter()
+                .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
+                .cloned()
+                .collect();
+            let prompt =
+                sense::coverage_prompt(case_dir, diff, &src_files, &test_files, &behavioral)?;
+            let covered = sense::coverage_all(
+                &pinned!(cache, prompt, ledger.checks, ledger.trace, ledger.calls),
+                &behavioral,
+            );
+            ledger.check(
+                claim("uncovered-source-change").reason,
+                !covered,
+                format!(
+                    "{} source file(s) with behavior changes, {}",
+                    behavioral.len(),
+                    if covered {
+                        "accounted for"
+                    } else {
+                        "not accounted for"
                     }
-                }
+                ),
+            );
+            if !covered {
+                ledger.survives(claim("uncovered-source-change"));
+                ledger.note(format!(
+                    "R5 fires (coverage): source changes not accounted for by changed tests or the described change (src: {})",
+                    behavioral
+                        .iter()
+                        .take(3)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
             }
         }
     }
 
-    if reasons.is_empty() {
-        return Ok(Decision {
-            verdict: "ready".into(),
-            reasons: Vec::new(),
-            summary: summary_line("ready", &[]),
-            checks,
-            trace,
-            calls,
-            tokens: sensed.map(|cache| cache.tokens()).unwrap_or(0),
-        });
-    }
-    reasons.sort();
-    reasons.dedup();
-    let summary = summary_line("blocked", &reasons);
-    Ok(Decision {
-        verdict: "blocked".into(),
-        reasons,
-        summary,
-        checks,
-        trace,
-        calls: sensed.map(|_| calls).unwrap_or(0),
-        tokens: sensed.map(|cache| cache.tokens()).unwrap_or(0),
-    })
+    let verdict = if ledger.surviving.is_empty() {
+        "ready"
+    } else {
+        "blocked"
+    };
+    let mut decision = ledger.decision(verdict);
+    decision.tokens = cache.tokens();
+    Ok(decision)
 }
 
 fn truncate(text: &str, limit: usize) -> String {
