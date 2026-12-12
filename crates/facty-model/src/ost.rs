@@ -64,6 +64,23 @@ pub enum EvidenceKind {
     Document,
 }
 
+impl EvidenceKind {
+    /// Parse the word a person or a model writes. The error names the whole
+    /// vocabulary, because a caller that guessed wrong needs the list.
+    pub fn parse(kind: &str) -> Result<EvidenceKind, String> {
+        match kind.trim().to_ascii_lowercase().as_str() {
+            "fact" => Ok(EvidenceKind::Fact),
+            "pull-request" | "pull_request" | "pr" => Ok(EvidenceKind::PullRequest),
+            "decision" => Ok(EvidenceKind::Decision),
+            "incident" => Ok(EvidenceKind::Incident),
+            "document" | "doc" => Ok(EvidenceKind::Document),
+            other => Err(format!(
+                "{other:?} is not an evidence kind; use fact, pull-request, decision, incident or document"
+            )),
+        }
+    }
+}
+
 impl Evidence {
     /// The pull request this evidence names, when it names one. The dashboard
     /// turns that into a link to the review card, which is what makes the

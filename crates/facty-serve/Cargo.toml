@@ -28,3 +28,5 @@ facty-store = { path = "../facty-store" }
 # The reason registry: the single source of the words a person reads about a
 # verdict (AGENTS.md rule 10).
 facty-gate = { path = "../facty-gate" }
+# Stamp the moment a measurement was taken, so a record says when it was read.
+jiff = { workspace = true }

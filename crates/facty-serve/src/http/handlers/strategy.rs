@@ -1,13 +1,19 @@
-//! The Strategy screen: the outcome, the problems under it, the bets, the slices.
+//! The Strategy screen, and the forms that change it.
+//!
+//! Reads are cheap and always available; writes go through `strategy_actions`,
+//! which is the same code path the CLI uses. A failed edit redirects back with
+//! the reason rather than rendering an error page: the person was in the middle
+//! of something, and losing the form is the worse outcome.
 
 use laravel::prelude::*;
 use laravel::view::View;
 
 use crate::root;
 use crate::strategy::{self, Strategy};
+use crate::strategy_actions as actions;
 
 fn data() -> Strategy {
-    match root::find() {
+    match root::configured() {
         Ok(dir) => strategy::page(&dir),
         Err(error) => strategy::unavailable(error.to_string()),
     }
@@ -19,4 +25,120 @@ pub async fn show() -> View {
 
 pub async fn json() -> Json<Strategy> {
     Json(data())
+}
+
+/// Where a write lands: back on the page that carries the form.
+fn tell(message: Result<String, String>) -> Redirect {
+    match message {
+        Ok(said) => Redirect::to("/strategy").with("status", said),
+        Err(error) => Redirect::to("/strategy").with("error", error),
+    }
+}
+
+fn checkout() -> Result<std::path::PathBuf, String> {
+    root::configured().map_err(|e| e.to_string())
+}
+
+/// An empty text input means "not given", not "the empty string".
+fn given(value: Option<String>) -> Option<String> {
+    value.filter(|text| !text.trim().is_empty())
+}
+
+#[laravel::input]
+struct ProblemForm {
+    statement: Option<String>,
+    parent: Option<String>,
+}
+
+pub async fn create_problem(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<ProblemForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::add_problem(
+            &dir,
+            form.statement.as_deref().unwrap_or_default(),
+            given(form.parent).as_deref(),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
+struct BetForm {
+    opportunity: Option<String>,
+    statement: Option<String>,
+    bet: Option<String>,
+}
+
+pub async fn create_bet(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<BetForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::add_bet(
+            &dir,
+            form.opportunity.as_deref().unwrap_or_default(),
+            form.statement.as_deref().unwrap_or_default(),
+            given(form.bet),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
+struct SliceForm {
+    solution: Option<String>,
+    statement: Option<String>,
+    journey: Option<String>,
+    threshold: Option<String>,
+    measure: Option<String>,
+    source: Option<String>,
+}
+
+pub async fn create_slice(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<SliceForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::add_slice(
+            &dir,
+            form.solution.as_deref().unwrap_or_default(),
+            form.statement.as_deref().unwrap_or_default(),
+            given(form.journey),
+            form.threshold.as_deref().unwrap_or_default(),
+            form.measure.as_deref().unwrap_or_default(),
+            form.source.as_deref().unwrap_or_default(),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
+struct EvidenceForm {
+    node: Option<String>,
+    kind: Option<String>,
+    reference: Option<String>,
+    note: Option<String>,
+}
+
+pub async fn attach_evidence(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<EvidenceForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::attach_evidence(
+            &dir,
+            form.node.as_deref().unwrap_or_default(),
+            form.kind.as_deref().unwrap_or_default(),
+            form.reference.as_deref().unwrap_or_default(),
+            given(form.note),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
+struct EvaluateForm {
+    experiment: Option<String>,
+}
+
+pub async fn evaluate(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<EvaluateForm>()?;
+    let at = jiff::Timestamp::now().to_string();
+    let outcome =
+        checkout().and_then(|dir| actions::evaluate(&dir, form.experiment.as_deref().unwrap_or_default(), &at));
+    Ok(tell(outcome))
 }

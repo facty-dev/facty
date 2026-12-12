@@ -9,6 +9,12 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .with_config(|config, env| {
+            // The checkout this dashboard reads and edits. Read from the
+            // application's environment so a test can point it at a throwaway
+            // directory instead of the repository it is testing.
+            config.set(crate::config::facty::Facty::from_env(env));
+        })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {

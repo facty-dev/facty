@@ -5,6 +5,77 @@
 
 {% block content %}
 
+{# The forms. Each one posts to a route that calls the same edit the CLI calls,
+   so a browser cannot add a node the terminal would refuse. #}
+{% macro evidence_form(node) %}
+<details class="add">
+    <summary>Attach evidence</summary>
+    <form method="post" action="/strategy/evidence">
+        {{ csrf_field() }}
+        <input type="hidden" name="node" value="{{ node }}">
+        <label>Kind
+            <select name="kind">
+                <option value="pull-request">pull request</option>
+                <option value="fact">fact</option>
+                <option value="decision">decision</option>
+                <option value="incident">incident</option>
+                <option value="document">document</option>
+            </select>
+        </label>
+        <label>Reference
+            <input name="reference" required placeholder="owner/repo#42, a fact id, or a path">
+        </label>
+        <label>Why it is evidence
+            <input name="note" placeholder="one sentence">
+        </label>
+        <button type="submit">Attach</button>
+    </form>
+</details>
+{% endmacro %}
+
+{% macro bet_form(opportunity) %}
+<details class="add">
+    <summary>Add a bet</summary>
+    <form method="post" action="/strategy/bets">
+        {{ csrf_field() }}
+        <input type="hidden" name="opportunity" value="{{ opportunity }}">
+        <label>What we would do
+            <input name="statement" required placeholder="one sentence">
+        </label>
+        <label>What it bets will change
+            <input name="bet" placeholder="one sentence">
+        </label>
+        <button type="submit">Add bet</button>
+    </form>
+</details>
+{% endmacro %}
+
+{% macro slice_form(solution) %}
+<details class="add">
+    <summary>Add a slice</summary>
+    <form method="post" action="/strategy/slices">
+        {{ csrf_field() }}
+        <input type="hidden" name="solution" value="{{ solution }}">
+        <label>The hypothesis, stated so it can fail
+            <input name="statement" required placeholder="one sentence">
+        </label>
+        <label>The happy path a person walks
+            <input name="journey" placeholder="what a user does, in their words">
+        </label>
+        <label>Measure
+            <input name="measure" required placeholder="what is being measured">
+        </label>
+        <label>Passes when
+            <input name="threshold" required placeholder="at most 0">
+        </label>
+        <label>Read from
+            <input name="source" required placeholder="reviews:blocked or json:report.json#/misses">
+        </label>
+        <button type="submit">Add slice</button>
+    </form>
+</details>
+{% endmacro %}
+
 {# One problem and everything under it. Recursive, so a tree of any depth
    reads as one group rather than as indented siblings. #}
 {% macro problem_node(node, nested) %}
@@ -56,10 +127,19 @@
             {% if experiment.spec %}
                 <p class="signal"><span class="eyebrow">Spec</span> <span class="mono">{{ experiment.spec }}</span></p>
             {% endif %}
+            <form class="inline" method="post" action="/strategy/evaluate">
+                {{ csrf_field() }}
+                <input type="hidden" name="experiment" value="{{ experiment.id }}">
+                <button type="submit" class="quiet">Read the signal now</button>
+            </form>
         </div>
         {% endfor %}
+        {{ slice_form(solution.id) }}
     </div>
     {% endfor %}
+
+    {{ bet_form(node.id) }}
+    {{ evidence_form(node.id) }}
 </article>
 {% endmacro %}
 
@@ -69,6 +149,9 @@
     making and the slices that test them. A problem with no evidence attached
     shows as unproven.
 </p>
+
+{% if session("status") %}<p class="note ok">{{ session("status") }}</p>{% endif %}
+{% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
 
 {% if not present %}
     <p class="note bad">{{ problem }}</p>
@@ -100,6 +183,7 @@
             </dd>
         </div>
     </dl>
+    {{ evidence_form(goal.id) }}
 </div>
 
 <div class="tally">
@@ -127,6 +211,26 @@
 
 <section>
     <h2>Problems, bets and slices</h2>
+
+    <details class="add top">
+        <summary>Add a problem</summary>
+        <form method="post" action="/strategy/problems">
+            {{ csrf_field() }}
+            <label>What is in the way, in the words of whoever has it
+                <input name="statement" required placeholder="one sentence">
+            </label>
+            <label>It sits under
+                <select name="parent">
+                    <option value="">— a new top-level problem —</option>
+                    {% for choice in choices %}
+                        <option value="{{ choice.id }}">{{ choice.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button type="submit">Add problem</button>
+        </form>
+    </details>
+
     {% if opportunities | length == 0 %}
         <p class="empty">No problems yet. The tree has an outcome and nothing under it.</p>
     {% endif %}

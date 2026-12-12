@@ -161,3 +161,73 @@ a.cite-link:hover { border-bottom-color: var(--ok); }
 .bet, .journey, .signal { margin: 8px 0 0; font-size: 13px; color: var(--muted); max-width: 74ch; }
 .exp { margin: 14px 0 0; padding: 12px 14px 14px; background: #fafafa; border: 1px solid var(--line); border-radius: 6px; }
 .exp-head .statement { font-size: 14px; }
+
+/* Forms. They stay folded away until somebody wants one, so the page reads as
+   a tree rather than as a wall of inputs. */
+/* Quiet text, not a button per node: a tree with two pills on every branch
+   reads as a control panel rather than as what the project is trying to do. */
+details.add {
+    display: inline-block;
+    margin: 8px 16px 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+details.add > summary {
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 2px 0;
+    list-style: none;
+}
+details.add > summary::-webkit-details-marker { display: none; }
+details.add > summary::before { content: "+ "; }
+details.add > summary:hover { color: var(--ink); text-decoration: underline; }
+details.add[open] { display: block; margin-right: 0; }
+details.add[open] > summary { margin-bottom: 10px; }
+details.add form {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+details.add.top { margin: 0 0 14px; }
+form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+form input, form select, form textarea {
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink);
+    padding: 7px 9px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+}
+form input:focus, form select:focus, form textarea:focus {
+    outline: 2px solid #c7d2fe;
+    outline-offset: 1px;
+    border-color: #a5b4fc;
+}
+form button {
+    justify-self: start;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--ink);
+    border: 0;
+    border-radius: 6px;
+    padding: 7px 14px;
+    cursor: pointer;
+}
+form button:hover { background: #000; }
+form button.quiet {
+    color: var(--muted);
+    background: none;
+    border: 1px solid var(--line);
+    font-weight: 500;
+}
+form button.quiet:hover { color: var(--ink); border-color: var(--muted); background: none; }
+form.inline { margin-top: 10px; display: block; }
+.note.ok { background: #ecfdf5; color: var(--ok); border: 1px solid #a7f3d0; }

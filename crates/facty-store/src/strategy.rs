@@ -54,6 +54,22 @@ impl StrategyStore {
         Ok(Some(tree))
     }
 
+    /// Load, change, save — with nothing written when the change fails.
+    ///
+    /// Every surface that edits the tree goes through this: the CLI, the
+    /// dashboard, and whatever calls the MCP tools. The rules for what a valid
+    /// edit looks like live on `OstTree`, so a surface cannot add a node the
+    /// model would reject, and a failed edit leaves the file exactly as it was.
+    pub fn edit<T>(
+        &self,
+        change: impl FnOnce(&mut OstTree) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut tree = self.load().map_err(|e| e.to_string())?.unwrap_or_default();
+        let outcome = change(&mut tree)?;
+        self.save(&tree).map_err(|e| e.to_string())?;
+        Ok(outcome)
+    }
+
     /// Write the tree, tagged as an artifact the way the rest of the model is.
     pub fn save(&self, tree: &OstTree) -> Result<PathBuf, StoreError> {
         let path = self.path();

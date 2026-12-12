@@ -35,7 +35,16 @@ pub struct Strategy {
     /// than only what exists.
     pub problems: Vec<ProblemView>,
     pub counts: Counts,
+    /// Every problem, as a flat list, so a form can offer them by name rather
+    /// than asking a person to type an id.
+    pub choices: Vec<Choice>,
     pub root: String,
+}
+
+#[derive(Serialize)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
 }
 
 #[derive(Serialize)]
@@ -186,9 +195,19 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
             .count(),
     };
 
+    let choices = tree
+        .ordered()
+        .into_iter()
+        .map(|(opportunity, depth)| Choice {
+            id: opportunity.id.clone(),
+            label: format!("{}{}  {}", "  ".repeat(depth), opportunity.id, opportunity.statement),
+        })
+        .collect();
+
     Strategy {
         present: true,
         problem: None,
+        choices,
         goal: Some(goal_view(&tree.goal, reviews)),
         opportunities,
         problems: tree

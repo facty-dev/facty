@@ -33,9 +33,31 @@ pub enum RootError {
     NotFound(PathBuf),
 }
 
+/// The repository to render, preferring the application's own setting.
+///
+/// `FACTY_ROOT` in the application's environment wins, then the process
+/// environment, then the upward search. The application setting exists so a
+/// test can render and edit a throwaway checkout without touching the one it
+/// runs in.
+pub fn configured() -> Result<PathBuf, RootError> {
+    let named = laravel::config()
+        .section::<crate::config::facty::Facty>()
+        .root
+        .clone()
+        .or_else(|| std::env::var(ROOT_VAR).ok());
+    match named {
+        Some(named) => resolve(Some(&named)),
+        None => resolve(None),
+    }
+}
+
 /// The repository to render.
 pub fn find() -> Result<PathBuf, RootError> {
-    if let Some(named) = std::env::var_os(ROOT_VAR) {
+    resolve(std::env::var(ROOT_VAR).ok().as_deref())
+}
+
+fn resolve(named: Option<&str>) -> Result<PathBuf, RootError> {
+    if let Some(named) = named {
         let path = PathBuf::from(named);
         return match path.is_dir() {
             true => Ok(path),

@@ -12,21 +12,8 @@ use std::path::Path;
 use facty_model::ost::{Evidence, EvidenceKind, OpportunityStatus, OstTree, PassSignal};
 use facty_store::strategy::StrategyStore;
 
-/// What a person reads about an evidence kind they can write.
-pub const KINDS: [&str; 5] = ["fact", "pull-request", "decision", "incident", "document"];
-
-fn load(root: &Path) -> Result<OstTree, String> {
-    Ok(StrategyStore::open(root)
-        .load()
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default())
-}
-
-fn save(root: &Path, tree: &OstTree) -> Result<(), String> {
+fn store(root: &Path) -> StrategyStore {
     StrategyStore::open(root)
-        .save(tree)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 /// The tree as text: ids and statements, indented by depth.
@@ -106,10 +93,10 @@ pub fn goal_create(
     measure: Option<String>,
     horizon: Option<String>,
 ) -> Result<String, String> {
-    let mut tree = load(root)?;
-    let id = tree.set_goal(statement, measure, horizon)?;
-    save(root, &tree)?;
-    Ok(format!("{id}  {}", tree.goal.statement))
+    store(root).edit(|tree| {
+        let id = tree.set_goal(statement, measure, horizon)?;
+        Ok(format!("{id}  {}", tree.goal.statement))
+    })
 }
 
 pub fn opportunity_create(
@@ -118,7 +105,6 @@ pub fn opportunity_create(
     parent: Option<String>,
     status: Option<String>,
 ) -> Result<String, String> {
-    let mut tree = load(root)?;
     let status = match status.as_deref() {
         None => OpportunityStatus::Supported,
         Some("supported") => OpportunityStatus::Supported,
@@ -130,9 +116,10 @@ pub fn opportunity_create(
             ));
         }
     };
-    let id = tree.add_opportunity(statement, parent.as_deref(), status)?;
-    save(root, &tree)?;
-    Ok(format!("{id}  {}", statement.trim()))
+    store(root).edit(|tree| {
+        let id = tree.add_opportunity(statement, parent.as_deref(), status)?;
+        Ok(format!("{id}  {}", statement.trim()))
+    })
 }
 
 pub fn solution_create(
@@ -141,10 +128,10 @@ pub fn solution_create(
     statement: &str,
     bet: Option<String>,
 ) -> Result<String, String> {
-    let mut tree = load(root)?;
-    let id = tree.add_solution(opportunity, statement, bet)?;
-    save(root, &tree)?;
-    Ok(format!("{id}  {opportunity}  {}", statement.trim()))
+    store(root).edit(|tree| {
+        let id = tree.add_solution(opportunity, statement, bet)?;
+        Ok(format!("{id}  {opportunity}  {}", statement.trim()))
+    })
 }
 
 pub fn experiment_create(
@@ -156,24 +143,24 @@ pub fn experiment_create(
     source: &str,
     journey: Option<String>,
 ) -> Result<String, String> {
-    let mut tree = load(root)?;
     let signal = PassSignal {
         measure: measure.trim().to_string(),
         threshold: OstTree::parse_threshold(threshold)?,
         source: source.trim().to_string(),
     };
-    let id = tree.add_experiment(solution, statement, journey, signal)?;
-    save(root, &tree)?;
-    let experiment = tree
-        .experiments
-        .iter()
-        .find(|e| e.id == id)
-        .expect("just added");
-    Ok(format!(
-        "{id}  {solution}  passes when {} {}",
-        experiment.pass_signal.threshold.wording(),
-        experiment.pass_signal.measure
-    ))
+    store(root).edit(|tree| {
+        let id = tree.add_experiment(solution, statement, journey, signal)?;
+        let experiment = tree
+            .experiments
+            .iter()
+            .find(|e| e.id == id)
+            .expect("just added");
+        Ok(format!(
+            "{id}  {solution}  passes when {} {}",
+            experiment.pass_signal.threshold.wording(),
+            experiment.pass_signal.measure
+        ))
+    })
 }
 
 /// Read an experiment's signal and record what it said.
@@ -182,8 +169,11 @@ pub fn experiment_create(
 /// judgement: the artifact decides. `inconclusive` is a real answer and is left
 /// visible rather than retried into something that looks like a result.
 pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
-    let mut tree = load(root)?;
-    let source = tree
+    let store = StrategyStore::open(root);
+    let source = store
+        .load()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default()
         .experiments
         .iter()
         .find(|e| e.id == experiment)
@@ -191,8 +181,8 @@ pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<St
         .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
 
     let reading = facty_store::signal::read(root, &source);
-    let status = tree.evaluate(experiment, reading.measured.as_deref(), at, &source)?;
-    save(root, &tree)?;
+    let status =
+        store.edit(|tree| tree.evaluate(experiment, reading.measured.as_deref(), at, &source))?;
     Ok(format!(
         "{experiment}  {}  — {}. {}",
         status.as_str(),
@@ -211,33 +201,19 @@ pub fn evidence_attach(
     reference: &str,
     note: Option<String>,
 ) -> Result<String, String> {
-    let mut tree = load(root)?;
-    let kind = parse_kind(kind)?;
-    tree.attach_evidence(
-        node,
-        Evidence {
-            kind,
-            reference: reference.trim().to_string(),
-            note,
-            confidence: 1.0,
-        },
-    )?;
-    save(root, &tree)?;
-    Ok(format!("{node}  ← {kind:?} {}", reference.trim()))
-}
-
-fn parse_kind(kind: &str) -> Result<EvidenceKind, String> {
-    match kind.trim().to_ascii_lowercase().as_str() {
-        "fact" => Ok(EvidenceKind::Fact),
-        "pull-request" | "pull_request" | "pr" => Ok(EvidenceKind::PullRequest),
-        "decision" => Ok(EvidenceKind::Decision),
-        "incident" => Ok(EvidenceKind::Incident),
-        "document" | "doc" => Ok(EvidenceKind::Document),
-        other => Err(format!(
-            "{other:?} is not an evidence kind; use one of: {}",
-            KINDS.join(", ")
-        )),
-    }
+    let kind = EvidenceKind::parse(kind)?;
+    store(root).edit(|tree| {
+        tree.attach_evidence(
+            node,
+            Evidence {
+                kind,
+                reference: reference.trim().to_string(),
+                note,
+                confidence: 1.0,
+            },
+        )?;
+        Ok(format!("{node}  ← {kind:?} {}", reference.trim()))
+    })
 }
 
 #[cfg(test)]
