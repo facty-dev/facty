@@ -132,3 +132,68 @@ needs a framework.**
   only boundary, which is a safety decision, not a configuration detail.
 - The provider shim is a slice of its own. Until it lands, a second provider
   means editing `sense.rs`, and this ADR says so rather than implying otherwise.
+
+## Update (2026-12-12): the four mechanisms a client needs, and a second survey
+
+A second pass over the Rust LLM ecosystem, and the first pass at making the client
+usable from every surface, changed three things and confirmed one.
+
+**The survey** (`docs/research/deps-log.md`, "Rust LLM clients and orchestration,
+read 2026-12-12"). Every orchestration candidate pulls `tokio` and `reqwest` as
+non-optional dependencies — `genai`, `langchain-rust`, `rmcp`, `dspy-rs`, the `llm`
+crate — which would put an async runtime beside a blocking client and, in the bad
+case, an orchestration loop inside the process that owns the verdict. `rig` is the
+closest on weight (no tokio, `schemars` already in its tree, a pluggable
+transport) and the furthest on churn: five crates split apart between July and
+September, a 1.97 MSRV, and a release candidate in flight. `llm-chain` (last
+publish 2023-11-15) and `kalosm` (2025-02-09) are abandoned. `schemars` alone would
+be a clean addition — one job, no runtime — and facty's validator does not need it
+yet. **Nothing was adopted**, and `dspy-rs` 0.7.3 fails the maintenance bar in §8
+on its own release date.
+
+What the corpus needs from a library is not orchestration but four mechanisms, and
+they are now facty's own, in `facty-gate`:
+
+1. **A cache key that names what answered.** `backend|provider|model|text|prompt`.
+   Without the model in the key, pointing at another model replays the previous
+   one's words and nothing says so. A cache written under the older
+   `backend|text|prompt` key is still *read* — the corpora were pinned by a model
+   nobody can name any more, and re-pinning them would mean paying for every case
+   to relearn what a previous run already asked. Only new answers land under the
+   fuller key, so the migration costs nothing and no entry lies about where it
+   came from.
+
+2. **A spend ledger.** One line per call that reached a provider
+   (`llm-calls.jsonl`, beside the cache): time, operation, provider, model, prompt
+   digest, tokens. A replay writes nothing, because the point is to make spend
+   visible and a replay is not spend. It is the analogue of `.agentic/audit.jsonl`
+   for the model half of the system.
+
+3. **One repair, then refuse.** A proposal that misses a key is asked again once
+   with the validator's reason appended — the reason names the path, which is the
+   instruction the next attempt needs. It is a second question under its own prompt
+   (so it caches separately), not a loop: after it, the answer is refused and the
+   caller learns why. Nothing here decides whether an answer is good.
+
+4. **A ceiling per surface.** The operation registry declares which operations can
+   reach a model (`Op::spends`), `facty ops` prints it, and the MCP server allows
+   32 such calls per session (`FACTY_MAX_MODEL_CALLS`). Generous on purpose: a
+   circuit breaker for a loop that has lost the plot, not a budget. A refusal
+   spends nothing, and the tools that cannot spend are never refused.
+
+**The dashboard asks through the same client, from a queued job.** The Strategy
+page's "Ask the model for slices" button dispatches a job
+(`crates/facty-serve/src/jobs/propose_slices.rs`); the job runs the blocking client
+on a blocking thread; the answer is judged by the tree in `facty_gate::slices` —
+the same module the CLI calls, moved out of the binary so the two surfaces cannot
+ask different questions — and lands as a draft in `.facty/proposals/<SOL>.json`.
+Nothing in the tree changes. Accepting a slice is the form that already exists,
+pressed by a person, so the page can ask on the operator's behalf and cannot decide
+for them. No request handler calls a model: a page that blocks on a provider is a
+page that times out on the day it matters.
+
+**Superseded detail.** §6 above expected the key change to invalidate the pinned
+corpus once. The legacy read means it does not: a replay is honest and free, and
+only a fetch pays for the fuller key. The consequence bullet that kept
+`ost_propose_slices` at `mcp: false` is also superseded — the operation is on the
+tool list, and mechanism 4 is the limit that made that defensible.

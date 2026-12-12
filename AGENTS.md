@@ -501,6 +501,26 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   the evidence into one prompt, reads the reply through the same cache, and hands
   it to the engine to accept or refuse (`facty strategy propose-slices`,
   ADR-0026). The engine is the judge; the model only offers.
+- **One client, and its four rules.** Every surface — `facty gate`, the CLI's
+  `propose-slices`, an MCP tool, a dashboard job — arrives at
+  `facty-gate/src/sense.rs`, and none of them owns a second way to reach a model.
+  (1) The cache key is `backend|provider|model|text|prompt`: naming the model is
+  what keeps a replay honest, and a cache written under the older key is still
+  read so the corpora stay pinned. (2) Every call that reaches a provider appends
+  a line to `llm-calls.jsonl` beside the cache; a replay writes nothing.
+  (3) A proposal that misses a key is asked again **once** with the validator's
+  reason, then refused — a second question, cached under its own prompt, never a
+  loop. (4) An operation that can spend says so (`Op::spends`, printed by
+  `facty ops`), and the MCP server allows 32 such calls per session
+  (`FACTY_MAX_MODEL_CALLS`). Adding a model call anywhere else is a bug, not a
+  choice — the whole point is that a replay, a verdict and a person's page cannot
+  disagree about what the model said.
+- **The dashboard asks, and does not decide.** Its Strategy page queues a job
+  (`crates/facty-serve/src/jobs/`) that calls the same client on a blocking
+  thread and keeps the answer as a draft in `.facty/proposals/<SOL>.json`; the
+  question and the judge live in `facty_gate::slices`, which the CLI also calls.
+  No request handler calls a model: a page that blocks on a provider times out on
+  the day it matters. Accepting a slice stays the form a person presses.
 - **The harness calls facty's own tools, and so does a person.** The project
   config registers `./facty mcp` as a stdio server (eleven model-callable
   operations, including `ost_slice`, which answers why a slice exists), and

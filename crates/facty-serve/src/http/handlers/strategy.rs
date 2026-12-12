@@ -175,6 +175,41 @@ pub async fn derive_spec(Params(id): Params<String>) -> laravel::Result<Redirect
 }
 
 #[laravel::input]
+struct ProposalForm {
+    /// Present means this question may cost money. Absent means only a pinned
+    /// answer is read, which costs nothing — the safe default for a button.
+    live: Option<String>,
+}
+
+/// Ask the model for slices at one bet, from the page.
+///
+/// Queued rather than answered here: the client is blocking, and a request that
+/// waits on a provider is a request that times out on the day it matters. The
+/// draft lands in `.facty/proposals/` and the page shows it on the next read.
+///
+/// The switch is the same one the command line takes. Off, only an answer that
+/// is already pinned replays, so a person can press the button to see what the
+/// last question said without spending anything.
+pub async fn propose_slices(Params(id): Params<String>, request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<ProposalForm>()?;
+    let live = form.live.as_deref().is_some_and(|value| value == "1");
+    let dir = match checkout() {
+        Ok(dir) => dir,
+        Err(error) => return Ok(tell(Err(error))),
+    };
+    let job = crate::jobs::propose_slices::ProposeSlices {
+        root: dir.to_string_lossy().to_string(),
+        solution: id.clone(),
+        live,
+    };
+    let told = match job.dispatch().await {
+        Ok(_) => format!("Asked for slices at {id}. The draft appears on this page when the queue runs it."),
+        Err(error) => format!("the question was not answered: {error}"),
+    };
+    Ok(tell(Ok(told)))
+}
+
+#[laravel::input]
 struct RunForm {
     proposer: Option<String>,
     test: Option<String>,

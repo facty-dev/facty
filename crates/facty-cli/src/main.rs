@@ -1181,24 +1181,10 @@ fn main() -> Result<()> {
         }),
         Cmd::Strategy { cmd, repo_dir } => cmd_strategy(cmd, &repo_dir),
         Cmd::Ops { json } => {
-            let index = ops::index();
             if json {
-                println!("{}", serde_json::to_string_pretty(&index)?);
+                println!("{}", serde_json::to_string_pretty(&ops::index())?);
             } else {
-                for op in index.as_array().cloned().unwrap_or_default() {
-                    let path = op["cli"]
-                        .as_array()
-                        .map(|parts| {
-                            parts
-                                .iter()
-                                .filter_map(|v| v.as_str())
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        })
-                        .unwrap_or_default();
-                    let mcp = if op["mcp"] == true { "mcp" } else { "-" };
-                    println!("facty {path}\t{mcp}\t{}", op["name"].as_str().unwrap_or(""));
-                }
+                println!("{}", ops::table());
             }
             Ok(())
         }
@@ -1704,6 +1690,7 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
     let sensed = cache.map(|dir| {
         let mut cache = SenseCache::new(&dir);
         cache.live = live;
+        cache.op = "gate_pr".into();
         cache
     });
     let decision = decide(&dir, &onto, sensed.as_ref())?;
@@ -2078,6 +2065,7 @@ fn gate(args: GateArgs) -> Result<()> {
         if live {
             cache.live = true;
         }
+        cache.op = "gate".into();
         Some(cache)
     };
     let decision = decide(&case, &onto, sensed.as_ref())?;

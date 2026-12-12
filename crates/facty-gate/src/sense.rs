@@ -1,10 +1,20 @@
-//! Sensed claims, replayed from the disk cache.
+//! Every model call facty makes, and the cache that makes replay free.
 //!
-//! The gate's only model call is a narrow typed question; its answer is
-//! cached on disk keyed by `sha256("<backend>|text|<prompt>")[:16]`, exactly
-//! like `sensing.py`. Replaying the cache makes the full gate deterministic
-//! and keyless — the same evidence in, the same verdict out — and it is what
-//! lets the Rust arm run the bench corpora without a model call.
+//! One client, one place: the gate's sensing, a proposal made from the CLI, a
+//! job the dashboard queues and an MCP tool an agent calls all arrive here, and
+//! none of them owns a second way to reach a model (ADR-0026).
+//!
+//! An answer is cached on disk keyed by
+//! `sha256("<backend>|<provider>|<model>|text|<prompt>")[:16]`. Naming the model
+//! in the key is what keeps a replay honest: without it, pointing at a different
+//! model replays the old one's words and nothing says so. A cache written before
+//! the key named the model is still read, so the corpora stay pinned; only
+//! answers fetched from now on land under the fuller key.
+//!
+//! Replaying makes a run deterministic and keyless — the same evidence in, the
+//! same verdict out — which is why the gate runs its corpora with no network.
+//! Every call that does reach a provider appends one line to a spend ledger
+//! beside the cache; a replay costs nothing and writes nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -27,9 +37,16 @@ fn read_cache(path: &std::path::Path) -> Result<String, GateError> {
 pub struct SenseCache {
     pub dir: PathBuf,
     pub backend: String,
+    /// Where the answer comes from: the host of the configured endpoint. Part of
+    /// the cache key, because the same model name at two providers is two
+    /// different models.
+    pub provider: String,
     pub model: String,
     pub live: bool,
     pub api_key: Option<String>,
+    /// What asked, for the spend ledger: `gate`, `ost_propose_slices`. A reader
+    /// of the ledger should not have to guess which surface spent the tokens.
+    pub op: String,
     /// Prompt + completion tokens paid by this process. A cache hit adds
     /// nothing: the decision costs no model call, whatever it cost to pin.
     tokens: std::sync::atomic::AtomicU64,
@@ -40,17 +57,26 @@ pub struct SenseCache {
     pub json: bool,
 }
 
+/// One line per call that reached a provider. Named for what it is: a replay is
+/// not in here, because a replay spends nothing.
+const LEDGER: &str = "llm-calls.jsonl";
+
+/// The provider's chat endpoint when nothing overrides it.
+const DEFAULT_ENDPOINT: &str = "https://api.mistral.ai/v1";
+
 impl SenseCache {
     pub fn new(dir: &Path) -> SenseCache {
         let backend = std::env::var("FACTY_SENSE_BACKEND").unwrap_or_else(|_| "pydantic".into());
         SenseCache {
             dir: dir.to_path_buf(),
             backend,
+            provider: provider(),
             model: model_from_project(),
             live: std::env::var("FACTY_SENSE")
                 .map(|v| v == "live")
                 .unwrap_or(false),
             api_key: api_key(),
+            op: "sense".into(),
             tokens: std::sync::atomic::AtomicU64::new(0),
             json: false,
         }
@@ -66,9 +92,11 @@ impl SenseCache {
         SenseCache {
             dir: self.dir.clone(),
             backend: self.backend.clone(),
+            provider: self.provider.clone(),
             model: self.model.clone(),
             live: self.live,
             api_key: self.api_key.clone(),
+            op: self.op.clone(),
             tokens: std::sync::atomic::AtomicU64::new(self.tokens()),
             json: true,
         }
@@ -82,8 +110,8 @@ impl SenseCache {
     /// Whether this claim is already on disk. The gate counts a model call
     /// only when the answer has to be fetched.
     pub fn is_cached(&self, prompt: &str) -> bool {
-        self.cache_path(&format!("{}|text|{}", self.backend, prompt))
-            .exists()
+        self.cache_path(&self.key(prompt)).exists()
+            || self.cache_path(&self.legacy_key(prompt)).exists()
     }
 
     /// Pin a reply for a prompt, so the next read of it replays without a call.
@@ -92,8 +120,10 @@ impl SenseCache {
     /// prompt hashes to the same key, [`text`](Self::text) finds it, and the
     /// answer is the one somebody accepted rather than a new one. It is also how
     /// a test states what the model said without a network.
+    ///
+    /// It writes the current key, so a pin states which model said it.
     pub fn remember(&self, prompt: &str, text: &str) -> Result<(), GateError> {
-        let key = format!("{}|text|{}", self.backend, prompt);
+        let key = self.key(prompt);
         let path = self.cache_path(&key);
         let payload = serde_json::json!({"key": key, "text": text});
         std::fs::create_dir_all(&self.dir).map_err(|e| GateError::Io(self.dir.clone(), e))?;
@@ -103,16 +133,15 @@ impl SenseCache {
     /// Read the cached response, or fetch it when live sensing is enabled
     /// (writing the cache so the next run replays without a model call).
     pub fn text(&self, prompt: &str) -> Result<String, GateError> {
-        let key = format!("{}|text|{}", self.backend, prompt);
-        let path = self.cache_path(&key);
-        if path.exists() {
-            return read_cache(&path);
+        if let Some(text) = self.replay(prompt) {
+            return text;
         }
         if !self.live {
             // Not an I/O accident: the claim is simply not pinned, and the
             // caller turns that into an "unproven" verdict.
             // The cache key names the claim without quoting case content.
-            let key = path
+            let key = self
+                .cache_path(&self.key(prompt))
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("unknown")
@@ -120,18 +149,46 @@ impl SenseCache {
             return Err(GateError::Unpinned(key));
         }
         let text = self.fetch(prompt)?;
+        let key = self.key(prompt);
+        let path = self.cache_path(&key);
         let payload = serde_json::json!({"key": key, "text": text});
         std::fs::create_dir_all(&self.dir).map_err(|e| GateError::Io(self.dir.clone(), e))?;
         std::fs::write(&path, payload.to_string()).map_err(|e| GateError::Io(path.clone(), e))?;
         Ok(text)
     }
 
+    /// What is already on disk: this model's answer, else one written before the
+    /// key named the model.
+    ///
+    /// The fallback is a migration, not a second key: the corpora were pinned
+    /// under the shorter key by a model we cannot name any more, and re-pinning
+    /// them would mean paying for every case again to learn what a previous run
+    /// already asked. It is read, never written, so nothing lands under a key
+    /// that lies about where the answer came from.
+    fn replay(&self, prompt: &str) -> Option<Result<String, GateError>> {
+        let path = self.cache_path(&self.key(prompt));
+        if path.exists() {
+            return Some(read_cache(&path));
+        }
+        let legacy = self.cache_path(&self.legacy_key(prompt));
+        legacy.exists().then(|| read_cache(&legacy))
+    }
+
+    /// The key an answer is filed under: what answered, then the prompt.
+    fn key(&self, prompt: &str) -> String {
+        format!(
+            "{}|{}|{}|text|{}",
+            self.backend, self.provider, self.model, prompt
+        )
+    }
+
+    /// The key before the model was named in it. Read-only, for the corpora.
+    fn legacy_key(&self, prompt: &str) -> String {
+        format!("{}|text|{}", self.backend, prompt)
+    }
+
     fn cache_path(&self, key: &str) -> PathBuf {
-        let mut hasher = Sha256::new();
-        hasher.update(key.as_bytes());
-        let digest = hasher.finalize();
-        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.join(format!("{}.json", &hex[..16]))
+        self.dir.join(format!("{}.json", digest(key)))
     }
 
     /// The endpoint, overridable for a local or self-hosted provider.
@@ -142,8 +199,7 @@ impl SenseCache {
     /// is ADR-0026's open experiment; this is the one line that makes a local
     /// server possible today.
     fn endpoint(&self) -> String {
-        std::env::var("FACTY_PROVIDER_BASE_URL")
-            .unwrap_or_else(|_| "https://api.mistral.ai/v1".to_string())
+        std::env::var("FACTY_PROVIDER_BASE_URL").unwrap_or_else(|_| DEFAULT_ENDPOINT.to_string())
     }
 
     /// The shared HTTP agent: one connection pool, a 240 s budget per call,
@@ -226,6 +282,7 @@ impl SenseCache {
                     _ => String::new(),
                 };
                 if !text.trim().is_empty() {
+                    self.ledger(prompt, used);
                     return Ok(text);
                 }
                 last = "reasoning consumed the completion budget".into();
@@ -234,17 +291,46 @@ impl SenseCache {
         Err(GateError::Sense(last))
     }
 
-    /// The cached raw response for a prompt, or an error (a missing entry is
-    /// a hard failure in cache mode, like the Python).
-    pub fn read(&self, prompt: &str) -> Result<String, GateError> {
-        let key = format!("{}|text|{}", self.backend, prompt);
-        let mut hasher = Sha256::new();
-        hasher.update(key.as_bytes());
-        let digest = hasher.finalize();
-        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        let path = self.dir.join(format!("{}.json", &hex[..16]));
-        read_cache(&path)
+    /// One line per call that reached a provider, appended beside the cache.
+    ///
+    /// A replay writes nothing: the point of asking is to make spend visible, and
+    /// a hit is not spend. A ledger that cannot be written is not a reason to
+    /// fail a call — bookkeeping, not evidence.
+    fn ledger(&self, prompt: &str, tokens: u64) {
+        use std::io::Write;
+        let entry = serde_json::json!({
+            "at": jiff::Timestamp::now().to_string(),
+            "op": self.op,
+            "provider": self.provider,
+            "model": self.model,
+            "prompt": digest(&self.key(prompt)),
+            "tokens": tokens,
+        });
+        let path = self.dir.join(LEDGER);
+        if std::fs::create_dir_all(&self.dir).is_err() {
+            return;
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "{entry}");
+        }
     }
+}
+
+/// The 16 hex characters a cache file is named by: enough to name a prompt, too
+/// few to reconstruct one.
+fn digest(key: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(key.as_bytes());
+    let digest = hasher.finalize();
+    digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()[..16]
+        .to_string()
 }
 
 fn evidence_text(case_dir: &Path, file: &str) -> Result<String, GateError> {
@@ -518,6 +604,29 @@ mod tests {
     }
 }
 
+/// The provider an answer came from: the host of the configured endpoint.
+///
+/// The model's name is not enough. The same name at two providers is two
+/// different models, and a cache keyed by the name alone replays one as the
+/// other. Nothing here is provider-specific: a local server at
+/// `http://localhost:8080/v1` names itself `localhost:8080`.
+pub fn provider() -> String {
+    host_of(
+        &std::env::var("FACTY_PROVIDER_BASE_URL").unwrap_or_else(|_| DEFAULT_ENDPOINT.to_string()),
+    )
+}
+
+/// The host of a base URL, without the scheme or the path. A trailing slash, a
+/// version path or a port all survive as much as they name the server.
+fn host_of(base: &str) -> String {
+    let rest = base.split_once("://").map(|(_, rest)| rest).unwrap_or(base);
+    let host = rest.split('/').next().unwrap_or(rest).trim();
+    match host.is_empty() {
+        true => "unknown".to_string(),
+        false => host.to_string(),
+    }
+}
+
 /// The key to call with: the environment, then the dotenv Vibe itself loads.
 ///
 /// Measured 2026-12-12: an MCP child is spawned with twelve environment
@@ -648,6 +757,98 @@ mod project_tests {
         assert_eq!(active_model(""), None);
         assert_eq!(active_model("active_model = \"\""), None);
         assert_eq!(active_model("[models]\nname = \"x\""), None);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::{SenseCache, host_of};
+
+    fn cache(name: &str) -> (std::path::PathBuf, SenseCache) {
+        let dir =
+            std::env::temp_dir().join(format!("facty-sense-key-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let cache = SenseCache::new(&dir);
+        (dir, cache)
+    }
+
+    /// The failure this key exists to prevent: point at another model and the
+    /// previous model's answer must not come back as if it were new.
+    #[test]
+    fn another_model_does_not_replay_this_one() {
+        let (dir, mut cache) = cache("model");
+        cache.model = "one".into();
+        cache.remember("q", "said by the first model").unwrap();
+        assert_eq!(cache.text("q").unwrap(), "said by the first model");
+
+        let mut other = cache.json();
+        other.model = "two".into();
+        let error = other.text("q").expect_err("a different model is a miss");
+        assert!(
+            error.to_string().contains("unpinned") || error.to_string().contains("not pinned"),
+            "a miss says so: {error}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A cache written before the key named the model still answers: the
+    /// corpora are pinned under the shorter key and moving it must not unpin
+    /// them. Reading is the whole migration; nothing is rewritten.
+    #[test]
+    fn a_cache_from_before_the_key_named_the_model_still_replays() {
+        let (dir, cache) = cache("legacy");
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = cache.cache_path(&cache.legacy_key("q"));
+        std::fs::write(&legacy, r#"{"key":"k","text":"from the shorter key"}"#).unwrap();
+
+        assert_eq!(cache.text("q").unwrap(), "from the shorter key");
+        assert!(cache.is_cached("q"));
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "a replay writes nothing, not even a migrated copy"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The provider is the half a model name cannot carry: the same name at two
+    /// hosts is two models.
+    #[test]
+    fn a_provider_is_its_host() {
+        assert_eq!(host_of("https://api.mistral.ai/v1"), "api.mistral.ai");
+        assert_eq!(host_of("http://localhost:8080/v1"), "localhost:8080");
+        assert_eq!(host_of("api.mistral.ai"), "api.mistral.ai");
+        assert_eq!(host_of(""), "unknown");
+    }
+
+    /// A call that reached a provider leaves one line, and a replay leaves none:
+    /// the ledger exists to make spend visible, and a hit is not spend.
+    #[test]
+    fn a_spending_call_is_recorded_and_a_replay_is_not() {
+        let (dir, mut cache) = cache("ledger");
+        cache.op = "ost_propose_slices".into();
+        cache.model = "a-model".into();
+
+        cache.remember("q", "an answer").unwrap();
+        cache.text("q").unwrap();
+        assert!(
+            !dir.join("llm-calls.jsonl").exists(),
+            "a pin and a replay spend nothing"
+        );
+
+        cache.ledger("q", 1234);
+        let ledger = std::fs::read_to_string(dir.join("llm-calls.jsonl")).unwrap();
+        let line: serde_json::Value = serde_json::from_str(ledger.trim()).unwrap();
+        assert_eq!(line["op"], "ost_propose_slices");
+        assert_eq!(line["model"], "a-model");
+        assert_eq!(line["tokens"], 1234);
+        assert_eq!(
+            line["prompt"].as_str().map(str::len),
+            Some(16),
+            "the ledger names the prompt without quoting it"
+        );
+        assert!(line["at"].as_str().is_some_and(|at| at.contains('T')));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
 

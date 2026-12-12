@@ -9,8 +9,7 @@
 
 use std::path::Path;
 
-use serde::Serialize;
-
+use facty_gate::slices::{self, Judged};
 use facty_model::ost::{Evidence, EvidenceKind, OpportunityStatus, OstTree, PassSignal};
 use facty_store::strategy::StrategyStore;
 
@@ -194,12 +193,9 @@ pub fn turn_mode(root: &Path, experiment: &str) -> Result<String, String> {
 /// The slices a bet's work would be broken into, proposed by the model and
 /// judged by the tree.
 ///
-/// This is the one place the CLI asks the model for something instead of
-/// shelling out to an agent (ADR-0026). A slice has a contract the tree can
-/// check — a statement that can fail, a journey a person walks, a measure, a
-/// threshold and an artifact to read the value from — so the engine can refuse a
-/// proposal before it reaches anybody. What the model adds is the part a form
-/// cannot: options a person did not think of.
+/// The question and the judge live in `facty_gate::slices`, because the
+/// dashboard's job asks the same one: two surfaces must not put different
+/// questions to a model and then compare answers as if they were the same.
 ///
 /// Nothing is written. A proposal is printed, with the reason each rejected one
 /// was refused, and a person decides what lands in the tree.
@@ -209,11 +205,11 @@ pub fn propose_slices(
     cache_dir: &Path,
     live: bool,
 ) -> Result<String, String> {
-    Ok(as_prose(&judging(root, solution, cache_dir, live)?))
+    Ok(slices::as_prose(&judging(root, solution, cache_dir, live)?))
 }
 
 /// The same call, answered as JSON, for a caller that wants the types rather
-/// than the sentences. It is the one an MCP tool would return (ADR-0026).
+/// than the sentences. It is the one an MCP tool returns (ADR-0026).
 pub fn propose_slices_json(
     root: &Path,
     solution: &str,
@@ -231,173 +227,19 @@ fn judging(root: &Path, solution: &str, cache_dir: &Path, live: bool) -> Result<
         .load()
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let bet = tree
-        .solutions
-        .iter()
-        .find(|s| s.id == solution)
-        .ok_or_else(|| format!("{solution} is not a bet in this tree"))?;
-    let opportunity = tree
-        .opportunities
-        .iter()
-        .find(|o| o.id == bet.opportunity)
-        .ok_or_else(|| {
-            format!(
-                "{solution} answers {}, which is not in this tree",
-                bet.opportunity
-            )
-        })?;
-
     let mut cache = facty_gate::SenseCache::new(cache_dir);
     cache.live = live;
-    let answer = facty_gate::propose::propose(&cache, &proposal(&tree, bet, opportunity))
-        .map_err(|error| match error {
-            facty_gate::GateError::Unpinned(_) => format!(
-                "this question is not pinned in {} yet; pass --live to pay for it once, then it replays",
-                cache_dir.display()
-            ),
-            other => other.to_string(),
-        })?;
-    Ok(judge(&tree, solution, &answer))
-}
-
-/// The question and the shape, so a test can state what the model was asked
-/// without keeping a copy of the prompt in two places.
-fn proposal<'a>(
-    tree: &'a OstTree,
-    bet: &'a facty_model::ost::Solution,
-    opportunity: &'a facty_model::ost::Opportunity,
-) -> facty_gate::propose::Proposal<'a> {
-    facty_gate::propose::Proposal {
-        ask: "propose up to three vertical slices that would test this bet, each \
-              falsifiable by one happy path a person walks",
-        shape: serde_json::json!({
-            "slices": [{
-                "statement": "the hypothesis, in one sentence that could be shown false",
-                "journey": "what a person does, in their words, from start to result",
-                "measure": "what the signal counts, in words",
-                "threshold": "at least 1",
-                "source": "the committed artifact that carries the value, such as reviews:ready",
-            }]
-        }),
-        input: serde_json::json!({
-            "goal": {
-                "statement": tree.goal.statement,
-                "measure": tree.goal.measure,
-            },
-            "problem": opportunity.statement,
-            "bet": {
-                "statement": bet.statement,
-                "changes": bet.bet,
-            },
-            "slices_that_already_exist": tree
-                .experiments_for(&bet.id)
-                .map(|e| e.statement.clone())
-                .collect::<Vec<String>>(),
-        }),
-    }
-}
-
-/// Ask the tree what it thinks of each proposed slice, and print both answers.
-/// One proposal the tree accepted, as data rather than as a sentence.
-#[derive(Debug, Serialize, PartialEq)]
-pub struct Accepted {
-    pub statement: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub journey: Option<String>,
-    /// The threshold in the words the tree parses, so a caller can re-add it.
-    pub passes_when: String,
-    pub source: String,
-}
-
-/// One proposal the tree refused, and why. The reason is the tree's own words.
-#[derive(Debug, Serialize, PartialEq)]
-pub struct Refused {
-    pub statement: String,
-    pub reason: String,
-}
-
-/// What the tree did with a proposal. Typed, because the next caller is a
-/// program: the CLI prints it, and an MCP tool returns the same value.
-#[derive(Debug, Serialize, PartialEq)]
-pub struct Judged {
-    pub solution: String,
-    pub accepted: Vec<Accepted>,
-    pub refused: Vec<Refused>,
-    /// Always false. A field rather than a comment, so a caller cannot mistake
-    /// a proposal for a change to the tree.
-    pub wrote: bool,
-}
-
-/// Ask the tree what it thinks of every proposed slice.
-fn judge(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> Judged {
-    let mut judged = Judged {
-        solution: solution.to_string(),
-        accepted: Vec::new(),
-        refused: Vec::new(),
-        wrote: false,
-    };
-    let empty = Vec::new();
-    for item in answer["slices"].as_array().unwrap_or(&empty) {
-        let statement = item["statement"].as_str().unwrap_or_default().trim();
-        let journey = item["journey"].as_str().map(str::to_string);
-        let measure = item["measure"].as_str().unwrap_or_default().trim();
-        let source = item["source"].as_str().unwrap_or_default().trim();
-        let threshold = item["threshold"].as_str().unwrap_or_default().trim();
-
-        // Build the signal the way a person would have to, then try the add on a
-        // copy: the tree is the judge and a refusal changes nothing.
-        let verdict = OstTree::parse_threshold(threshold).and_then(|parsed| {
-            let signal = PassSignal {
-                measure: measure.to_string(),
-                threshold: parsed,
-                source: source.to_string(),
-            };
-            let mut copy = tree.clone();
-            copy.add_experiment(solution, statement, journey.clone(), signal)
-                .map(|_| ())
-        });
-
-        match verdict {
-            Ok(()) => judged.accepted.push(Accepted {
-                statement: statement.to_string(),
-                journey,
-                passes_when: threshold.to_string(),
-                source: source.to_string(),
-            }),
-            Err(reason) => judged.refused.push(Refused {
-                statement: statement.to_string(),
-                reason,
-            }),
-        }
-    }
-    judged
-}
-
-/// What a person reads: the count, then each slice as the sentence it is.
-fn as_prose(judged: &Judged) -> String {
-    if judged.accepted.is_empty() && judged.refused.is_empty() {
-        return "The model proposed nothing it could state as a slice. That is an answer: this bet may need a sharper problem first.".to_string();
-    }
-    let mut out = vec![format!(
-        "{} slice(s) the tree would accept, {} it would not. Nothing was written.",
-        judged.accepted.len(),
-        judged.refused.len()
-    )];
-    for accepted in &judged.accepted {
-        out.push(format!("  {}", accepted.statement));
-        if let Some(journey) = accepted.journey.as_deref() {
-            out.push(format!("    a person walks: {journey}"));
-        }
-        out.push(format!(
-            "    passes when {}, read from {}",
-            accepted.passes_when, accepted.source
-        ));
-    }
-    for refused in &judged.refused {
-        out.push(format!("  refused: {}", refused.statement));
-        out.push(format!("    {}", refused.reason));
-    }
-    out.join("\n")
+    // Named for the ledger: a reader of the spend log should not have to guess
+    // which surface spent the tokens.
+    cache.op = "ost_propose_slices".into();
+    slices::ask(&cache, &tree, solution).map_err(|error| match error {
+        // The one error a CLI can act on, in the words a terminal needs.
+        slices::SliceError::Sense(facty_gate::GateError::Unpinned(_)) => format!(
+            "this question is not pinned in {} yet; pass --live to pay for it once, then it replays",
+            cache_dir.display()
+        ),
+        other => other.to_string(),
+    })
 }
 
 pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
@@ -627,7 +469,7 @@ mod tests {
             .iter()
             .find(|o| o.id == bet.opportunity)
             .unwrap();
-        let prompt = facty_gate::propose::prompt(&proposal(&tree, bet, opportunity));
+        let prompt = facty_gate::propose::prompt(&slices::proposal(&tree, bet, opportunity));
 
         let cache_dir = dir.join(".facty/claims");
         let cache = facty_gate::SenseCache::new(&cache_dir);
@@ -680,7 +522,7 @@ mod tests {
             .iter()
             .find(|o| o.id == bet.opportunity)
             .unwrap();
-        let prompt = facty_gate::propose::prompt(&proposal(&tree, bet, opportunity));
+        let prompt = facty_gate::propose::prompt(&slices::proposal(&tree, bet, opportunity));
         let cache_dir = dir.join(".facty/claims");
         facty_gate::SenseCache::new(&cache_dir)
             .remember(

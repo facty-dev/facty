@@ -63,16 +63,69 @@ fn tools() -> Value {
 /// Run a tool through the registry, so this server and the CLI share one
 /// handler per operation rather than one each.
 fn call_tool(name: &str, args: &Value) -> Result<String, String> {
-    let op_name = name.strip_prefix("facty_").unwrap_or(name);
+    let op_name = op_name(name);
     match ops::find(op_name) {
         Some(op) if op.mcp => ops::run(op_name, args),
         _ => Err(format!("unknown tool: {name}")),
     }
 }
 
-/// One request in, at most one response out. Pure, so the protocol is testable
-/// without a pipe.
-pub fn respond(request: &Value) -> Option<Value> {
+/// The registry name behind a tool name.
+fn op_name(tool: &str) -> &str {
+    tool.strip_prefix("facty_").unwrap_or(tool)
+}
+
+/// How many model calls a session's tools may make before the server refuses.
+///
+/// Generous on purpose: this is a circuit breaker for a loop that has lost the
+/// plot, not a budget. A session that needs more says so with
+/// `FACTY_MAX_MODEL_CALLS`, and the refusal says the same thing back.
+const CALL_LIMIT: u32 = 32;
+
+/// One connection's state: how many of its tools reached a model.
+///
+/// The limit exists because a tool that spends is cheaper than a caller
+/// reasoning the same proposal out inline, which makes it the easiest thing in
+/// the server to loop on by accident. Nothing else lives here, so the protocol
+/// stays a function of the request.
+#[derive(Default)]
+pub struct Session {
+    spent: u32,
+}
+
+impl Session {
+    fn limit(&self) -> u32 {
+        std::env::var("FACTY_MAX_MODEL_CALLS")
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(CALL_LIMIT)
+    }
+
+    /// Run one tool, counting the ones that can reach a model.
+    ///
+    /// A refusal spends nothing: the check happens before the handler, so a
+    /// session that has hit its limit learns the reason without paying for it.
+    fn run(&mut self, name: &str, args: &Value) -> Result<String, String> {
+        let spends = ops::find(op_name(name)).is_some_and(|op| op.mcp && op.spends());
+        if spends && self.spent >= self.limit() {
+            return Err(format!(
+                "this session has used its {} model calls (FACTY_MAX_MODEL_CALLS); \
+                 nothing was spent. Work from what you already have, or raise the limit.",
+                self.limit()
+            ));
+        }
+        let result = call_tool(name, args);
+        if spends {
+            // Counted whatever the outcome: an attempt that fails after the call
+            // still costs, and a session retrying a broken key should stop too.
+            self.spent += 1;
+        }
+        result
+    }
+}
+
+/// One request in, at most one response out.
+pub fn respond_with(session: &mut Session, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     let method = request.get("method").and_then(|v| v.as_str()).unwrap_or("");
     let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -98,7 +151,7 @@ pub fn respond(request: &Value) -> Option<Value> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let result = match call_tool(name, &args) {
+            let result = match session.run(name, &args) {
                 Ok(text) => json!({
                     "content": [{"type": "text", "text": text}],
                     "isError": false
@@ -118,10 +171,18 @@ pub fn respond(request: &Value) -> Option<Value> {
     }
 }
 
+impl Session {
+    /// One request, answered by this session.
+    pub fn respond(&mut self, request: &Value) -> Option<Value> {
+        respond_with(self, request)
+    }
+}
+
 /// Read requests from stdin until EOF, one JSON document per line.
 pub fn serve() -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
+    let mut session = Session::default();
     for line in stdin.lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -141,7 +202,7 @@ pub fn serve() -> std::io::Result<()> {
                 continue;
             }
         };
-        if let Some(reply) = respond(&request) {
+        if let Some(reply) = session.respond(&request) {
             writeln!(stdout, "{reply}")?;
             stdout.flush()?;
         }
@@ -152,6 +213,12 @@ pub fn serve() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One request on a session of its own: the same code the server runs, with
+    /// nothing carried between calls.
+    fn respond(request: &Value) -> Option<Value> {
+        Session::default().respond(request)
+    }
 
     #[test]
     fn initialize_reports_tools_and_a_version() {
@@ -239,6 +306,34 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("repo")
+        );
+    }
+
+    /// A tool that can reach a model is the easiest thing here to loop on by
+    /// accident, so a session stops at its limit and says why. The refusal costs
+    /// nothing, and an operation that cannot spend is never refused.
+    #[test]
+    fn a_session_stops_after_its_model_calls() {
+        let mut session = Session::default();
+        let spending = json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "facty_ost_propose_slices", "arguments": {}}
+        });
+        for _ in 0..CALL_LIMIT {
+            session
+                .respond(&spending)
+                .expect("each attempt is answered");
+        }
+        let refused = session.respond(&spending).expect("a refusal is an answer");
+        let text = refused["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("model calls"), "{text}");
+        assert!(
+            session
+                .respond(&json!({"jsonrpc": "2.0", "id": 6, "method": "tools/list"}))
+                .is_some(),
+            "the limit covers spending, not the protocol"
         );
     }
 }

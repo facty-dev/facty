@@ -96,6 +96,33 @@ pub struct SolutionView {
     pub tone: &'static str,
     pub evidence: Vec<EvidenceView>,
     pub experiments: Vec<ExperimentView>,
+    /// The last answer the model gave at this bet, when somebody asked. A draft,
+    /// not a node: accepting one is a separate act, and until then it is not in
+    /// the tree.
+    pub proposal: Option<ProposalView>,
+}
+
+/// A draft on the page: what the model said, and what the tree made of it.
+///
+/// The time and the model are on the surface because a person deciding whether
+/// to trust a proposal is entitled to know what wrote it.
+#[derive(Serialize, Clone)]
+pub struct ProposalView {
+    pub at: String,
+    pub model: String,
+    pub accepted: Vec<facty_gate::slices::Accepted>,
+    pub refused: Vec<facty_gate::slices::Refused>,
+}
+
+impl From<crate::proposals::Draft> for ProposalView {
+    fn from(draft: crate::proposals::Draft) -> ProposalView {
+        ProposalView {
+            at: draft.at,
+            model: draft.model,
+            accepted: draft.judged.accepted,
+            refused: draft.judged.refused,
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -229,7 +256,7 @@ pub fn unavailable(problem: String) -> Strategy {
 fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
     let records = reviews.list().unwrap_or_default();
     let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();
-    let mut opportunities = subtree(tree, None, reviews, &records, &runs);
+    let mut opportunities = subtree(tree, None, reviews, &records, &runs, root);
 
     // A solution whose opportunity does not exist would be invisible: the walk
     // is over opportunities. Show it under its own heading rather than losing
@@ -239,7 +266,7 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
         .solutions
         .iter()
         .filter(|s| !known.contains(&s.opportunity.as_str()))
-        .map(|s| solution_view(s, tree, reviews, &records, &runs))
+        .map(|s| solution_view(s, tree, reviews, &records, &runs, root))
         .collect();
     if !orphans.is_empty() {
         opportunities.push(OpportunityView {
@@ -310,16 +337,17 @@ fn subtree(
     reviews: &ReviewStore,
     records: &[ReviewRecord],
     runs: &[facty_store::run::RunRecord],
+    root: &Path,
 ) -> Vec<OpportunityView> {
     tree.opportunities
         .iter()
         .filter(|o| o.parent.as_deref() == parent)
         .map(|opportunity| {
             let mut view = opportunity_view(opportunity, reviews);
-            view.children = subtree(tree, Some(&opportunity.id), reviews, records, runs);
+            view.children = subtree(tree, Some(&opportunity.id), reviews, records, runs, root);
             view.solutions = tree
                 .solutions_for(&opportunity.id)
-                .map(|solution| solution_view(solution, tree, reviews, records, runs))
+                .map(|solution| solution_view(solution, tree, reviews, records, runs, root))
                 .collect();
             view
         })
@@ -366,6 +394,7 @@ fn solution_view(
     reviews: &ReviewStore,
     records: &[ReviewRecord],
     runs: &[facty_store::run::RunRecord],
+    root: &Path,
 ) -> SolutionView {
     SolutionView {
         id: solution.id.clone(),
@@ -382,6 +411,7 @@ fn solution_view(
             .experiments_for(&solution.id)
             .map(|experiment| experiment_view(experiment, records, runs))
             .collect(),
+        proposal: crate::proposals::read(root, &solution.id).map(ProposalView::from),
     }
 }
 

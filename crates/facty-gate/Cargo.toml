@@ -12,6 +12,9 @@ regex = "1"
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 ureq = { workspace = true }
+# The spend ledger stamps when a call was paid for. Nothing in a verdict path
+# reads it: a decision takes its facts, not its clock.
+jiff = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

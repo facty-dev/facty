@@ -34,17 +34,19 @@ pinned answer that replays. That is a code change, which contradicts the policy 
 AGENTS.md rule 11 (open weights first, BYO and local serving first-class, US
 closed models not a support target).
 
-**The cache key is the subtle part.** It covers the backend name and the prompt,
-not the model. Point the tree at a different model and a replay will serve the old
-model's answer under the same key. Any provider design has to put the provider and
-the model into the key, or replay stops meaning what it claims.
+**The cache key names what answered** (since 2026-12-12): backend, provider host,
+model, then the prompt. It used to cover the backend and the prompt only, which
+meant pointing the tree at a different model replayed the old model's answer under
+the same key — replay that does not mean what it claims. An entry written under the
+older key is still *read*, so the pinned corpora keep replaying without being paid
+for twice; only new answers land under the fuller key.
 
 ## What a provider has to be
 
 1. **A base URL, a model id, and a key from the environment.** Nothing reads a key
    out of a config file, and nothing writes one there.
-2. **In the cache key.** `provider|model|text|prompt`, so a verdict replayed under
-   one provider cannot be attributed to another.
+2. **In the cache key.** `backend|provider|model|text|prompt`, so a verdict
+   replayed under one provider cannot be attributed to another.
 3. **On the egress allow-list**, per deployment. The VM's list is in AGENTS.md
    rule 2; a local server on `localhost` needs no list at all, which is why local
    serving is the maximum-sovereignty option.
@@ -87,8 +89,6 @@ download counts are not one of them.
 ## Deliberately not done
 
 - the providers config file and loader
-- the provider/model cache-key change (it invalidates the pinned corpus once, on
-  purpose)
 - a provider-picker UI, in the dashboard or anywhere else
 - an OAuth flow of our own: an API key from the environment covers local serving
   and every OpenAI-compatible endpoint, which is the whole target

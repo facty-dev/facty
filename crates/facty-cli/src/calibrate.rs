@@ -99,6 +99,7 @@ pub fn calibrate_repo(
         let sensed = cache.map(|dir| {
             let mut cache = SenseCache::new(dir);
             cache.live = live;
+            cache.op = "calibrate_prs".into();
             cache
         });
         let decision = decide(&dir, onto, sensed.as_ref())?;

@@ -1274,3 +1274,38 @@ trait is not re-exported as a nameable type, which is why the helper takes the
 exit status from `try_wait` instead of holding the child in a signature.
 
 `command-group` was read too, and that is how the supersession was found.
+
+## Rust LLM clients and orchestration — read 2026-12-12
+
+A second pass on ADR-0026's question, wider than the first: everything in the
+ecosystem that manages a model call, a structured reply, or a multi-step loop.
+Figures read that day from the crates.io API (`/api/v1/crates/{name}` and
+`/dependencies`), the GitHub API, docs.rs and each project's README. "Releases /
+12 mo" counts semver-stable publishes.
+
+| Crate | Latest stable | Releases / 12 mo | Non-optional deps | JSON Schema | Prompt replay | Verdict |
+|---|---|---|---|---|---|---|
+| `rig-core` | 0.47.2 (2026-12-02) | 25 | `schemars`, `rig-http`, no tokio | yes | no | Closest on weight, furthest on churn |
+| `genai` | 0.7.7 (2026-12-03) | 18 | `reqwest`, `tokio` | yes | partial | Best client, wrong shape for us |
+| `swiftide` | 0.34.1 (2026-12-01) | 3 | four internal crates | partial | no | A RAG pipeline |
+| `rmcp` | 3.13.0 (2026-12-09) | 41 | `tokio`, `tokio-util` | yes | no | MCP only, not a client |
+| `langchain-rust` | 8.0.0 (2026-11-03) | 6 | `reqwest`, `tokio`, `tiktoken-rs`, `scraper` | partial | in-process | Four breaking majors in one day |
+| `async-openai` | 0.43.0 (2026-11-01) | 29 | `serde` only behind `byot` | yes | no | Wire types for one vendor |
+| `dspy-rs` | 0.7.3 (2025-11-14) | 0 | `reqwest`, `tokio`, `arrow`, `parquet`, `foyer`, `rig-core` | no | no | Fails the maintenance bar |
+| `kalosm` | 0.4.0 (2025-02-09) | 0 | `kalosm-streams` | no | no | Abandoned releases |
+| `llm-chain` | 0.13.0 (2023-11-15) | 0 | `reqwest`, `tokio` | no | no | Abandoned |
+| `mistralrs` | 0.8.1 (2026-04-02) | 3 | `candle-core`, `tokio` | no | no | Local inference, crates.io trailing |
+| `ollama-rs` | 0.3.7 (2026-11-28) | 4 | `reqwest` | partial | no | One vendor |
+| `schemars` | 1.2.3 (2026-10-12) | 4 | `dyn-clone`, `ref-cast` | *is* the generator | n/a | The one clean fit |
+
+Three facts worth keeping, because they are the kind that go stale unnoticed:
+`rig` re-split into five crates between 2026-07-19 and 2026-09-27 and carries a
+1.97.1 MSRV; `langchain-rust` shipped 5.1, 6.0, 7.0 and 8.0 all on 2026-10-22;
+and no crate in the table does prompt-hash replay — the property facty's cache
+exists for, and the one every framework would have had to build anyway.
+
+Decision: adopt nothing (ADR-0026, update of 2026-12-12). `schemars` 1.x is the
+one addition worth reconsidering if a schema ever has to be derived from a Rust
+type rather than written by hand — but note it breaks from the 0.8 line much of
+the ecosystem still uses, so a stray 0.8 dependency would put two of them in the
+graph.

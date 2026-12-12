@@ -42,6 +42,19 @@ pub struct Op {
     pub run: fn(&Value) -> Result<String, String>,
 }
 
+impl Op {
+    /// Whether running this operation can reach a model.
+    ///
+    /// Stated as a function rather than a field on every entry so the list of
+    /// operations that cost money is one place a reader can look, and so adding
+    /// an operation cannot quietly claim not to spend. The MCP server counts
+    /// these against a per-session limit; the CLI counts nothing, because a
+    /// person typing a command is the limit.
+    pub fn spends(&self) -> bool {
+        matches!(self.name, "ost_propose_slices")
+    }
+}
+
 pub const OPS: &[Op] = &[
     Op {
         name: "senses_pmat",
@@ -510,6 +523,7 @@ pub fn index() -> Value {
                 "tool": format!("facty_{}", op.name),
                 "cli": op.cli,
                 "mcp": op.mcp,
+                "spends": op.spends(),
                 "params": op.params.iter().map(|p| json!({
                     "name": p.name,
                     "kind": p.kind,
@@ -519,6 +533,43 @@ pub fn index() -> Value {
             }))
             .collect::<Vec<_>>()
     )
+}
+
+/// The registry as a table a terminal reads: the path, whether a model may call
+/// it, whether it spends, and the machine name.
+///
+/// Rendered from [`index`] rather than from the entries, so the table and the
+/// JSON cannot drift: one document, two spellings.
+pub fn table() -> String {
+    index()
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|op| {
+            let path = op["cli"]
+                .as_array()
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter_map(|part| part.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            let mcp = if op["mcp"] == true { "mcp" } else { "-" };
+            let spends = if op["spends"] == true {
+                "model call"
+            } else {
+                "-"
+            };
+            format!(
+                "facty {path}\t{mcp}\t{spends}\t{}",
+                op["name"].as_str().unwrap_or("")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn text_arg(args: &Value, name: &str) -> Result<String, String> {

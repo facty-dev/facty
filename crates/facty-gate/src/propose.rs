@@ -31,13 +31,43 @@ pub struct Proposal<'a> {
 /// Ask for a proposal, from the disk cache when it is pinned and from the model
 /// when live sensing is enabled. A shape the reply does not satisfy is an error
 /// rather than a partial answer.
+///
+/// One repair is allowed. A refusal names the key that was missing, which is
+/// exactly the instruction the next attempt needs, and a repair is a cheaper
+/// answer than a caller working around a shape it did not get. It is a *second
+/// question*, cached under its own prompt, not a loop: after it, the answer is
+/// refused and the caller learns why. Nothing here decides whether an answer is
+/// good — the tree does that.
 pub fn propose(cache: &SenseCache, proposal: &Proposal<'_>) -> Result<Value, GateError> {
-    let prompt = prompt(proposal);
     // Ask for a JSON object explicitly. A provider that honours the flag cannot
     // answer with prose wrapped around the document, and the validator below
     // stays as the belt for the providers that ignore it.
-    let text = cache.json().text(&prompt)?;
-    parse(&text, &proposal.shape)
+    let asked = cache.json();
+    let prompt = prompt(proposal);
+    // A miss or a transport failure is not repairable: there is no answer to
+    // repair, and asking again would spend money to learn the same thing.
+    let text = asked.text(&prompt)?;
+    let reason = match parse(&text, &proposal.shape) {
+        Ok(value) => return Ok(value),
+        Err(reason) => reason,
+    };
+    let second = asked.text(&repair_prompt(&prompt, &reason))?;
+    parse(&second, &proposal.shape).map_err(GateError::Sense)
+}
+
+/// The same question, with the reason the first answer was refused.
+///
+/// The reason names a path (`slices.source`), so the repair states what the
+/// contract wanted without restating the whole example: a model that lost a key
+/// does not need the evidence again, and repeating it makes the cached prompt
+/// bigger than the question.
+pub fn repair_prompt(prompt: &str, reason: &str) -> String {
+    format!(
+        "{prompt}\n\
+         Your previous answer to this question was refused: {reason}\n\
+         Answer again with one JSON object and nothing else, with every key the \
+         example has.\n"
+    )
 }
 
 /// The prompt. It states the task, the contract and the evidence, in that order,
@@ -69,20 +99,21 @@ What you have:\n\
 ///
 /// The check is by example rather than by JSON Schema because the example is
 /// what the prompt showed; a key the caller needs cannot go missing without this
-/// failing and naming it.
-pub fn parse(text: &str, shape: &Value) -> Result<Value, GateError> {
+/// failing and naming it. The reason is a string rather than a `GateError` so a
+/// caller can put it back to the model as an instruction.
+pub fn parse(text: &str, shape: &Value) -> Result<Value, String> {
     let trimmed = strip_fence(text.trim());
     let value: Value = serde_json::from_str(trimmed).map_err(|e| {
-        GateError::Sense(format!(
+        format!(
             "the proposal is not JSON ({e}); it began {:?}",
             trimmed.chars().take(80).collect::<String>()
-        ))
+        )
     })?;
     let missing = missing_keys(shape, &value);
     if !missing.is_empty() {
-        return Err(GateError::Sense(format!(
+        return Err(format!(
             "the proposal is missing {missing:?}; the shape was {shape}"
-        )));
+        ));
     }
     Ok(value)
 }
@@ -177,6 +208,52 @@ mod tests {
     fn an_empty_list_is_accepted() {
         let value = parse(r#"{"slices": []}"#, &shape()).expect("an empty list parses");
         assert_eq!(value["slices"].as_array().map(Vec::len), Some(0));
+    }
+
+    /// A refusal names the key that was missing, and that is the instruction the
+    /// next attempt needs: one repair, then the answer stands or is refused.
+    #[test]
+    fn a_refused_answer_is_asked_once_more() {
+        let dir = std::env::temp_dir().join(format!("facty-propose-repair-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let cache = SenseCache::new(&dir);
+        let proposal = Proposal {
+            ask: "propose slices for this problem",
+            shape: shape(),
+            input: json!({"opportunity": "OPP-2"}),
+        };
+        let first = r#"{"slices": [{"statement": "x", "journey": "y", "measure": "z", "threshold": "at-least:1"}]}"#;
+        let repaired = r#"{"slices": [{"statement": "x", "journey": "y", "measure": "z", "threshold": "at-least:1", "source": "reviews:ready"}]}"#;
+        cache.remember(&prompt(&proposal), first).unwrap();
+        let reason = parse(first, &proposal.shape).expect_err("the answer is short");
+        cache
+            .remember(&repair_prompt(&prompt(&proposal), &reason), repaired)
+            .unwrap();
+
+        let value = propose(&cache, &proposal).expect("the repair lands");
+        assert_eq!(value["slices"][0]["source"], "reviews:ready");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A question nothing has answered is not repaired: there is no answer to
+    /// repair, and a second question would only spend money to say so again.
+    #[test]
+    fn a_miss_is_not_a_repair() {
+        let dir = std::env::temp_dir().join(format!("facty-propose-miss-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let cache = SenseCache::new(&dir);
+        let proposal = Proposal {
+            ask: "propose slices",
+            shape: shape(),
+            input: json!({}),
+        };
+        let error = propose(&cache, &proposal).expect_err("nothing is pinned");
+        assert!(matches!(error, GateError::Unpinned(_)), "{error}");
+        assert!(
+            !dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0,
+            "a miss writes nothing"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// The prompt carries the task, the contract and the evidence, in that

@@ -19,6 +19,7 @@ pub mod pmat;
 pub mod propose;
 pub mod reasons;
 pub mod sense;
+pub mod slices;
 pub use observe::{Drift, Observation, drift, observe};
 pub use sense::SenseCache;
 

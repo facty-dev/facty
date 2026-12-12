@@ -76,6 +76,65 @@
 </details>
 {% endmacro %}
 
+{# Asking the model for slices, and what it said last time.
+
+   The ask is a form and the answer is a draft: nothing here is in the tree
+   until a person presses "Add this slice", which is the same form as above.
+   The checkbox is off by default because a click that costs money should say
+   so first. #}
+{% macro proposal(solution) %}
+{% if solution.proposal %}
+<details class="add" open>
+    <summary>What the model proposed
+        ({{ solution.proposal.accepted | length }} the tree would accept,
+         {{ solution.proposal.refused | length }} it would not)</summary>
+    <p class="signal">
+        Asked {{ solution.proposal.at }} of <span class="mono">{{ solution.proposal.model }}</span>.
+        Nothing here is in the tree yet.
+    </p>
+    {% for slice in solution.proposal.accepted %}
+    <div class="exp">
+        <p class="statement">{{ slice.statement }}</p>
+        {% if slice.journey %}
+            <p class="journey"><span class="eyebrow">The path</span> {{ slice.journey }}</p>
+        {% endif %}
+        <p class="signal">
+            <span class="eyebrow">Measure</span> {{ slice.measure }},
+            passes when {{ slice.passes_when }},
+            read from <span class="mono">{{ slice.source }}</span>.
+        </p>
+        <form class="inline" method="post" action="/strategy/slices">
+            {{ csrf_field() }}
+            <input type="hidden" name="solution" value="{{ solution.id }}">
+            <input type="hidden" name="statement" value="{{ slice.statement }}">
+            <input type="hidden" name="journey" value="{{ slice.journey }}">
+            <input type="hidden" name="measure" value="{{ slice.measure }}">
+            <input type="hidden" name="threshold" value="{{ slice.passes_when }}">
+            <input type="hidden" name="source" value="{{ slice.source }}">
+            <button type="submit">Add this slice</button>
+        </form>
+    </div>
+    {% endfor %}
+    {% for slice in solution.proposal.refused %}
+        <p class="signal">
+            <span class="eyebrow">Refused</span> {{ slice.statement }} — {{ slice.reason }}
+        </p>
+    {% endfor %}
+</details>
+{% endif %}
+<details class="add">
+    <summary>Ask the model for slices</summary>
+    <form method="post" action="/strategy/bets/{{ solution.id }}/propose">
+        {{ csrf_field() }}
+        <label class="check">
+            <input type="checkbox" name="live" value="1">
+            Pay for a fresh answer (leave off to replay one already pinned)
+        </label>
+        <button type="submit">Ask</button>
+    </form>
+</details>
+{% endmacro %}
+
 {# One problem and everything under it. Recursive, so a tree of any depth
    reads as one group rather than as indented siblings. #}
 {% macro problem_node(node, nested) %}
@@ -157,6 +216,7 @@
         </div>
         {% endfor %}
         {{ slice_form(solution.id) }}
+        {{ proposal(solution) }}
     </div>
     {% endfor %}
 

@@ -12,6 +12,7 @@ pub fn routes(route: &mut Router) {
     route.post("/strategy/bets", strategy::create_bet);
     route.post("/strategy/slices", strategy::create_slice);
     route.post("/strategy/slices/{id}/spec", strategy::derive_spec);
+    route.post("/strategy/bets/{id}/propose", strategy::propose_slices);
     route.post("/strategy/slices/{id}/run", strategy::start_run);
     route.post("/strategy/slices/{id}/stage", strategy::set_stage);
     route.post("/strategy/slices/{id}/turn", strategy::turn_mode);
