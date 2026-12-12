@@ -46,6 +46,8 @@ enum Task {
     Selftest,
     /// Run the launch path end to end, without network
     E2e,
+    /// Run the slice lifecycle end to end, without network
+    E2eSlice,
     /// Run the review gate on a case directory
     Gate {
         /// The case directory
@@ -220,6 +222,10 @@ fn run(task: Task) -> Result<(), String> {
         Task::E2e => {
             build()?;
             sh("bash", &["scripts/e2e-rust.sh"])
+        }
+        Task::E2eSlice => {
+            build()?;
+            sh("bash", &["scripts/e2e-slice.sh"])
         }
         Task::Gate { case, ontology } => {
             let case = display(&case);

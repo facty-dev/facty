@@ -803,8 +803,14 @@ impl Patterns {
     fn get() -> &'static Patterns {
         static PATTERNS: OnceLock<Patterns> = OnceLock::new();
         PATTERNS.get_or_init(|| Patterns {
+            // Two things kept `#[test]` from ever matching. A diff puts `+`
+            // before the attribute, and there is no word boundary between two
+            // non-word characters, so `\b#` could not match. And the line
+            // after the attribute also starts with `+`, so the trailing
+            // character class saw a `+` where it wanted a name. Both are
+            // allowed for here.
             scaffold: Regex::new(
-                r"\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\(|def\s+test_|class\s+Test|@pytest\.mark|@pytest\.fixture|func\s+Test\w*\s*\(|t\.Run\(|#\[test\]|#\[tokio::test\]|mod\s+tests)\s*[(\w:]",
+                r"(?:\b(QUnit\.test|assert\.expect|testIframe|QUnit\.module|describe\(|it\(|test\(|def\s+test_|class\s+Test|@pytest\.mark|@pytest\.fixture|func\s+Test\w*\s*\(|t\.Run\(|mod\s+tests)|#\[(?:tokio::)?test\])\s*\+?\s*[(\w:]",
             )
             .expect("scaffold pattern"),
             comment: Regex::new(r"^\s*(//|/\*|\*|#)").expect("comment pattern"),
@@ -1122,6 +1128,30 @@ diff --git a/tests/unit/css.js b/tests/unit/css.js
         // added_test_lines, assertion_calls, data_entries and scaffolding.
         assert_eq!(stats.added_test_any, 2);
         assert_eq!(stats.test_scaffolding, 1);
+    }
+
+    #[test]
+    fn a_rust_test_attribute_counts_as_scaffolding() {
+        // The attribute is how a Rust test is declared. In a diff it follows a
+        // `+`, so a word boundary before `#` cannot match — which is why the
+        // scaffold pattern needs the attribute branch outside the `\b`.
+        let diff = "\
+diff --git a/tests/greet_more.rs b/tests/greet_more.rs
+--- /dev/null
++++ b/tests/greet_more.rs
+@@ -0,0 +1,3 @@
++#[test]
++fn greeting_is_fine() {
++}
+";
+        let stats = hollow_test(diff, &onto());
+        assert_eq!(stats.test_files, 1);
+        assert_eq!(stats.assertion_calls, 0);
+        assert!(stats.added_test_lines > 0, "the declaration is content");
+        assert_eq!(
+            stats.test_scaffolding, 1,
+            "a declared test that asserts nothing is the shape this rule exists for"
+        );
     }
 
     #[test]

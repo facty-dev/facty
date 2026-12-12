@@ -252,6 +252,7 @@ replaced the Makefile on 2026-12-11; every command below is typed, and
 cargo xtask build / test / lint   # release build / workspace tests / fmt+clippy
 cargo xtask selftest              # every signed bundle, replayed
 cargo xtask e2e                   # the launch path end to end, no network
+cargo xtask e2e-slice             # slice -> spec -> loop -> commit -> verdict, no network
 cargo xtask info                  # rustc, cargo, facty versions
 cargo xtask gate <case> --ontology <file>
 cargo xtask adopt <checkout> [--remote owner/repo]

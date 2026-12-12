@@ -142,3 +142,10 @@ jobs:
       # unpinned claims, explain the decision, sign and verify a bundle.
       - name: End to end, no network
         run: bash scripts/e2e-rust.sh --binary ./target/release/facty
+
+      # The lifecycle the product claims, on real machine-produced code: state
+      # a slice, derive its spec, work it until the repository's tests pass,
+      # judge the diff, then watch the gate refuse a hollow test from the same
+      # loop. Runs the target crate's own `cargo test`.
+      - name: The slice lifecycle, no network
+        run: bash scripts/e2e-slice.sh --binary ./target/release/facty
