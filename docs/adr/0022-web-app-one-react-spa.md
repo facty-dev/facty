@@ -1,7 +1,10 @@
 # ADR-0022 — The web app is one React SPA; the dashboard absorbs the case surfaces
 
 **Date:** 2026-12-02
-**Status:** accepted (PO direction, discovery session)
+**Status:** superseded by [ADR-0023](0023-web-stack-laravel-rust-templates.md)
+on 2026-12-11 (the gateway and the page layer are Rust and templates). Accepted
+2026-12-02 by PO direction in the discovery session; superseded when the Python
+gateway this SPA spoke to was deleted with the port.
 **Supersedes:** [ADR-0011](0011-web-ui-stack-svelte-static-build.md) on the
 framework choice. ADR-0011's hard constraints carry over unchanged.
 **Related:** [ADR-0020](0020-ops-registry-product-contract-dashboard-factory-window.md)

@@ -857,3 +857,181 @@ Considered and deliberately not adopted:
   `facty-gate` behind a flag.
 - **TDG as a gate input**: rejected for now. A repository-wide grade capped by
   one file answers a different question from "did this diff regress".
+
+## Full-stack Rust web framework survey (ADR-0023) — read 2026-12-11
+
+Docs read (2026-12-11):
+- `https://laravel.com/rust` (feature matrix), `https://laravel.com/blog/introducing-laravel-for-rust`
+- `https://github.com/laravel/rust-framework` (repo root)
+- `https://docs.rs/laravel-rust/latest/laravel/` — crate root: module list, feature list
+- `https://docs.rs/laravel-rust/latest/laravel/view/index.html` — the `view` module
+- `https://docs.rs/laravel-rust/latest/laravel/workflow/index.html` — the `workflow` module
+- `https://crates.io/api/v1/crates/{laravel-rust,topcoat,loco-rs,axum,minijinja,askama,leptos,dioxus}`
+- `https://raw.githubusercontent.com/tokio-rs/topcoat/main/README.md` and `.../llms.txt`
+- `https://www.infoq.com/news/2026/11/topcoat-rust-framework/`
+
+Versions (crates.io, 2026-12-11):
+
+| crate | max stable | first release | downloads |
+|---|---|---|---|
+| `laravel-rust` | 0.3.0 | 2026-11-29 | 186,380 |
+| `topcoat` | 0.12.1 | 2026-04-17 | 186,109 |
+| `loco-rs` | 1.4.0 | 2023-11-23 | 841,672 |
+| `cot` | 0.8.0 | 2018-05-28 | 28,073 |
+| `leptos` | 0.8.23 (0.9.0-rc2) | 2022-10-07 | 7,039,441 |
+| `dioxus` | 0.7.10 (0.8.0-alpha.4) | 2021-01-20 | 4,327,735 |
+| `askama` | 0.16.1 | 2017-02-15 | 69,070,724 |
+| `minijinja` | 3.1.0 | 2021-09-23 | 53,171,784 |
+| `axum` | 0.8.9 | 2021-07-22 | 668,318,761 |
+
+Facts that touch our code:
+- `laravel-rust` is MIT, built on **axum + tokio** and re-exports `axum`. Nine
+  releases in its first twelve days (0.1.0 → 0.3.0), so minor versions break.
+  → pin an exact `0.3.x` in `facty-serve`; never use a caret range across minors.
+- Modules available: auth, broadcast, cache, config, console, container, context,
+  cookie, crypt, db, embed, errors, event, feature, foundation, hash, head, http,
+  inertia, lottery, mail, model, notification, numeric, pagination, prelude,
+  process, queue, redis, routing, schedule, search, session, slack, sms, storage,
+  str, stream, task, testing, time, url, validation, view, workflow.
+  → these replace work ADR-0021 and task 006 planned to hand-roll.
+- **`minijinja` and `inertia` are both default features.** `minijinja` renders
+  `.html` views in Jinja syntax from `resources/views`, dotted names map to
+  directories (`users.index` → `resources/views/users/index.html`), `data!` builds
+  the view data, `Engine` adds other template languages, `vite` renders asset tags.
+  `inertia` serves React/Vue/Svelte pages with SSR. → templates are the no-JS path;
+  Inertia stays an untouched escape hatch.
+- `workflow` is durable multi-step execution: `#[workflow]` on a `Queueable`
+  struct, `async fn handle(self, run: &Run)`, `run.step("name", fut).await?`,
+  `run.sleep(3.days()).await?`. Each step's result is recorded in a store and a
+  stopped run resumes from the last recorded step; each advance is a queue job.
+  → this is task 006 T1.1's run state machine, already built.
+- Migrations target Postgres/MySQL/SQLite behind one schema API; models carry
+  compile-time-typed columns. → covers ADR-0021 without a second migration tool.
+- `topcoat` (tokio-rs, Carl Lerche) self-describes as "Early-stage and
+  experimental. Expect breaking changes." Its repo ships `llms.txt`, `AGENTS.md`
+  and `.agents/skills`, and `demos/admin` — the most agent-native of the field and
+  the closest to true Rust-in-the-browser views.
+  → rejected for now (novel `view!` language plus explicit instability), revisit
+  if `laravel-rust` disappoints.
+- `loco-rs` is the only 1.x in the field with three years behind it.
+  → the fallback if the chosen framework churns unacceptably.
+
+Considered and deliberately not adopted:
+- **WASM frontend (Leptos, Dioxus, Topcoat views)** for the dashboard. It is the
+  only way to share *compiled* types with the browser, but it adds a WASM
+  toolchain to the image and picks the least agent-covered UI surface available,
+  on a screen ADR-0020 already calls read-mostly. The drift it would fix is
+  covered instead by rendering from `facty-model` structs plus `schemars` schemas.
+- **askama** as a second template engine. Its compile-time-checked templates are
+  strictly safer than MiniJinja's runtime names, but two engines is one too many.
+  → the escalation if template drift survives render tests.
+
+## Laravel Rust official docs — full read (2026-12-11, `laravel-rust` 0.3.0)
+
+Read at the PO's direction, so the application follows stock conventions and a
+0.4 bump stays mechanical. The framework keeps its docs as markdown in the repo,
+which is where the sections below come from; the published site at
+`https://laravel.com/rust/docs` renders the same text but truncates long pages
+when fetched.
+
+Docs read (2026-12-11). `docs/` holds 71 files.
+
+Read in full: `structure.md`, `views` (site, 26k, delivered whole),
+`workflows.md`, `upgrading.md`.
+
+Read in part, because a page fetch caps at about 32k and the text past the cap
+was not retrieved: `installation` (site; toolchain, scaffolding, project naming,
+database setup — the production and Cloud sections were not read), `templates`
+(site; displaying data, escaping, expression, control structures, layouts —
+components, helpers and Vite assets were seen as headings only), `upgrade.md`
+(the unreleased section and the database-queue index migration), `routing`,
+`models`, `database`, `testing`, `inertia`, `lifecycle`, `console`.
+
+Known by heading only, not read: `migrations`, `validation`, `requests`,
+`events`, `mail`, `search`, `deployment`, `development`, `prelude`,
+`configuration`, `packages`, `handlers`, `middleware`, `queues`, `cache`,
+`scheduling`, `tasks`, `tracing`, `verification`, `feature-flags`, `processes`,
+`http-client`, `errors`, `logging`, `session`, `csrf`, `cookies`, `encryption`,
+`hashing`, `strings`, `urls`, `time`, `pagination`, `filesystem`, `schema`,
+`seeding`, `factories`, `model-relationships`, `authentication`,
+`authorization`, `passwords`, `social-login`, `broadcasting`, `websockets`,
+`notifications`, `slack`, `sms`, `rate-limiting`, `redis`, `lottery`, `head`,
+`documentation`.
+
+The gap to close before `facty-serve` is written: the full `upgrade.md` log and
+`migrations` (the ADR-0021 schema needs it) are the two that bite.
+
+Facts that touch our code:
+- **Toolchain: Rust 1.99+, Node.js, Git.** The frontend is built by Vite into
+  `public/build/`; `package.json` and `vite.config.ts` sit in the root.
+  → Node is build-time only. The runtime image still ships no node.
+- Rust 1.99 is the framework's floor; the workspace declares no `rust-version`
+  today (host is 1.100.1). → declare `rust-version = "1.99"` in `facty-serve`.
+- Scaffold default is **Inertia + React + TypeScript + Tailwind + Vite Plus**.
+  `laravel new --rust` produces that. The views guide nonetheless names
+  server-rendered HTML (and HTMX) as a supported use of views, alongside
+  Inertia's root view and HTML emails. → templates are supported, not a fork;
+  the scaffold's frontend is stripped in `facty-serve`.
+- Root layout: `Cargo.toml`, `build.rs` (rebuilds on new migrations), `.env`,
+  `package.json`, `vite.config.ts`, `database/migrations/`, `database/seeders/`,
+  `src/`, `resources/`, `public/`, `storage/`, `bootstrap/ssr/`, `tests/`.
+- **`[lib]` must stay named `app`** (imports are `use app::models::User`).
+  The `[package]` name may change. → keep `app`.
+- `src/app.rs` `configure` registers migrations, service providers, the auth
+  guard, route files and middleware. `src/main.rs` serves with no arguments and
+  runs a console command when given one. `src/testing.rs` reuses `configure`,
+  adds `for_testing` (reads `.env.testing`) and `refresh_database`.
+- **Attribute-based registration:** commands, schedule, listeners, jobs,
+  services, feature flags and config sections are discovered by attribute in any
+  declared module; they are *not* listed in `app.rs`.
+- **Undeclared modules fail silently:** "Rust compiles only the modules you
+  declare. If you forget a `mod` line, Rust skips the file without a warning,
+  and nothing in it runs." → the one convention with no compile error; goes in
+  review checklists.
+- `src/routes/api.rs` routes are **automatically prefixed `/api`** and are
+  stateless; `web.rs` carries sessions, encrypted cookies, CSRF and Inertia;
+  `channels.rs` authorises broadcast subscriptions. Handlers live in
+  `src/http/handlers/` with one module per resource; middleware in
+  `src/http/middleware/`. → the ops registry maps onto `api.rs` exactly.
+- Views: `.html` in `resources/views`, MiniJinja/Jinja, every `{{ }}` escaped.
+  `view("users.index", data! { users, title => "Users" })`; `()` when there is
+  no data; `route.view("/about", "about")` for static pages; dot notation maps
+  to subdirectories; `laravel::view::exists`; `.render()?` yields `Html`, then
+  `.into_string()`. Global data via `views.share(..)` inside `with_views` in
+  `src/app.rs`. `app_name` and `app_url` are always available.
+- **A missing view, or a template referencing an unpassed variable, returns
+  500** — and in debug mode the error page names the template's file and line.
+  → a vanished field is loud, not a blank cell.
+- **Passing a `#[derive(Serialize)]` struct to a view lets the compiler verify
+  that every handler supplies all required fields** (the views guide recommends
+  it when several handlers share a view). → this replaces "add askama for
+  compile-checked templates"; use a view struct per shared view instead.
+- Workflows live in `src/workflows/`. `handle` **replays from the top on every
+  advance**: stored step results are replayed, then the next unrecorded step
+  runs. Enforced rules: all I/O inside steps (awaiting anything but an operation
+  on `&Run` fails the run); branch only on inputs and recorded step/sleep/wait
+  results, with clock and random reads inside steps (`run.id()` and
+  `run.started_at()` are replay-safe); unique step names and wait tokens per
+  run; no `task::select!` or spawned tasks around steps — use `.timeout(..)` on
+  `wait_for`.
+- In-flight change matrix: adding a step runs it when reached; removing one
+  ignores the recorded result; **renaming re-executes it under the new name**
+  (so avoid renaming steps with side effects); changing a step's output type
+  fails the run unless the stored JSON still deserialises (`#[serde(default)]`,
+  `#[serde(alias)]`); rewriting the flow means a new workflow struct with the
+  old one retained until runs finish.
+- Testing: `#[laravel::test]` with `app: Application`; `app.workflow(Struct { .. })
+  .await`; `app.travel(3.days())`; `run.advance()`; assertions include
+  `assert_completed`, `assert_failed_with`, `assert_retrying`,
+  `assert_step_ran`, `assert_step_not_ran`, `assert_step_tries`,
+  `assert_sleeping`, `assert_waiting_for`. Steps can be stubbed by name with
+  `.with_step("charge card", Receipt { .. })`.
+- **Upgrades are designed to be run by an AI coding agent.** Every release ships
+  version-matched docs inside the crate plus `docs/upgrade.md`, a
+  release-by-release breaking-change log applied oldest to newest. New apps get
+  an `upgrading-laravel-rust` Agent Skill at
+  `.agents/skills/upgrading-laravel-rust/SKILL.md` that bumps the crate, migrates
+  the code, and verifies Clippy and the test suite. → adopt the skill when
+  `facty-serve` exists; read `docs/upgrade.md` before every bump.
+- `docs/upgrade.md` already lists real migrations (for example a database-queue
+  `jobs` index moving to `(queue, id)`), so the log is maintained, not a stub.

@@ -286,6 +286,35 @@ Phase vocabularies differ by surface: the decision agent uses
   popular enough to have a future. Every decision is logged in
   [docs/research/deps-log.md](docs/research/deps-log.md) with what was read.
 
+### Skills for the dashboard (`.agents/skills/`)
+
+The Laravel Rust agent skills are installed in `.agents/skills/`, the location
+the framework's own skeleton uses. Vibe's discovery order includes
+`.agents/skills/` for project scope, so there is no `.vibe/skills/` duplicate.
+They are the conventions the dashboard crate follows
+([ADR-0023](docs/adr/0023-web-stack-laravel-rust-templates.md)); they were
+installed ahead of the crate so the conventions exist before the first line of
+it is written.
+
+| Skill | Load it when |
+|---|---|
+| `writing-laravel-rust-apps` | adding any backend feature, route or handler |
+| `database-and-models` | models, migrations, typed queries, the ADR-0021 schema |
+| `validation-and-input` | ops inputs, query structs, rule sets |
+| `auth-and-authorization` | the deferred team tier, whenever it lands |
+| `queues-and-workflows` | durable runs, the run state machine, waiting on a human |
+| `testing-laravel-rust-apps` | feature tests, factories, fakes, the parity tests |
+| `upgrading-laravel-rust` | bumping `laravel-rust` (pair it with the crate's `docs/upgrade.md`) |
+
+`inertia-frontend` is deliberately **not** installed. ADR-0023 renders
+server-side views rather than Inertia pages, and an installed skill is an
+instruction to an agent: leaving it in place would teach the next session to
+build React pages. Add it only if the SPA escape hatch is actually taken.
+
+These are third-party files, copied verbatim from `laravel/rust` branch `0.x`
+(2026-12-11). Do not edit them locally; re-fetch on a bump so they stay matched
+to the crate version.
+
 ### Bash scripts (match `scripts/e2e.sh`)
 
 - `set -euo pipefail`
