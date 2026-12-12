@@ -259,6 +259,36 @@ pub const OPS: &[Op] = &[
         run: ost_evidence_attach,
     },
     Op {
+        name: "ost_spec_derive",
+        cli: &["strategy", "spec"],
+        summary: "Derive the code spec for a slice: the problem it serves, the bet, the happy \
+                  path a person walks, what passes, and what a well-formed change to this \
+                  repository looks like — read from its induced ontology. Refuses a slice with no \
+                  happy path, because a slice nobody can walk is not falsifiable.",
+        params: &[
+            Param {
+                name: "experiment",
+                description: "The experiment id, as in EXP-1",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "ontology",
+                description: "The repository's induced ontology (default .facty/ontology.json)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "repo",
+                description: "The checkout holding strategy/tree.json (default: the current directory)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: ost_spec_derive,
+    },
+    Op {
         name: "ost_experiment_evaluate",
         cli: &["strategy", "experiment-evaluate"],
         summary: "Read an experiment's pass signal from the artifact it names and record met, \
@@ -494,6 +524,13 @@ fn ost_evidence_attach(args: &Value) -> Result<String, String> {
         &text_arg(args, "reference")?,
         optional_arg(args, "note"),
     )
+}
+
+fn ost_spec_derive(args: &Value) -> Result<String, String> {
+    let ontology = optional_arg(args, "ontology")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(".facty/ontology.json"));
+    crate::spec::derive(&repo_root(args), &text_arg(args, "experiment")?, &ontology)
 }
 
 fn ost_experiment_evaluate(args: &Value) -> Result<String, String> {

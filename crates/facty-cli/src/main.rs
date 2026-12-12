@@ -10,6 +10,7 @@ mod hook;
 mod mcp;
 mod ops;
 mod render;
+mod spec;
 mod strategy;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -294,6 +295,14 @@ enum StrategyCmd {
         #[arg(long)]
         journey: Option<String>,
     },
+    /// Derive the code spec for a slice: what to build, and how it is measured
+    Spec {
+        /// The experiment id, as in EXP-1
+        experiment: String,
+        /// The repository's induced ontology
+        #[arg(long, default_value = ".facty/ontology.json")]
+        ontology: PathBuf,
+    },
     /// Read an experiment's pass signal and record what it said
     ExperimentEvaluate {
         /// The experiment id
@@ -347,6 +356,10 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             root, &solution, &statement, &threshold, &measure, &source, journey,
         )
         .map_err(|e| anyhow::anyhow!(e))?,
+        StrategyCmd::Spec {
+            experiment,
+            ontology,
+        } => spec::derive(root, &experiment, &ontology).map_err(|e| anyhow::anyhow!(e))?,
         StrategyCmd::ExperimentEvaluate { experiment } => {
             let at = jiff::Timestamp::now().to_string();
             strategy::experiment_evaluate(root, &experiment, &at).map_err(|e| anyhow::anyhow!(e))?

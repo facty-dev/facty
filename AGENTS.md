@@ -204,6 +204,7 @@ schema = ontology, enforced on every write).
 ./facty case|store|target|ontology|author ...   # the factory surface
 ./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, bets, slices
 ./facty strategy goal-create|opportunity-create|solution-create|experiment-create|evidence-attach
+./facty strategy spec <EXP-id> [--ontology .facty/ontology.json]  # the code spec a slice entails
 ./facty senses pmat --repo <dir> [--out f]  # deterministic sensing: complexity + debt facts
 ./facty senses list                  # which mechanical sensors this binary can reach
 ./facty mcp                          # MCP server on stdio (tools/list, tools/call)

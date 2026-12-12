@@ -179,6 +179,7 @@ mod tests {
                 "facty_ost_solution_create",
                 "facty_ost_experiment_create",
                 "facty_ost_evidence_attach",
+                "facty_ost_spec_derive",
                 "facty_why",
                 "facty_diagnose"
             ]
@@ -193,7 +194,7 @@ mod tests {
         // The schema comes from the declared parameters, not from this file.
         assert_eq!(tools[0]["inputSchema"]["required"], json!(["repo"]));
         assert_eq!(tools[2]["inputSchema"]["required"], json!([]));
-        assert_eq!(tools[6]["inputSchema"]["required"], json!(["case"]));
+        assert_eq!(tools[7]["inputSchema"]["required"], json!(["case"]));
     }
 
     #[test]
