@@ -209,7 +209,11 @@ schema = ontology, enforced on every write).
 ./facty run <EXP-id> --proposer './scripts/vibe-harness.sh' --push --open-pr owner/repo
 
 # `.vibe/skills/facty-slice/` is the procedure that harness loads: how to work a
-# slice, what a golden-journey test is, and what "ready for review" means.
+# slice, what a golden-journey test is, and what "ready for review" means. To
+# continue a stopped run by hand, open its worktree directly
+# (`vibe --workdir .facty/worktrees/run-EXP-n`) rather than cutting a second one
+# of the same branch: git allows one checkout per branch, and the branch is what
+# the run commits and pushes.
 # `scripts/vibe-harness.sh` assembles the agent's prompt from the brief. Vibe's
 # `/goal` is Unified Harness only and not available in `-p`, so the durable goal
 # is the outer loop: the brief states "done", `--max-turns` bounds one attempt,

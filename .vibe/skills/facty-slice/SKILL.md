@@ -107,7 +107,26 @@ account". That sentence is what the next attempt reads.
 | Specs | `strategy/specs/EXP-n.md` (derived; edit the tree, not the spec) |
 | Review records | `.facty/reviews/<owner>-<repo>/<n>/` (the gate's verdict) |
 | Run records | `.facty/runs/EXP-n-*.json` (what each attempt did) |
+| A run's worktree | `.facty/worktrees/run-EXP-n` (on branch `facty/EXP-n`) |
 | Ontology | `.facty/ontology.json` (induced, never hand-edited) |
+
+## When a run is stuck, and you want it in your hands
+
+A run leaves its worktree behind when it stops: `.facty/worktrees/run-EXP-n`, on
+the branch `facty/EXP-n`, holding exactly what the last attempt produced. To
+continue that work yourself, open a session **in that directory**
+(`vibe --workdir .facty/worktrees/run-EXP-n`) and work there.
+
+Do not create a second worktree of the same branch. Git allows one checkout per
+branch, and Vibe's own worktree procedure is for work that starts somewhere
+else: it cuts a fresh branch from the remote default and prefixes it `vibe/`.
+Using it here would either fail or detach the run's branch from the run, and the
+branch is the artifact `facty run` commits and pushes.
+
+Once the work is done, remove the stale checkout
+(`git worktree remove --force .facty/worktrees/run-EXP-n`, from the target
+repository) and re-run: `facty run EXP-n` reuses the branch, so the next attempt
+starts from what the last one left.
 
 ## The tools
 
