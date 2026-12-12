@@ -159,6 +159,7 @@ mod tests {
                         trace: Vec::new(),
                         calls: 0,
                         tokens: 0,
+                        explanations: Vec::new(),
                     },
                 },
                 None,

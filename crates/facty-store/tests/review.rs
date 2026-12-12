@@ -33,6 +33,7 @@ fn decision(verdict: &str, reason: &str) -> Decision {
         }],
         trace: vec!["evidence/diff.patch: 1 file".into()],
         calls: 2,
+        explanations: Vec::new(),
         tokens: 4096,
     }
 }

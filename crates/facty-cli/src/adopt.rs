@@ -185,6 +185,7 @@ mod tests {
             },
             config: ConfigTree::default(),
             other: vec!["tools/**".into()],
+            ..Ontology::default()
         }
     }
 

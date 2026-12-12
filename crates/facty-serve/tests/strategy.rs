@@ -200,6 +200,7 @@ fn a_review_and_its_slice_point_at_each_other() {
                     trace: Vec::new(),
                     calls: 0,
                     tokens: 0,
+                    explanations: Vec::new(),
                 },
             },
             None,

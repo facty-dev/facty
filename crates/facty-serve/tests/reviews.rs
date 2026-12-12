@@ -33,6 +33,7 @@ fn decision(verdict: &str, reasons: &[&str]) -> Decision {
         trace: vec!["diff: 2 files changed".into()],
         calls: 3,
         tokens: 1200,
+        explanations: Vec::new(),
     }
 }
 

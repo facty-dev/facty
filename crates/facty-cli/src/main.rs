@@ -897,6 +897,18 @@ enum OntologyCmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Propose what a written exemption covers, as path globs (one typed question; nothing written)
+    Scope {
+        #[arg(long)]
+        ontology: PathBuf,
+        /// Which exemption, by position in the document (`0` is the first)
+        #[arg(long, default_value_t = 0)]
+        exemption: usize,
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        #[arg(long)]
+        live: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1990,6 +2002,40 @@ fn cmd_ontology(cmd: OntologyCmd) -> Result<()> {
                 }
                 None => println!("{text}"),
             }
+            Ok(())
+        }
+        OntologyCmd::Scope {
+            ontology,
+            exemption,
+            cache,
+            live,
+        } => {
+            let onto = Ontology::load(&ontology)?;
+            let claim = onto.exemptions.get(exemption).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{} holds {} exemption(s); there is no {exemption}",
+                    ontology.display(),
+                    onto.exemptions.len()
+                )
+            })?;
+            let dir = cache.unwrap_or_else(|| PathBuf::from(".facty/claims"));
+            let mut sense = SenseCache::new(&dir);
+            sense.live = live;
+            sense.op = "ontology_scope".into();
+            let scope =
+                facty_gate::scope::propose_scope(&sense, &onto, &claim.claim, &claim.source)
+                    .map_err(|error| match error {
+                        facty_gate::GateError::Unpinned(_) => anyhow::anyhow!(
+                            "this question is not pinned in {} yet; pass --live to pay for it once, then it replays",
+                            dir.display()
+                        ),
+                        other => anyhow::anyhow!(other),
+                    })?;
+            println!("{}", serde_json::to_string_pretty(&scope)?);
+            println!(
+                "nothing written: add those paths to exemption {exemption} in {} yourself",
+                ontology.display()
+            );
             Ok(())
         }
         OntologyCmd::Drift {

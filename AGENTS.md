@@ -399,6 +399,19 @@ Phase vocabularies differ by surface: the decision agent uses
   `facty-bundle::trust`; deliberately not applied to guard clauses, which answer
   different questions rather than falsifying one claim. The word is `falsifier`,
   not "killer" — evidence, not outcome.
+- **An exemption explains; it does not decide.** The ontology carries
+  `exemptions` (`{claim, scope.paths, source}`) and `priors`
+  (`{claim, rate, sample, source}`); an exemption whose scope covers *every*
+  changed path appears in `Decision.explanations` and in the trace, with the pull
+  request that shows it, and never in `reasons`. The verdict is still the rules'.
+  `facty ontology scope --ontology … --exemption N [--live]` proposes the globs a
+  prose condition covers, through the same client as every other model call and
+  writing nothing: a scope becomes an exemption through a person's edit, which is
+  what keeps a model from inventing a bypass. An unscoped condition explains
+  nothing, which is the state the eight Python-era documents in
+  `.facty/ontologies/` are in — their priors and exemptions are readable now
+  (aliases on `convention`/`observed_rate`/`sample_size`), and nothing acts on
+  them yet.
 - `facty-gate` is split by the question each module answers: `diff.rs` (does the
   changeset parse), `ontology.rs` (what shape is this repository), `facts.rs`
   (what does the patch say, counted), `sense.rs` (what does the model read),

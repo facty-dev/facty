@@ -18,6 +18,7 @@ pub mod observe;
 pub mod pmat;
 pub mod propose;
 pub mod reasons;
+pub mod scope;
 pub mod sense;
 pub mod slices;
 pub use observe::{Drift, Observation, drift, observe};
@@ -30,7 +31,9 @@ mod ontology;
 pub(crate) use diff::balance;
 pub use facts::facts_from_diff;
 pub(crate) use ontology::*;
-pub use ontology::{ConfigTree, Ontology, TestTree, glob_match, induce_ontology};
+pub use ontology::{
+    Build, ConfigTree, Exemption, Ontology, Prior, Scope, TestTree, glob_match, induce_ontology,
+};
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -191,6 +194,26 @@ pub struct Decision {
     /// reports 0 even though pinning the claims cost something once.
     #[serde(default)]
     pub tokens: u64,
+    /// What the repository's own induction says about a change like this one:
+    /// an exemption that covers it, in the words the induction wrote and with
+    /// the case that shows it.
+    ///
+    /// It explains and does not decide. The verdict is still the rules', the
+    /// field is empty when no exemption covers the change, and it is skipped
+    /// when serialized so a decision with nothing to explain is byte-identical
+    /// to one written before this existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explanations: Vec<Explanation>,
+}
+
+/// One sentence a reviewer reads: a habit of this repository, and the case that
+/// shows it in use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Explanation {
+    pub claim: String,
+    /// The pull request or merge-history entry behind the claim. Empty when the
+    /// induction recorded the habit without a case.
+    pub source: String,
 }
 
 const TITLES: &[(&str, &str)] = &[
@@ -272,6 +295,7 @@ fn unpinned_decision(checks: Vec<Check>, trace: Vec<String>, why: String) -> Dec
         trace,
         calls: 0,
         tokens: 0,
+        explanations: Vec::new(),
     }
 }
 
@@ -404,6 +428,11 @@ struct Ledger {
     trace: Vec<String>,
     surviving: Vec<String>,
     calls: u32,
+    /// What the repository's induction says about this change. It rides along
+    /// with the decision so a reviewer reads it beside the verdict, and it
+    /// never enters the surviving claims: an explanation is not a reason to
+    /// pass.
+    explanations: Vec<Explanation>,
 }
 
 impl Ledger {
@@ -440,6 +469,7 @@ impl Ledger {
             trace: std::mem::take(&mut self.trace),
             calls: self.calls,
             tokens: 0,
+            explanations: std::mem::take(&mut self.explanations),
         }
     }
 }
@@ -482,6 +512,22 @@ pub fn decide(
     let paths = diff_paths(&diff);
     let facts = facts_from_diff(&diff, onto);
     let mut ledger = Ledger::default();
+
+    // What this repository already knows about a change like this one. An
+    // exemption that covers every changed path explains the verdict; it does not
+    // form one, so it is recorded beside the claims rather than among them. The
+    // sentence goes in the trace too, so a reader of the existing surfaces sees
+    // it without a template of their own.
+    for explanation in onto.explanations(&paths) {
+        ledger.note(format!(
+            "this repository lets a change like this through: {}",
+            explanation.claim
+        ));
+        if !explanation.source.is_empty() {
+            ledger.note(format!("  seen in: {}", explanation.source));
+        }
+        ledger.explanations.push(explanation);
+    }
 
     // R9 outranks every other claim: an unparseable patch is not judged at all,
     // so it settles the run before any sensing is spent.
@@ -941,6 +987,7 @@ mod tests {
                 path_patterns: vec!["pyproject.toml".into(), "docs/**".into()],
             },
             other: Vec::new(),
+            ..Ontology::default()
         }
     }
 
@@ -1353,6 +1400,64 @@ diff --git a/tests/test_app.py b/tests/test_app.py
         let decision = decide(&dir, &onto(), None).unwrap();
         assert_eq!(decision.verdict, "unproven");
         assert_eq!(decision.reasons, Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An exemption explains and never decides: the same change is judged the
+    /// same way with and without one, and the sentence a reviewer reads rides
+    /// beside the verdict rather than among its reasons.
+    #[test]
+    fn an_exemption_explains_the_verdict_and_does_not_form_it() {
+        let dir = std::env::temp_dir().join(format!("gate-explain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("evidence")).unwrap();
+        std::fs::write(
+            dir.join("evidence/diff.patch"),
+            "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-hi\n+hello\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("evidence/title.txt"), "docs: fix a typo\n").unwrap();
+        std::fs::write(dir.join("evidence/body.md"), "Fix a typo in the readme.\n").unwrap();
+
+        let mut onto = onto();
+        onto.config.path_patterns = vec!["*.md".into()];
+        let plain = decide(&dir, &onto, None).expect("a decision");
+
+        onto.exemptions = vec![
+            serde_json::from_value(serde_json::json!({
+                "claim": "docs-only changes are merged without tests",
+                "scope": {"paths": ["*.md"]},
+                "source": "PR #7529 (Readme.md only)"
+            }))
+            .expect("the documented shape"),
+        ];
+        let explained = decide(&dir, &onto, None).expect("a decision");
+
+        assert_eq!(
+            plain.verdict, explained.verdict,
+            "an explanation is not a verdict"
+        );
+        assert_eq!(plain.reasons, explained.reasons);
+        assert_eq!(explained.explanations.len(), 1);
+        assert!(explained.explanations[0].claim.contains("docs-only"));
+        assert_eq!(
+            explained.explanations[0].source,
+            "PR #7529 (Readme.md only)"
+        );
+        assert!(
+            explained
+                .trace
+                .iter()
+                .any(|line| line.contains("lets a change like this through")),
+            "{:?}",
+            explained.trace
+        );
+
+        // Nothing to explain is absent from the document, so every decision
+        // pinned before this field existed still serializes as it did.
+        let json = serde_json::to_string(&plain).expect("json");
+        assert!(!json.contains("explanations"), "{json}");
+
         std::fs::remove_dir_all(&dir).ok();
     }
 }

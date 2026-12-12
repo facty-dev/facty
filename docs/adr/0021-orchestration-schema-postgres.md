@@ -83,3 +83,18 @@ exemptions (`{claim, scope, source}`) that no code reads, because the Rust shape
 four glob fields and dropped the rest. That is the outstanding work on this record's
 own terms — the rules engine reading what the ontology learned — and it is a typing
 job, not a format migration.
+
+**Done the same day (2026-12-12), and it explains rather than decides.** `Ontology`
+now carries `build`, `priors` and `exemptions`, with the Python-era spellings
+(`convention`, `observed_rate`, `sample_size`, `condition`) as deserialization
+aliases so the eight documents read unchanged. An exemption whose `scope.paths`
+cover *every* changed path appears in `Decision.explanations` and in the trace, with
+the pull request that shows it in use, and never among `reasons`: the verdict is
+still the rules'. `Decision` skips the field when empty, so every decision pinned
+before it existed still serializes byte for byte.
+
+The model's part is authoring, not judging: `facty ontology scope` asks once, through
+the same client and cache as everything else (ADR-0026), what globs a prose condition
+covers, and writes nothing. A scope becomes an exemption through a person's edit,
+which is what keeps the short-circuiting reading of an exemption — "this change may
+pass" — a policy decision rather than something a model proposed and nobody read.

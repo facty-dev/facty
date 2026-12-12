@@ -720,6 +720,7 @@ mod tests {
             trace: Vec::new(),
             calls: 0,
             tokens: 0,
+            explanations: Vec::new(),
         };
         ReviewStore::open(&dir)
             .save(
@@ -1193,6 +1194,7 @@ mod slice_tests {
                         trace: Vec::new(),
                         calls: 0,
                         tokens: 0,
+                        explanations: Vec::new(),
                     },
                 },
                 None,

@@ -154,6 +154,127 @@ pub struct Ontology {
     /// file in *none* of the known trees stands out.
     #[serde(default)]
     pub other: Vec<String>,
+    /// How the repository builds and runs itself, as commands.
+    #[serde(default)]
+    pub build: Build,
+    /// The habits the induction calibrated, each with its evidence.
+    #[serde(default)]
+    pub priors: Vec<Prior>,
+    /// Changes this repository lets through that the general rule would stop.
+    #[serde(default)]
+    pub exemptions: Vec<Exemption>,
+}
+
+/// How this repository builds and tests itself.
+///
+/// Two commands rather than a paragraph: a person reads the paragraph, but a
+/// runner has to execute something, and the induction observed the command.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Build {
+    #[serde(
+        default,
+        alias = "build_command",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub command: Option<String>,
+    #[serde(
+        default,
+        alias = "test_command",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub test_command: Option<String>,
+}
+
+/// One habit the induction observed, with the sample behind it.
+///
+/// This is the ontology's abductive half: a claim, a rate, and where the rate
+/// came from. The field names shorten the Python-era spelling (`convention`,
+/// `observed_rate`, `sample_size`) and read it back through aliases, so the
+/// documents induction already wrote stay readable.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Prior {
+    #[serde(alias = "convention")]
+    pub claim: String,
+    /// How often it held in the sample, 0.0 to 1.0. Absent when the sample was
+    /// too small to state one.
+    #[serde(
+        default,
+        alias = "observed_rate",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub rate: Option<f64>,
+    #[serde(
+        default,
+        alias = "sample_size",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sample: Option<u64>,
+    /// Where the rate came from: merge history, a pull request, a document.
+    #[serde(default)]
+    pub source: String,
+}
+
+/// A change this repository lets through, with the case that shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Exemption {
+    #[serde(default, alias = "condition")]
+    pub claim: String,
+    /// What the condition covers. Empty means the document states a condition
+    /// without saying what it scopes, and an unscoped condition explains
+    /// nothing — it cannot say which change it is about.
+    #[serde(default)]
+    pub scope: Scope,
+    /// The pull request or merge-history entry that shows the exemption in use.
+    #[serde(default)]
+    pub source: String,
+}
+
+/// Globs over changed paths.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Scope {
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+impl Exemption {
+    /// Whether this exemption covers a change touching exactly these paths.
+    ///
+    /// Covers means *every* changed path falls inside the scope: "docs-only
+    /// changes are merged without tests" is only true of a change that touches
+    /// nothing but docs. An unscoped condition, and an empty change, cover
+    /// nothing.
+    ///
+    /// Returns the sentence a reviewer reads, which is the whole of what an
+    /// exemption does — it explains, and the verdict stays the rules'.
+    pub fn explains(&self, paths: &[String]) -> Option<crate::Explanation> {
+        if paths.is_empty() || self.scope.paths.is_empty() {
+            return None;
+        }
+        if !paths
+            .iter()
+            .all(|path| self.scope.paths.iter().any(|glob| glob_match(glob, path)))
+        {
+            return None;
+        }
+        Some(crate::Explanation {
+            claim: self.claim.clone(),
+            source: self.source.clone(),
+        })
+    }
+}
+
+impl Ontology {
+    /// What the repository already knows about a change touching these paths.
+    ///
+    /// Ordered by the document, not by the rate: a reader compares two sentences
+    /// about the same change, and the first one written is the one somebody
+    /// reasoned about.
+    pub fn explanations(&self, paths: &[String]) -> Vec<crate::Explanation> {
+        self.exemptions
+            .iter()
+            .filter_map(|exemption| exemption.explains(paths))
+            .collect()
+    }
 }
 
 impl Ontology {
@@ -474,6 +595,12 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
         config: ConfigTree {
             path_patterns: config,
         },
+        // Induction states the shape. Habits and exemptions come from merge
+        // history, which this pass does not read; they arrive through the
+        // documented shape rather than being guessed here.
+        build: Build::default(),
+        priors: Vec::new(),
+        exemptions: Vec::new(),
     })
 }
 
@@ -716,4 +843,85 @@ fn other_patterns(
     }
     other.sort();
     other
+}
+
+#[cfg(test)]
+mod explained_tests {
+    use super::*;
+
+    fn exemption(json: serde_json::Value) -> Exemption {
+        serde_json::from_value(json).expect("the documented shape")
+    }
+
+    fn changes(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|p| p.to_string()).collect()
+    }
+
+    /// Covers means *every* changed path is in scope: a docs-only exemption is
+    /// only about a change that touches nothing but docs.
+    #[test]
+    fn an_exemption_covers_all_of_a_change_or_none_of_it() {
+        let docs = exemption(serde_json::json!({
+            "claim": "docs-only changes are merged without tests",
+            "scope": {"paths": ["docs/**", "*.md"]},
+            "source": "PR #7529 (Readme.md only)"
+        }));
+
+        assert!(docs.explains(&changes(&["README.md"])).is_some());
+        assert!(
+            docs.explains(&changes(&["docs/a.md", "README.md"]))
+                .is_some()
+        );
+        assert!(
+            docs.explains(&changes(&["README.md", "src/lib.rs"]))
+                .is_none(),
+            "a change that also touches source is not docs-only"
+        );
+        assert!(docs.explains(&changes(&[])).is_none(), "nothing changed");
+    }
+
+    /// A condition with no scope explains nothing: it cannot say which change it
+    /// is about. That is the state the Python-era documents are in.
+    #[test]
+    fn an_unscoped_condition_explains_nothing() {
+        let prose = exemption(serde_json::json!({
+            "condition": "docs-only changes are merged without tests",
+            "source": "PR #7529"
+        }));
+        assert_eq!(prose.claim, "docs-only changes are merged without tests");
+        assert!(prose.scope.paths.is_empty());
+        assert!(prose.explains(&changes(&["README.md"])).is_none());
+    }
+
+    /// The documents induction already wrote stay readable: the Python-era
+    /// spellings are aliases, and the calibrated half survives the read.
+    #[test]
+    fn the_documents_induction_wrote_keep_their_priors() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.facty/ontologies");
+        let mut read = 0;
+        for entry in std::fs::read_dir(&dir)
+            .expect("the induced documents")
+            .flatten()
+        {
+            let text = std::fs::read_to_string(entry.path()).expect("read");
+            let onto = Ontology::from_json(&text)
+                .unwrap_or_else(|e| panic!("{}: {e}", entry.path().display()));
+            if onto.priors.is_empty() && onto.exemptions.is_empty() {
+                continue;
+            }
+            read += 1;
+            let prior = &onto.priors[0];
+            assert!(
+                !prior.claim.is_empty(),
+                "{}: a claim",
+                entry.path().display()
+            );
+            assert!(
+                prior.rate.is_some() || prior.sample.is_none(),
+                "{}: a rate travels with a sample",
+                entry.path().display()
+            );
+        }
+        assert!(read >= 1, "at least one induced document has priors");
+    }
 }

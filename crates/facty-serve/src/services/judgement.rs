@@ -281,6 +281,7 @@ mod tests {
                 trace: vec!["R1 fires".into()],
                 calls: 0,
                 tokens: 0,
+                explanations: Vec::new(),
             },
         }
     }

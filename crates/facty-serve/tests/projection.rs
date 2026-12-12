@@ -98,6 +98,7 @@ fn review(root: &Path, number: u64, checks: Vec<Check>, verdict: &str) -> Review
             trace: vec!["R1 fires".into()],
             calls: 0,
             tokens: 0,
+            explanations: Vec::new(),
         },
     };
     ReviewStore::open(root)
