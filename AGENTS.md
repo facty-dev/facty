@@ -484,6 +484,15 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   through `./facty …` in the shell instead. In an interactive session, approve
   the tool once and the typed path works. Do not claim the loop is calling the
   MCP tools until that gate is settled (ADR-0026).
+- **Hooks keep a long run grounded, every turn.** `.vibe/hooks.toml` wires four:
+  `pre_tool` denies an edit that orphans a closer (R9), `post_agent` runs the
+  mechanical gate over the turn's cumulative diff and, inside a run, measures
+  the Rust it touched with `pmat` and leaves the count in
+  `.facty/tmp/quality.json`, `pre_agent` repeats the slice and that measurement
+  before each model call, and `session_start` injects the stack, the measured
+  conventions and the tool list. The measurement is advisory and never denies:
+  a function already over the ceiling stays over it, and a retry loop cannot fix
+  code it did not write. The gate is the part that refuses.
 - **A session opens with the stack, not just the task.** `facty run` builds the
   brief from the slice's lineage — outcome, problems, bet, stage — and exports
   `FACTY_SLICE`, so the `session_start` hook (`.vibe/hooks.toml` →

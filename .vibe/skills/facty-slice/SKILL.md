@@ -95,6 +95,13 @@ Two of these arrive before your first turn, so you do not spend turns on them:
   slice, plus the measured conventions of this repository and the list of
   deterministic tools you may call. If a hook and the brief ever disagree, the
   brief is what this run is judged against; say so rather than picking one.
+- **Every turn, two hooks fire.** At the end of a turn, `post_agent` runs the
+  mechanical gate over your cumulative diff (an orphaned closer denies and comes
+  back as a retry message) and, inside a run, measures the Rust you touched with
+  the complexity analyzer. Before the next model call, `pre_agent` repeats the
+  slice you are on and that measurement. Neither is advice: the gate denies, and
+  the analyzer counts. If the count is above the ceiling, lower it or move the
+  work — the merge path enforces the same ceiling over the whole tree.
 
 ## Before you write code
 

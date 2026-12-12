@@ -26,3 +26,10 @@ name = "facty-context"
 type = "session_start"
 command = "./facty hook"
 description = "Inject the project's measured conventions as agent context"
+
+[[hooks]]
+name = "facty-turn-reminder"
+type = "pre_agent"
+command = "./facty hook"
+timeout = 20.0
+description = "Repeat the slice and the last turn's measurement before each model call"

@@ -36,6 +36,7 @@ pub fn run(stdin: &str) -> (i32, Value) {
             }
         }
         "post_agent" => post_agent(&payload),
+        "pre_agent" => pre_agent(&payload),
         "session_start" => session_start(&payload),
         _ => json!({}),
     };
@@ -112,6 +113,10 @@ fn post_agent(payload: &Value) -> Value {
     if diff.trim().is_empty() {
         return json!({"decision": "allow"});
     }
+    // Inside a run, measure what the turn touched. Advisory: it never denies.
+    if std::env::var("FACTY_SLICE").is_ok() {
+        let _ = record_quality(cwd, &diff);
+    }
     let broken = facty_gate::orphans(&diff);
     if broken.is_empty() {
         return json!({"decision": "allow"});
@@ -127,6 +132,99 @@ fn post_agent(payload: &Value) -> Value {
             "the changeset orphans closers and cannot parse ({detail}). Fix these files before finishing the turn."
         ),
     })
+}
+
+/// The reminder that opens every model call in a session that is working a
+/// slice: the slice, where the product stands, and whatever the last turn's
+/// measurement said.
+///
+/// `pre_agent` runs before each model call, so this is the cheapest place to
+/// keep a long run grounded. It reads; it measures nothing, because the analyzer
+/// runs once per turn in `post_agent` and leaves its answer behind.
+fn pre_agent(_payload: &Value) -> Value {
+    let Ok(id) = std::env::var("FACTY_SLICE") else {
+        return json!({});
+    };
+    let mut parts = vec![format!(
+        "Still working {id}. The gate judges your diff, not your summary of it."
+    )];
+    if let Some(measured) = last_quality() {
+        parts.push(measured);
+    }
+    json!({"hook_specific_output": {"additional_context": parts.join("\n")}})
+}
+
+/// Measure what the turn touched, once, and leave the answer where `pre_agent`
+/// can repeat it.
+///
+/// This is deliberately not a gate: a function that was already over the
+/// ceiling stays over it, and a retry loop cannot fix code it did not write.
+/// The mechanical gate still denies; this only tells the agent what a parser
+/// counted, so the next turn is not written blind.
+fn record_quality(cwd: &str, diff: &str) -> Option<String> {
+    let touched: Vec<String> = diff
+        .lines()
+        .filter(|line| line.starts_with("diff --git"))
+        .filter_map(|line| line.split(" b/").last())
+        .filter(|path| path.ends_with(".rs"))
+        .map(str::to_string)
+        .collect();
+    if touched.is_empty() {
+        return None;
+    }
+    let analyzer = facty_gate::pmat::Pmat::from_env();
+    if !analyzer.available() {
+        return None;
+    }
+    let output = std::process::Command::new(&analyzer.bin)
+        .args(["analyze", "complexity", "--files"])
+        .arg(touched.join(","))
+        .arg("--format")
+        .arg("json")
+        .current_dir(cwd)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let summary = quality_summary(&text, &touched);
+    let path = std::path::Path::new(cwd).join(".facty/tmp/quality.json");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        &path,
+        json!({"at": jiff::Timestamp::now().to_string(), "summary": summary}).to_string(),
+    );
+    Some(summary)
+}
+
+/// What a parser counted, in one line a model can act on.
+///
+/// Pure, so the awkward part — reading an analyzer's JSON without trusting it —
+/// is testable without running the analyzer.
+fn quality_summary(text: &str, files: &[String]) -> String {
+    let violations = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|value| value["violations"].as_array().map(Vec::len))
+        .unwrap_or(0);
+    match violations {
+        0 => format!(
+            "Measured last turn: {} file(s) touched, no function over the complexity ceiling.",
+            files.len()
+        ),
+        count => format!(
+            "Measured last turn: {count} function(s) in {} touched file(s) are over the complexity ceiling. \
+             Lower them or move the work; the merge path enforces the ceiling over the whole tree.",
+            files.len()
+        ),
+    }
+}
+
+fn last_quality() -> Option<String> {
+    let root = std::env::var("FACTY_ROOT").unwrap_or_else(|_| ".".into());
+    let text = std::fs::read_to_string(std::path::Path::new(&root).join(".facty/tmp/quality.json"))
+        .ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value["summary"].as_str().map(str::to_string)
 }
 
 fn git_diff_head(cwd: &str) -> String {
@@ -387,6 +485,43 @@ mod tests {
             slice_block(dir.to_str().unwrap(), "EXP-9").is_none(),
             "an unknown slice adds nothing"
         );
+    }
+
+    /// The analyzer's JSON, read for the one number a model can act on. A run
+    /// reads an artifact, not an opinion, and a tool that answers something else
+    /// entirely must not become a violation.
+    #[test]
+    fn the_quality_summary_counts_what_the_analyzer_reported() {
+        let files = vec!["a.rs".to_string(), "b.rs".to_string()];
+        let clean = quality_summary(r#"{"violations": []}"#, &files);
+        assert!(clean.contains("no function over"), "{clean}");
+        assert!(clean.contains("2 file(s)"), "{clean}");
+
+        let two = quality_summary(
+            r#"{"violations": [{"function": "a"}, {"function": "b"}]}"#,
+            &files,
+        );
+        assert!(two.contains("2 function(s)"), "{two}");
+        assert!(
+            two.contains("merge path"),
+            "it says where the ceiling is enforced: {two}"
+        );
+
+        let garbage = quality_summary("not json at all", &files);
+        assert!(garbage.contains("no function over"), "{garbage}");
+    }
+
+    /// The reminder is only for a session that is working a slice: an ordinary
+    /// session gets no extra context on every model call.
+    #[test]
+    fn the_turn_reminder_stays_quiet_outside_a_run() {
+        let reply = run(&payload(json!({
+            "hook_event_name": "pre_agent",
+            "cwd": "/tmp",
+            "agent_name": "default",
+        })));
+        assert_eq!(reply.0, 0);
+        assert_eq!(reply.1, json!({}));
     }
 
     #[test]
