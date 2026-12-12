@@ -417,27 +417,22 @@ sdlc/* branches:
 Test the full pipeline locally:
 
 ```bash
-# Simulate the pipeline
-make sdlc-simulate FEATURE=user-auth
+# Walk a feature through the branch steps, printing what each phase needs
+cargo xtask sdlc simulate user-auth
 
-# Creates branches, runs agents locally, merges step by step
-# Output:
-#   ✓ Created sdlc/ost/user-auth
-#   ✓ Decision agent generated OST
-#   ✓ Simulating PO review... (auto-approve in sim mode)
-#   ✓ Merged to main
-#   ✓ Triggered sdlc/prd/user-auth
-#   ✓ ...
+# Manual step-through: create the phase branch, then merge it when the
+# artifact for that phase is committed
+cargo xtask sdlc branch prd user-auth
+cargo xtask sdlc merge ost user-auth      # merge with skip-ahead detection
 
-# Manual step-through
-make sdlc-step FEATURE=user-auth PHASE=prd
-
-# Human injection simulation
-human-agent --output docs/prd/PRD-001.md  # Your own tool
+# Human injection: your own tool writes the artifact, then
 git add docs/prd/PRD-001.md
 git commit -m "docs: add human PRD"
-make sdlc-merge PHASE=ost  # Merge with skip-ahead detection
 ```
+
+`cargo xtask sdlc` prints the branch it created and the merge it performed;
+the agent steps are deliberately not simulated, because each one is a real
+decision rather than a placeholder.
 
 ---
 

@@ -6,13 +6,15 @@ Instructions for AI agents working in this repo. Read the
 architecture — this file covers how to *operate* in the repo without
 breaking it.
 
-> **There is one implementation: the Rust workspace in `rust/`.** `./facty`
-> execs `rust/target/{release,debug}/facty`. The Python implementation and its
-> tooling were deleted on 2026-12-10 when the port finished; commands it owned
-> that are not ported yet (`sense`, `ingest`, `turn`, `interview`, `serve`,
-> `mcp`) are roadmap items in
+> **There is one implementation: the Rust workspace at the repository root.**
+> `./facty` execs `target/{release,debug}/facty`. Every crate lives under
+> `crates/`, including the dashboard application `crates/facty-serve`
+> (ADR-0023). The Python implementation and its tooling were deleted on
+> 2026-12-10 when the port finished; commands it owned that are not ported yet
+> (`sense`, `ingest`, `turn`, `interview`) are roadmap items in
 > [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md), not
-> commands. The way in is [docs/QUICKSTART.md](docs/QUICKSTART.md).
+> commands. `facty mcp` does exist. The way in is
+> [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ## What this repo is
 
@@ -118,7 +120,7 @@ schema = ontology, enforced on every write).
    Both auth styles use the same `Authorization: Bearer <token>` header, so
    pydantic-ai's `mistral:` provider picks it up unchanged.
 5. **`.agentic/audit.jsonl` is append-only.** Never hand-edit or truncate it;
-   query with `make audit-trail`. (The pi agent-run writer is retired with the
+   query with `cargo xtask audit trail`. (The pi agent-run writer is retired with the
    gondolin runtime; the pack-factory port writes it — see ADR-0005/T9.)
 6. **Decision artifacts are inputs, not outputs.** Never modify
    `docs/prd/`, `docs/discovery/`, `docs/adr/` when acting as the coding
@@ -184,7 +186,7 @@ schema = ontology, enforced on every write).
 ## Common commands
 
 ```bash
-# The product is one Rust binary. ./facty execs rust/target/{release,debug}/facty.
+# The product is one Rust binary. ./facty execs target/{release,debug}/facty.
 ./facty --version
 ./facty adopt <checkout> [--remote owner/repo]   # induce the ontology, calibrate, write the report
 ./facty gate-pr <owner/repo> <number> --ontology .facty/ontology.json \
@@ -212,7 +214,7 @@ byte-identical. A missing analyzer is an error, never a clean tree, and each
 run emits a `sensor-census` fact so a rule can tell "measured and clean" from
 "not measured". Set `FACTY_PMAT_BIN` to pin the analyzer.
 
-**One operation is declared once.** `rust/crates/facty-cli/src/ops.rs` holds the
+**One operation is declared once.** `crates/facty-cli/src/ops.rs` holds the
 registry: name, summary, parameters, CLI path, and whether a model may call it.
 `facty mcp` renders `tools/list` from it and the CLI dispatches through it, so
 the two surfaces share one handler per operation instead of one each. `facty
@@ -224,25 +226,43 @@ The direction is enforced one way: every MCP operation must be reachable on the
 CLI, never the reverse. A test demanding symmetry would put merging on the
 model's tool list, which is the one capability that must stay off it.
 
+Repository tasks are `cargo xtask <task>`, a binary in `crates/xtask` (the
+`.cargo/config.toml` alias makes it work from anywhere in the workspace). It
+replaced the Makefile on 2026-12-11; every command below is typed, and
+`cargo xtask <task> --help` is the reference.
+
 ```bash
-make build / test / lint    # cargo build --release / test --workspace / fmt+clippy
-make selftest               # every signed bundle, replayed
-make e2e-rust               # the launch path end to end, no network
-make gate CASE=<dir> ONTOLOGY=<file>
-make adopt REPO=<checkout> [REMOTE=owner/repo]
+cargo xtask build / test / lint   # release build / workspace tests / fmt+clippy
+cargo xtask selftest              # every signed bundle, replayed
+cargo xtask e2e                   # the launch path end to end, no network
+cargo xtask info                  # rustc, cargo, facty versions
+cargo xtask gate <case> --ontology <file>
+cargo xtask adopt <checkout> [--remote owner/repo]
+
+# The dashboard (crates/facty-serve)
+cargo xtask serve db / migrate / run / test / stop
 
 # Assets and the git-native pipeline
-make asset-init / asset-status / asset-lineage KEY=<key>
-make audit-trail
-make sdlc-new FEATURE=<slug>
-make sdlc-branch PHASE=<ost|prd|bdd|impl> FEATURE=<slug>
-make sdlc-merge PHASE=<phase> FEATURE=<slug>
-make sdlc-status / sdlc-list / sdlc-inject
+cargo xtask asset init / status / sync
+cargo xtask asset lineage <key>
+cargo xtask audit trail           # one line per recorded agent run
+cargo xtask sdlc new <feature>
+cargo xtask sdlc branch <ost|prd|bdd|impl> <feature>
+cargo xtask sdlc merge <phase> <feature>
+cargo xtask sdlc status / list
 ```
 
-The binary is the only tool. Anything not listed here does not exist: the
+The binary is the only CLI tool. Anything not listed here does not exist: the
 Python implementation was deleted when the port finished, so `sense`, `ingest`,
-`turn`, `interview`, `serve` and `mcp` are roadmap items, not commands.
+`turn` and `interview` are roadmap items, not commands. `facty mcp` does exist
+(`crates/facty-cli/src/mcp.rs`): it serves the registry's model-callable
+operations on stdio, generated from the same `ops.rs` table the CLI dispatches.
+
+The **dashboard** is a separate Rust application at [`serve/`](serve/README.md) —
+a Laravel Rust app with its own Cargo project, run with `cargo run` from that
+directory. It is not a `facty` subcommand yet. It needs Postgres: `cargo run --
+key:generate --force`, then `cargo run -- migrate`, then `cargo run`. Its tests
+are `cargo test` inside `serve/`, separate from `cargo test --workspace`.
 
 Phase vocabularies differ by surface: the decision agent uses
 `discovery|prd|bdd|review`; branch names use `ost|prd|bdd|impl`
@@ -261,11 +281,13 @@ Phase vocabularies differ by surface: the decision agent uses
 
 ### Rust (the only implementation)
 
-- One workspace, `rust/`, nine crates: `facty-model` (artifact types),
+- One workspace at the repository root, `crates/`. `facty-model` (artifact types),
   `facty-engine` (the deterministic engine), `facty-bundle` (signed packs,
   Ed25519), `facty-store` (git-backed cases), `facty-git` (target-repo
   worktrees), `facty-gate` (the review gate + sensing), `facty-author` (the
   pack loop), `facty-forge` (the GitHub API) and `facty-cli` (the binary).
+  `facty-serve` is the dashboard application (ADR-0023): a workspace member,
+  not a default member, because its tests need Postgres.
 - Invariants, enforced by tests: (1) the verdict path is deterministic — same
   artifacts → byte-identical verdict, never an LLM call, a clock or a random
   source; `crates/facty-engine/tests/purity.rs` fails the build if the crate
@@ -399,7 +421,7 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
   VM has no web-search tooling by design (cases handle sensitive data;
   its egress is api.mistral.ai + registry.npmjs.org + api.uprelic.com
   only). Do web research on the host, or skip it for sensitive cases.
-- Machine-local state is gitignored: `.agentic/tmp/`, `.cache/`, `rust/target/`.
+- Machine-local state is gitignored: `.agentic/tmp/`, `.cache/`, `target/`.
 
 ## Documentation index
 
@@ -428,5 +450,4 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 | [docs/research/deps-log.md](docs/research/deps-log.md) | dependency docs log (rule 8): versions, what was read, live-verified divergences |
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | install, adopt, shadow mode, enabling and disabling merge |
 | [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) | the roadmap to public launch, slice by slice |
-| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | superseded: described the Python stack; the Rust layout is in `rust/` |
 | [bundles/](bundles) | the signed bundles — packs, case packs and demos in one form |

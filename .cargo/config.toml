@@ -1,0 +1,4 @@
+[alias]
+# Repository automation lives in `crates/xtask`, invoked as `cargo xtask <task>`.
+# The crate is not a default member, so this builds it on demand.
+xtask = "run --quiet --package xtask --"

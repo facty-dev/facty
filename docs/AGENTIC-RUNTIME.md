@@ -1,5 +1,13 @@
 # Agentic Runtime Engine — Architecture
 
+> **Status (2026-12-11):** the runtime this document describes (two CLI agents
+> driven by `make agent-decision` / `make agent-coding` under the gondolin
+> sandbox) is retired. [ADR-0005](adr/0005-cleanroom-stack-replaces-poc.md)
+> replaced the runtime with the Vibe CLI in SmolVM, and repository tasks moved
+> from Make to `cargo xtask` (see [AGENTS.md](../AGENTS.md)). Read this for the
+> design intent — the two-role split, the message protocol, the phase gates —
+> not for the commands, which do not exist.
+
 > **See also:** [ASSET-MODEL.md](./ASSET-MODEL.md) for the Dagster-style asset-oriented architecture, rules engine, and neurosymbolic composition that underpins this runtime.
 
 
