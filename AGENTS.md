@@ -473,15 +473,17 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   the evidence into one prompt, reads the reply through the same cache, and hands
   it to the engine to accept or refuse (`facty strategy propose-slices`,
   ADR-0026). The engine is the judge; the model only offers.
-- **The harness can call facty's own tools.** `.vibe/config.toml` registers
-  `./facty mcp` as a stdio server, so a session gets the registry's ten
-  model-callable operations. One of them spends a bounded model call of its own:
-  `facty_ost_propose_slices` asks for candidate slices, the tree refuses the ones
-  that break the contract, and the answer is pinned by prompt. That is the
-  intended division on an open-ended task — the agent spends its context on the
-  work, facty answers the shaped question. `scripts/vibe-harness.sh` exports
-  `FACTY_BIN` so the server resolves inside a worktree, which has the config but
-  not the binary.
+- **The harness can reach facty's tools; headless calls are gated.** The project
+  config registers `./facty mcp` as a stdio server (ten model-callable
+  operations), and `scripts/vibe-harness.sh` exports `FACTY_BIN` so it resolves
+  inside a worktree, which has the config but not the binary. One operation
+  spends a bounded model call of its own: `facty_ost_propose_slices` proposes
+  slices, the tree refuses the ones that break the contract, the answer is pinned
+  by prompt. **But** under the harness's default `accept-edits` policy a headless
+  MCP call is denied — nobody is there to approve it — so a loop reaches facty
+  through `./facty …` in the shell instead. In an interactive session, approve
+  the tool once and the typed path works. Do not claim the loop is calling the
+  MCP tools until that gate is settled (ADR-0026).
 - **Agent work is a harness, not a library call.** `facty run` loops
   `scripts/vibe-harness.sh`, which invokes the Vibe CLI (`vibe -p --trust
   --approval-policy … --max-turns …`) in the slice's worktree. The model comes

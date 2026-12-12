@@ -99,10 +99,26 @@ $PROCEDURE
 ## Where the truth is
 
 The brief is self-contained: the slice, the measurement, and where this
-repository puts code and tests. If the \`facty\` MCP tools are configured in
-this environment (\`facty_ost_tree\`, \`facty_ost_experiment_evaluate\`), you may
-read them for the surrounding tree — but the brief is what this run is judged
-against, and the tree's own file may not be in this worktree.
+repository puts code and tests. The tree's own file may not be in this worktree,
+so do not go looking for it on disk.
+
+## Calling facty
+
+This environment registers the \`facty\` MCP server. Use it; do not guess at what
+it would answer.
+
+- \`facty_ost_tree\` before you write anything. It prints the goal, the problems,
+  the bets and the slices, so the slice id in the brief is anchored to a tree
+  rather than taken on faith.
+- \`facty_senses_pmat\` on the repository when you have added a lot: a parser
+  counts complexity and self-admitted debt, and a rule may read that count. It is
+  measurement, not judgement; the gate judges.
+- \`facty_why <decision.json>\` when a verdict puzzles you: it prints the claims,
+  the evidence that retired them, and the remedy.
+
+Quote what a tool said rather than paraphrasing it. If the tools are missing,
+work from the brief and say so in your report: an invented tree is worse than an
+absent one.
 EOF
 
 if [ -n "$PRINT_PROMPT" ]; then
@@ -118,12 +134,19 @@ command -v vibe >/dev/null 2>&1 || {
 # The agent can read the intent tree if the facty MCP server is configured. The
 # harness does not add it — that edits the user's configuration — but it says
 # how, once, so the omission is visible rather than mysterious.
-VIBE_CONFIG="${VIBE_HOME:-$HOME/.vibe}/config.toml"
-if [ -f "$VIBE_CONFIG" ] && ! grep -q 'name *= *"facty"' "$VIBE_CONFIG" 2>/dev/null; then
+USER_CONFIG="${VIBE_HOME:-$HOME/.vibe}/config.toml"
+PROJECT_CONFIG="$PROJECT_DIR/.vibe/config.toml"
+REGISTERED=no
+for candidate in "$USER_CONFIG" "$PROJECT_CONFIG"; do
+    if [ -f "$candidate" ] && grep -q 'name *= *"facty"' "$candidate" 2>/dev/null; then
+        REGISTERED=yes
+    fi
+done
+if [ "$REGISTERED" = no ]; then
     echo "vibe-harness: the facty MCP server is not configured, so the agent cannot read" >&2
     echo "  the surrounding tree. The project config registers `./facty mcp`, which" >&2
     echo "  has no built binary inside a worktree; FACTY_BIN below points it at this" >&2
-    echo "  checkout's. If a session still lacks the tools, register the server once:" >&2
+    echo "  checkout's. Neither config registers it, so register the server once:" >&2
     echo "    vibe mcp add facty --transport stdio --command \"$PROJECT_DIR/target/debug/facty\" --arg mcp" >&2
 fi
 

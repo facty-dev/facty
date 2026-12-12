@@ -67,7 +67,8 @@ needs a framework.**
    three proposals came back as one clean object that the tree accepted without
    a repair round. A framework would sit on top of exactly that call.
 
-7. **The harness calls the MCP server, and the MCP server may call a model.**
+7. **The harness calls the MCP server, and the MCP server may call a model —
+   once the approval gate lets it.**
    That is the composition worth having, and it is why `ost_propose_slices` is
    now on the tool list. An agent working an open-ended task (writing code,
    bootstrapping an ontology) spends its context on the task; a bounded question
@@ -103,11 +104,20 @@ needs a framework.**
   (`facty strategy propose-slices --json`), which is the shape an MCP tool would
   return — `ost_propose_slices` stays `mcp: false` until the spend policy is
   settled, because a model calling it spends another model's budget.
-- The MCP server is reachable from a codegen loop, not only from an interactive
-  session. `.vibe/config.toml` registers `./facty mcp`, and a git worktree
-  inherits that config without the built binary, so `scripts/vibe-harness.sh`
-  exports `FACTY_BIN` at this checkout's binary. Verified 2026-12-12: a wrapper
-  copy in an empty directory fails with build instructions, the same copy with
-  `FACTY_BIN` lists ten tools, and `facty_ost_propose_slices` is one of them.
+- **The MCP server reaches a codegen loop; calling it headlessly is still
+  gated.** `.vibe/config.toml` registers `./facty mcp`, and a worktree inherits
+  that config without the built binary, so `scripts/vibe-harness.sh` exports
+  `FACTY_BIN` at this checkout's binary. Verified 2026-12-12, in a real worktree:
+  the wrapper lists ten tools with `FACTY_BIN` set and fails with build
+  instructions without it; a headless session finds `facty_ost_tree` through
+  tool discovery. What does not work yet is the *call*: under the harness's
+  default `accept-edits` policy an MCP call comes back `tool_denied`, "Tool
+  execution denied by approval callback", because a headless run has nobody to
+  approve it. Under `--approval-policy auto-approve` the agent reaches facty
+  through `./facty strategy tree` in a shell instead, which is the same answer by
+  a wider door. Two candidates, neither settled: a per-tool permission for
+  `mcp_facty.*` in the project config (unverified — one probe was inconclusive),
+  or making the harness policy `auto-approve` with `scripts/vibe-guard.sh` as the
+  only boundary, which is a safety decision, not a configuration detail.
 - The provider shim is a slice of its own. Until it lands, a second provider
   means editing `sense.rs`, and this ADR says so rather than implying otherwise.
