@@ -251,6 +251,7 @@ mod tests {
                 "facty_ost_slice",
                 "facty_ost_spec_derive",
                 "facty_ost_propose_slices",
+                "facty_gate",
                 "facty_why",
                 "facty_diagnose"
             ]

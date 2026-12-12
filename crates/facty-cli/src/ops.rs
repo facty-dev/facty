@@ -51,7 +51,7 @@ impl Op {
     /// these against a per-session limit; the CLI counts nothing, because a
     /// person typing a command is the limit.
     pub fn spends(&self) -> bool {
-        matches!(self.name, "ost_propose_slices")
+        matches!(self.name, "ost_propose_slices" | "gate")
     }
 }
 
@@ -444,6 +444,52 @@ pub const OPS: &[Op] = &[
         run: ost_experiment_evaluate,
     },
     Op {
+        name: "gate",
+        cli: &["gate"],
+        summary: "Judge one changeset against a repository's ontology and return the decision: the \
+                  verdict, the claims behind it, the evidence that retired each one, and the remedy \
+                  a person can act on. Sensing replays from the cache; a miss without `live` is \
+                  reported as unproven, never guessed. This judges and does not merge: a model may \
+                  learn whether its own diff would pass, and the merge stays where the policy puts \
+                  it.",
+        params: &[
+            Param {
+                name: "case",
+                description: "The case directory holding evidence/ (title.txt, body.md, diff.patch)",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "ontology",
+                description: "The ontology json to judge against (for this repository: \
+                              .facty/ontology.json)",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "cache",
+                description: "Where pinned answers live (default: .facty/claims)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "live",
+                description: "Fetch cache misses from the provider. Off by default: a replay is \
+                              free and a miss is unproven",
+                required: false,
+                kind: "boolean",
+            },
+            Param {
+                name: "mechanical_only",
+                description: "Skip sensing entirely: what a parser can count, and nothing inferred",
+                required: false,
+                kind: "boolean",
+            },
+        ],
+        mcp: true,
+        run: gate_decision,
+    },
+    Op {
         name: "why",
         cli: &["why"],
         summary: "Explain a case in plain language: the verdict, the chain of conclusions that \
@@ -760,6 +806,26 @@ fn ost_experiment_evaluate(args: &Value) -> Result<String, String> {
         &text_arg(args, "experiment")?,
         &jiff::Timestamp::now().to_string(),
     )
+}
+
+/// The decision for one changeset, as the CLI prints it and the tool returns it.
+///
+/// One implementation for both surfaces: the CLI's `gate` reads its arguments
+/// off the command line and calls this, and the MCP tool reads the same fields
+/// out of an argument object. A cache miss without `live` is an error the caller
+/// sees rather than a verdict it did not earn.
+fn gate_decision(args: &Value) -> Result<String, String> {
+    let case = std::path::PathBuf::from(text_arg(args, "case")?);
+    let ontology = std::path::PathBuf::from(text_arg(args, "ontology")?);
+    let cache = optional_arg(args, "cache")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(".facty/claims"));
+    let live = args.get("live").and_then(Value::as_bool).unwrap_or(false);
+    let mechanical_only = args
+        .get("mechanical_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    crate::gate_decision(&case, &ontology, Some(&cache), live, mechanical_only)
 }
 
 fn why(args: &Value) -> Result<String, String> {

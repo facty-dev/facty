@@ -522,7 +522,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   No request handler calls a model: a page that blocks on a provider times out on
   the day it matters. Accepting a slice stays the form a person presses.
 - **The harness calls facty's own tools, and so does a person.** The project
-  config registers `./facty mcp` as a stdio server (eleven model-callable
+  config registers `./facty mcp` as a stdio server (twelve model-callable
   operations, including `ost_slice`, which answers why a slice exists), and
   `./facty` finds this checkout's build through the git common dir, so the server
   starts inside a worktree too — the case that matters, since `facty run` works

@@ -197,3 +197,10 @@ corpus once. The legacy read means it does not: a replay is honest and free, and
 only a fetch pays for the fuller key. The consequence bullet that kept
 `ost_propose_slices` at `mcp: false` is also superseded — the operation is on the
 tool list, and mechanism 4 is the limit that made that defensible.
+
+**The sensing half is on the tool list too.** `facty_gate` judges a changeset the
+way `facty gate` does — same function, one implementation — so a loop can ask
+whether its own diff would pass before it hands the diff over, and gets the
+decision a reviewer will see. It replays from the cache unless `live` says
+otherwise, it counts against mechanism 4, and it cannot merge anything: the tool
+that judges and the action that publishes stay on opposite sides of the surface.

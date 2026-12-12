@@ -338,6 +338,9 @@ const TOOLS: &str = "The deterministic tools you have, through the `facty` MCP s
   retired them, the remedy.
 - `facty_ost_propose_slices <SOL-n>` — candidate slices for a bet, judged by the
   tree before you see them.
+- `facty_gate <case-dir> <ontology>` — judge a changeset before you hand it over:
+  the same decision the gate reaches on a pull request, from the cache unless
+  `live` says to pay for a miss.
 Quote what one of them says rather than paraphrasing it. `facty gate` judges a
 changeset; `facty why` explains the judgement. Neither is yours to overrule.
 ";

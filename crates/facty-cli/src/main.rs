@@ -2053,24 +2053,38 @@ fn gate(args: GateArgs) -> Result<()> {
         );
         return Ok(());
     }
+    let decision = gate_decision(&case, &ontology, cache.as_deref(), live, mechanical_only)
+        .map_err(anyhow::Error::msg)?;
+    println!("{decision}");
+    Ok(())
+}
+
+/// The decision for one changeset, as text.
+///
+/// The CLI prints it; the `gate` operation returns it to a model. One
+/// implementation, because a tool that judged differently from the command a
+/// person runs would be the worst of both.
+pub(crate) fn gate_decision(
+    case: &std::path::Path,
+    ontology: &std::path::Path,
+    cache: Option<&std::path::Path>,
+    live: bool,
+    mechanical_only: bool,
+) -> Result<String, String> {
+    let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
     let sensed = if mechanical_only {
         None
     } else {
-        let dir = cache.as_deref().ok_or_else(|| {
-            anyhow::anyhow!(
-                "--cache <dir> is required for the sensed gate (or pass --mechanical-only)"
-            )
-        })?;
+        let dir = cache.ok_or(
+            "--cache <dir> is required for the sensed gate (or pass --mechanical-only)".to_string(),
+        )?;
         let mut cache = SenseCache::new(dir);
-        if live {
-            cache.live = true;
-        }
+        cache.live = live;
         cache.op = "gate".into();
         Some(cache)
     };
-    let decision = decide(&case, &onto, sensed.as_ref())?;
-    println!("{}", serde_json::to_string_pretty(&decision)?);
-    Ok(())
+    let decision = decide(case, &onto, sensed.as_ref()).map_err(|e| e.to_string())?;
+    serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())
 }
 
 /// The arguments of `Adopt`, kept in a struct so no call site can
