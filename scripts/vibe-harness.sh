@@ -11,6 +11,13 @@
 #           VIBE_HARNESS_MODEL   model alias, when you want one
 #           VIBE_HARNESS_AGENT   agent profile, when you want one
 #
+# Two facts about `vibe -p` that shape the invocation: the model is chosen by
+# the VIBE_ACTIVE_MODEL environment variable (there is no `--active-model`
+# flag), and the exit status is not a report on the work — a run that finishes
+# the job but uses every turn ends with `turn_limit` and a non-zero status. The
+# loop reads the tests and the gate, not this exit code; the harness log keeps
+# both so a person can tell which happened.
+#
 # Why not `/goal`: Vibe's durable goal command is Unified Harness only and is
 # documented as unavailable in programmatic mode (`vibe -p`), which is what an
 # unattended harness has to use. The durable goal here is the *outer* loop: the
@@ -30,6 +37,12 @@ SKILL="$PROJECT_DIR/.vibe/skills/facty-slice/SKILL.md"
 TURNS="${VIBE_HARNESS_TURNS:-40}"
 POLICY="${VIBE_HARNESS_POLICY:-accept-edits}"
 MODEL="${VIBE_HARNESS_MODEL:-}"
+# A run happens in the target repository, which usually has no `.vibe/config.toml`
+# of its own, so the user's default model would apply. When this project names
+# one, use it: a harness should not depend on whatever the operator last picked.
+if [ -z "$MODEL" ] && [ -f "$PROJECT_DIR/.vibe/config.toml" ]; then
+    MODEL="$(grep -m1 '^active_model' "$PROJECT_DIR/.vibe/config.toml" | cut -d'"' -f2 || true)"
+fi
 AGENT="${VIBE_HARNESS_AGENT:-}"
 PRINT_PROMPT=""
 EXTRA=()
@@ -109,11 +122,13 @@ VIBE_CONFIG="${VIBE_HOME:-$HOME/.vibe}/config.toml"
 if [ -f "$VIBE_CONFIG" ] && ! grep -q 'name *= *"facty"' "$VIBE_CONFIG" 2>/dev/null; then
     echo "vibe-harness: the facty MCP server is not configured, so the agent cannot read" >&2
     echo "  the surrounding tree. To give it those tools, once:" >&2
-    echo "    vibe mcp add facty --transport stdio --command \"$(pwd)/target/debug/facty\" --arg mcp" >&2
+    echo "    vibe mcp add facty --transport stdio --command \"$PROJECT_DIR/target/debug/facty\" --arg mcp" >&2
 fi
 
 ARGS=(-p --trust --approval-policy "$POLICY" --max-turns "$TURNS" --output text)
-[ -n "$MODEL" ] && ARGS+=(--active-model "$MODEL")
+# The model is an environment override, not a flag: `--active-model` does not
+# exist, and a harness that guesses at flags fails before the agent starts.
+[ -n "$MODEL" ] && export VIBE_ACTIVE_MODEL="$MODEL"
 [ -n "$AGENT" ] && ARGS+=(--agent "$AGENT")
 
 # `vibe -p` with no text reads the prompt from stdin, which is also how the

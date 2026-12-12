@@ -841,7 +841,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
 
     if root.join(".facty/worktrees").join(format!("run-{id}")).exists() {
         page.running = true;
-        page.log = Some(format!("{}/{}", facty_store::run::RUNS, format!("{id}.log")));
+        page.log = Some(format!("{}/{id}.log", facty_store::run::RUNS));
     }
     page.next = next_steps(&page, experiment);
     page

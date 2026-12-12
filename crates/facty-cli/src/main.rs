@@ -340,9 +340,9 @@ enum StrategyCmd {
     Spec {
         /// The experiment id, as in EXP-1
         experiment: String,
-        /// The repository's induced ontology
-        #[arg(long, default_value = ".facty/ontology.json")]
-        ontology: PathBuf,
+        /// The repository's induced ontology (default: inside --repo-dir)
+        #[arg(long)]
+        ontology: Option<PathBuf>,
     },
     /// Read an experiment's pass signal and record what it said
     ExperimentEvaluate {
@@ -520,8 +520,14 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
         StrategyCmd::Spec {
             experiment,
             ontology,
-        } => facty_store::spec::derive(root, &experiment, &ontology)
-            .map_err(|e| anyhow::anyhow!(e))?,
+        } => {
+            // Relative to the checkout being described, not to the shell that
+            // happens to be running the command: a spec that quotes another
+            // repository's ontology is worse than no spec.
+            let ontology = ontology.unwrap_or_else(|| root.join(".facty/ontology.json"));
+            facty_store::spec::derive(root, &experiment, &ontology)
+                .map_err(|e| anyhow::anyhow!(e))?
+        }
         StrategyCmd::ExperimentEvaluate { experiment } => {
             let at = jiff::Timestamp::now().to_string();
             strategy::experiment_evaluate(root, &experiment, &at).map_err(|e| anyhow::anyhow!(e))?

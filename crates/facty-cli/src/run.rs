@@ -97,7 +97,11 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     for attempt in 1..=options.max_attempts {
         attempts = attempt;
         let brief = describe(&spec, attempt, options.max_attempts, &failures);
-        let _ = run_command(&options.proposer, &worktree, &brief);
+        let said = run_command(&options.proposer, &worktree, &brief);
+        // The harness's own output is kept: a harness that fails, or decides to
+        // do nothing, is otherwise invisible — the tests pass because nothing
+        // changed, and the run looks like a success.
+        record_harness(root, &options.experiment, attempt, said.ok, &said.output);
 
         let verdict = run_command(&test, &worktree, "");
         if verdict.ok {
@@ -105,7 +109,7 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             // also means the gate does not refuse the change. The gate is
             // mechanical here — no cache, no model — so a refusal is a fact
             // about the diff, and its reasons are what the next attempt reads.
-            match refusal(root, &worktree, &base, &onto, options) {
+            match not_ready(root, &worktree, &base, &onto, options) {
                 None => {
                     green = true;
                     break;
@@ -153,12 +157,13 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     Ok(record)
 }
 
-/// The gate's objection to what the loop produced, if it has one.
+/// Why what the loop produced is not ready, if it is not.
 ///
-/// Mechanical only: the diff, the ontology, and the rules that need no model.
-/// A refusal here is the difference between "the tests pass" and "this can be
-/// reviewed", which is the condition a run is supposed to meet.
-fn refusal(
+/// Two questions, in order. Did the change touch the slice at all — a diff of
+/// lockfiles and logs passes every test in the repository because there is no
+/// code in it to fail. And does the gate refuse it: the mechanical layer, no
+/// model, judged against the repository's own ontology.
+fn not_ready(
     root: &Path,
     worktree: &Path,
     base: &str,
@@ -182,6 +187,21 @@ fn refusal(
     )
     .ok()?;
 
+    let touched: Vec<String> = facty_gate::diff_paths(&diff)
+        .into_iter()
+        .filter(|path| {
+            onto.source.touches(std::slice::from_ref(path))
+                || onto.tests.touches(std::slice::from_ref(path))
+        })
+        .collect();
+    if touched.is_empty() {
+        return Some(vec![format!(
+            "the harness changed nothing under `{}` or `{}`: the tests pass because the slice \
+             was never attempted",
+            onto.source.path_pattern, onto.tests.path_pattern
+        )]);
+    }
+
     let decision = facty_gate::decide(&case, onto, None).ok()?;
     if decision.verdict != "blocked" {
         return None;
@@ -201,6 +221,30 @@ fn refusal(
         reasons.push(format!("- {}: {}", check.rule, check.detail));
     }
     Some(reasons)
+}
+
+/// Keep what the harness said, so a silent one leaves a trace.
+fn record_harness(root: &Path, experiment: &str, attempt: usize, ok: bool, output: &str) {
+    let path = root
+        .join(facty_store::run::RUNS)
+        .join(format!("{experiment}-harness.log"));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut text = format!(
+        "\n=== attempt {attempt}: {} ===\n",
+        if ok { "exited 0" } else { "failed" }
+    );
+    text.push_str(output.trim_end());
+    text.push('\n');
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        use std::io::Write as _;
+        let _ = file.write_all(text.as_bytes());
+    }
 }
 
 fn non_empty(text: &str) -> Option<String> {
@@ -386,9 +430,12 @@ mod tests {
         std::fs::create_dir_all(root.join(".facty")).unwrap();
         std::fs::write(
             root.join(".facty/ontology.json"),
-            r#"{"repo":"scratch","source":{"path_pattern":"src/**","language":"rust"},
-                "tests":{"path_pattern":"tests/**","framework":"test -f done","assertion_tokens":["assert!"]},
-                "config":{"path_patterns":["*.md"]},"other":[]}"#,
+            // `r##` because a token list holds `"#[test]"`, and `"#` would end
+            // an `r#` string early.
+            r##"{"repo":"scratch","source":{"path_pattern":"src/**","language":"rust"},
+                "tests":{"path_pattern":"tests/**","framework":"test -f done",
+                "assertion_tokens":["assert!","assert_eq!","assert_ne!","#[test]"]},
+                "config":{"path_patterns":["*.md"]},"other":[]}"##,
         )
         .unwrap();
 
@@ -413,6 +460,37 @@ mod tests {
         root
     }
 
+    /// A harness as a file, the way the e2e writes one: a command assembled
+    /// out of Rust, shell and printf escapes is unreadable and breaks quietly.
+    fn harness(root: &std::path::Path, name: &str, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = root.join(format!("{name}.sh"));
+        std::fs::write(
+            &path,
+            format!("#!/usr/bin/env bash\nset -eu\ncat > /dev/null\n{body}\n"),
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&path, perms).unwrap();
+        path.display().to_string()
+    }
+
+    /// The work the brief asks for: a source change and a test that asserts
+    /// something about it.
+    const WRITES_CODE: &str = r#"mkdir -p tests
+cat > src/lib.rs <<'RS'
+pub fn greet(name: &str) -> String {
+    format!("hello, {name}")
+}
+RS
+cat > tests/greet.rs <<'RS'
+#[test]
+fn a_named_person_is_greeted_by_name() {
+    assert_eq!(slice::greet("ada"), "hello, ada");
+}
+RS"#;
+
     fn options(proposer: &str) -> RunOptions {
         RunOptions {
             experiment: "EXP-1".into(),
@@ -428,12 +506,19 @@ mod tests {
         let root = prepared("green");
         // The "model": does nothing the first time, finishes the work the
         // second. It proves the brief reaches it and that the test decides.
-        let proposer = "cat > /dev/null; if [ -f tried ]; then touch done; else touch tried; fi";
+        let proposer = harness(
+            &root,
+            "works",
+            &format!("if [ -f tried ]; then\n{WRITES_CODE}\nelse\n  touch tried\nfi"),
+        );
 
         let run = run(
             &root,
             &root.join(".facty/ontology.json"),
-            &options(proposer),
+            &RunOptions {
+                test: Some("cargo test --offline --quiet".into()),
+                ..options(proposer.as_str())
+            },
         )
         .expect("run");
 
@@ -450,11 +535,14 @@ mod tests {
     #[test]
     fn the_run_record_says_what_happened_and_where_it_lives() {
         let root = prepared("record");
-        let proposer = "cat > /dev/null; if [ -f tried ]; then touch done; else touch tried; fi";
+        let proposer = harness(&root, "writes", WRITES_CODE);
         let _ = run(
             &root,
             &root.join(".facty/ontology.json"),
-            &options(proposer),
+            &RunOptions {
+                test: Some("cargo test --offline --quiet".into()),
+                ..options(proposer.as_str())
+            },
         )
         .expect("run");
 
@@ -463,7 +551,7 @@ mod tests {
         let listed = store.list().expect("a record");
         assert_eq!(listed.len(), 1, "one run, one record");
         assert!(listed[0].green);
-        assert_eq!(listed[0].attempts, 2);
+        assert_eq!(listed[0].attempts, 1, "the harness got there first time");
         assert_eq!(listed[0].experiment, "EXP-1");
         assert_eq!(listed[0].outcome(), "the tests pass");
     }
@@ -473,12 +561,12 @@ mod tests {
         let root = prepared("stalled");
         // Runs, changes nothing, so the failure output never changes either.
         // The test reports on every round, which is what a real runner does.
-        let proposer = "cat > /dev/null; echo working";
+        let proposer = harness(&root, "idle", "echo working");
         let options = RunOptions {
             // The `false` matters: without it the echo masks the failure and
             // the loop would commit work the test never accepted.
             test: Some("test -f done || { echo 'done is missing'; false; }".into()),
-            ..options(proposer)
+            ..options(proposer.as_str())
         };
 
         let run = run(&root, &root.join(".facty/ontology.json"), &options).expect("run");
@@ -503,7 +591,11 @@ mod tests {
         let root = prepared("refused");
         // The test command passes, because an empty test really does pass. The
         // gate is what notices there is nothing in it.
-        let proposer = "cat > /dev/null; mkdir -p tests;                         printf '#[test]\nfn greeting_is_fine() {\n}\n' > tests/hollow.rs";
+        let proposer = harness(
+            &root,
+            "hollow",
+            "mkdir -p tests\ncat > tests/hollow.rs <<'RS'\n#[test]\nfn greeting_is_fine() {\n}\nRS",
+        );
 
         let run = run(
             &root,
@@ -511,7 +603,7 @@ mod tests {
             &RunOptions {
                 max_attempts: 1,
                 test: Some("cargo test --offline --quiet".into()),
-                ..options(proposer)
+                ..options(proposer.as_str())
             },
         )
         .expect("run");
@@ -531,6 +623,45 @@ mod tests {
             "{:?}",
             run.last_output
         );
+    }
+
+    #[test]
+    fn a_harness_that_changes_nothing_is_not_a_success_even_when_no_test_fails() {
+        let root = prepared("did-nothing");
+        // The repository has tests, so "cargo test" passes without touching
+        // anything. Only the diff can tell that nothing was attempted.
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(
+            root.join("tests/smoke.rs"),
+            "#[test]\nfn it_runs() {\n    assert_eq!(2 + 2, 4);\n}\n",
+        )
+        .unwrap();
+        facty_git::commit_all(&root, "a test to pass").unwrap();
+
+        let run = run(
+            &root,
+            &root.join(".facty/ontology.json"),
+            &RunOptions {
+                max_attempts: 1,
+                test: Some("cargo test --offline --quiet".into()),
+                ..options(&harness(&root, "idle", "echo did nothing"))
+            },
+        )
+        .expect("run");
+
+        assert!(!run.green, "{run:?}");
+        assert!(
+            run.last_output
+                .iter()
+                .any(|line| line.contains("changed nothing")),
+            "{:?}",
+            run.last_output
+        );
+        // And what the harness said is kept, so a silent one is diagnosable.
+        let log = root.join(".facty/runs/EXP-1-harness.log");
+        let written = std::fs::read_to_string(&log).expect("the harness log");
+        assert!(written.contains("did nothing"), "{written}");
+        assert!(written.contains("attempt 1"), "{written}");
     }
 
     #[test]
