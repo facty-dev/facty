@@ -259,6 +259,55 @@ pub const OPS: &[Op] = &[
         run: ost_evidence_attach,
     },
     Op {
+        name: "ost_run",
+        cli: &["run"],
+        summary: "Work a slice: derive its spec if it has none, make a worktree and a branch, then \
+                  loop a command of your choosing until the repository's own tests pass, and \
+                  commit what did. Stops on attempts or on rounds that change nothing. Never \
+                  pushes: the branch is left for a person to decide about. Not callable by a \
+                  model, because it spends a budget and writes code.",
+        params: &[
+            Param {
+                name: "experiment",
+                description: "The experiment id, as in EXP-1",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "proposer",
+                description: "The command that does the work: brief on stdin, the worktree as cwd",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "test",
+                description: "The command that decides (default: the ontology's test framework)",
+                required: false,
+                kind: "string",
+            },
+            Param {
+                name: "max_attempts",
+                description: "How many attempts before the loop gives up (default 3)",
+                required: false,
+                kind: "number",
+            },
+            Param {
+                name: "max_stalled",
+                description: "Consecutive rounds with unchanged failures before stopping (default 2)",
+                required: false,
+                kind: "number",
+            },
+            Param {
+                name: "repo",
+                description: "The checkout holding strategy/tree.json (default: the current directory)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: false,
+        run: ost_run,
+    },
+    Op {
         name: "ost_spec_derive",
         cli: &["strategy", "spec"],
         summary: "Derive the code spec for a slice: the problem it serves, the bet, the happy \
@@ -524,6 +573,44 @@ fn ost_evidence_attach(args: &Value) -> Result<String, String> {
         &text_arg(args, "reference")?,
         optional_arg(args, "note"),
     )
+}
+
+fn ost_run(args: &Value) -> Result<String, String> {
+    let root = repo_root(args);
+    let ontology = optional_arg(args, "ontology")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join(".facty/ontology.json"));
+    let number = |name: &str, default: usize| -> usize {
+        args.get(name)
+            .and_then(Value::as_u64)
+            .map(|value| value as usize)
+            .unwrap_or(default)
+    };
+    let run = crate::run::run(
+        &root,
+        &ontology,
+        &crate::run::RunOptions {
+            experiment: text_arg(args, "experiment")?,
+            proposer: text_arg(args, "proposer")?,
+            test: optional_arg(args, "test"),
+            max_attempts: number("max_attempts", 3).max(1),
+            max_stalled: number("max_stalled", 2),
+        },
+    )?;
+    Ok(match (&run.committed, run.green, run.stalled) {
+        (Some(sha), _, _) => format!(
+            "{}: the tests pass after {} attempts; committed {sha} on {}",
+            run.experiment, run.attempts, run.branch
+        ),
+        (None, false, true) => format!(
+            "{}: stopped after {} attempts with nothing changing; see {}",
+            run.experiment, run.attempts, run.worktree
+        ),
+        (None, _, _) => format!(
+            "{}: not green after {} attempts; see {}",
+            run.experiment, run.attempts, run.worktree
+        ),
+    })
 }
 
 fn ost_spec_derive(args: &Value) -> Result<String, String> {

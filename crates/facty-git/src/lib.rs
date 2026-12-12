@@ -186,12 +186,12 @@ impl TargetRepo {
 
     /// Create a branch at `rev` (an arm, a candidate revision).
     pub fn branch_from(&self, name: &str, rev: &str) -> Result<(), GitError> {
-        validate_name(name)?;
+        validate_branch(name)?;
         run(&self.root, &["branch", name, rev]).map(|_| ())
     }
 
     pub fn delete_branch(&self, name: &str) -> Result<(), GitError> {
-        validate_name(name)?;
+        validate_branch(name)?;
         run(&self.root, &["branch", "-D", name]).map(|_| ())
     }
 
@@ -237,6 +237,30 @@ impl TargetRepo {
         let out = run(&self.root, &["log", "--oneline", "-n", &n, rev])?;
         Ok(out.lines().map(str::to_string).collect())
     }
+}
+
+/// Branches and worktree directories have different rules, and one validator
+/// for both forbade every conventional branch name: `facty/EXP-1` contains a
+/// slash, which is fine in a ref and would nest a directory.
+///
+/// This is the ref rule: what `git check-ref-format` rejects, minus the parts
+/// about path depth, because a flow of `owner/name` is the point of a prefix.
+fn validate_branch(name: &str) -> Result<(), GitError> {
+    let bad = name.is_empty()
+        || name.starts_with('-')
+        || name.starts_with('/')
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.contains("..")
+        || name.contains("//")
+        || name.ends_with(".lock")
+        || name
+            .chars()
+            .any(|c| c.is_whitespace() || "~^:?*[\\".contains(c));
+    if bad {
+        return Err(GitError::InvalidName(name.to_string()));
+    }
+    Ok(())
 }
 
 fn validate_name(name: &str) -> Result<(), GitError> {

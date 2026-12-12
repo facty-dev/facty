@@ -59,3 +59,27 @@ fn target_repo_worktrees_branches_and_local_merge() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Branch names and worktree directory names are not the same vocabulary. The
+/// shared validator forbade every prefixed branch name — `facty/EXP-1` has a
+/// slash — so a run could not create the branch it needed.
+#[test]
+fn a_prefixed_branch_name_is_legal_and_a_malformed_one_is_not() {
+    let dir = std::env::temp_dir().join(format!("facty-branch-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    init(&dir).unwrap();
+    fs::write(dir.join("app.txt"), "v1\n").unwrap();
+    commit_all(&dir, "app: v1").unwrap();
+    let repo = TargetRepo::open(&dir).unwrap();
+
+    repo.branch_from("facty/EXP-1", "main").unwrap();
+    assert_eq!(repo.resolve("facty/EXP-1").unwrap().len(), 40);
+
+    for bad in ["", "-x", "a b", "x..y", "x~1", "x.lock", "/lead", "trail/"] {
+        assert!(
+            repo.branch_from(bad, "main").is_err(),
+            "{bad:?} should be refused"
+        );
+    }
+}

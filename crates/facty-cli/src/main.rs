@@ -10,6 +10,7 @@ mod hook;
 mod mcp;
 mod ops;
 mod render;
+mod run;
 mod spec;
 mod strategy;
 
@@ -44,7 +45,7 @@ enum Cmd {
     /// Verify a signed bundle: fingerprint, content hashes, Ed25519 signature
     Verify { bundle: PathBuf },
     /// Replay a facts fixture through the engine and print the verdict
-    Run {
+    Replay {
         bundle: PathBuf,
         facts: PathBuf,
         #[arg(long, default_value = "1")]
@@ -181,6 +182,30 @@ enum Cmd {
     Senses {
         #[command(subcommand)]
         cmd: SensesCmd,
+    },
+    /// Work a slice: the code loop, from its spec to a commit on a branch
+    Run {
+        /// The experiment id, as in EXP-1
+        experiment: String,
+        /// The command that does the work: the brief arrives on stdin and the
+        /// worktree is its working directory
+        #[arg(long)]
+        proposer: String,
+        /// The command that decides (default: the ontology's test framework)
+        #[arg(long)]
+        test: Option<String>,
+        /// How many attempts before the loop gives up
+        #[arg(long, default_value_t = 3)]
+        max_attempts: usize,
+        /// Consecutive rounds with unchanged failures before stopping
+        #[arg(long, default_value_t = 2)]
+        max_stalled: usize,
+        /// The repository's induced ontology
+        #[arg(long, default_value = ".facty/ontology.json")]
+        ontology: PathBuf,
+        /// The checkout holding strategy/tree.json
+        #[arg(long, default_value = ".")]
+        repo_dir: PathBuf,
     },
     /// The intent tree: the outcome, the problems, the bets, the slices
     Strategy {
@@ -325,6 +350,79 @@ enum StrategyCmd {
         #[arg(long)]
         note: Option<String>,
     },
+}
+
+struct RunArgs {
+    experiment: String,
+    proposer: String,
+    test: Option<String>,
+    max_attempts: usize,
+    max_stalled: usize,
+    ontology: PathBuf,
+    repo_dir: PathBuf,
+}
+
+/// `facty run` — the loop, and then what to do with what it left behind.
+fn cmd_run(args: RunArgs) -> Result<()> {
+    let run = run::run(
+        &args.repo_dir,
+        &args.ontology,
+        &run::RunOptions {
+            experiment: args.experiment,
+            proposer: args.proposer,
+            test: args.test,
+            max_attempts: args.max_attempts.max(1),
+            max_stalled: args.max_stalled,
+        },
+    )
+    .map_err(|e| anyhow::anyhow!(e))?;
+
+    println!("{}", render_run(&run));
+    Ok(())
+}
+
+fn render_run(run: &run::Run) -> String {
+    let mut out = vec![format!(
+        "{}  {}  attempt {} of {}",
+        run.experiment,
+        if run.green { "green" } else { "not green" },
+        run.attempts,
+        0
+    )];
+    out.clear();
+    out.push(format!(
+        "{}: {} after {} attempt{}",
+        run.experiment,
+        match (run.green, run.stalled) {
+            (true, _) => "the tests pass",
+            (false, true) => "stopped — nothing was changing",
+            (false, false) => "stopped — out of attempts",
+        },
+        run.attempts,
+        if run.attempts == 1 { "" } else { "s" }
+    ));
+    if let Some(sha) = &run.committed {
+        out.push(format!("committed {sha} on {}", run.branch));
+        out.push(format!(
+            "next: git push -u origin {} and open the pull request",
+            run.branch
+        ));
+    } else {
+        out.push(format!("the worktree is at {}", run.worktree));
+        if !run.last_output.is_empty() {
+            out.push(String::new());
+            out.push("the tests said:".into());
+            out.extend(
+                run.last_output
+                    .iter()
+                    .rev()
+                    .take(12)
+                    .rev()
+                    .map(|line| format!("  {line}")),
+            );
+        }
+    }
+    out.join("\n")
 }
 
 /// `facty strategy` — every branch prints the one line the caller needs.
@@ -843,7 +941,7 @@ fn main() -> Result<()> {
     }
     match Cli::parse().cmd {
         Cmd::Verify { bundle } => verify_bundle(&bundle),
-        Cmd::Run {
+        Cmd::Replay {
             bundle,
             facts,
             phase,
@@ -928,6 +1026,23 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Senses { cmd } => cmd_senses(cmd),
+        Cmd::Run {
+            experiment,
+            proposer,
+            test,
+            max_attempts,
+            max_stalled,
+            ontology,
+            repo_dir,
+        } => cmd_run(RunArgs {
+            experiment,
+            proposer,
+            test,
+            max_attempts,
+            max_stalled,
+            ontology,
+            repo_dir,
+        }),
         Cmd::Strategy { cmd, repo_dir } => cmd_strategy(cmd, &repo_dir),
         Cmd::Ops { json } => {
             let index = ops::index();
