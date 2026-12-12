@@ -14,8 +14,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("id").primary();
             table.string("version");
             table.string("repo").index();
-            /// The key that signed the pack: a row is evidence that this key
-            /// vouched for these conventions.
+            // The key that signed the pack: a row is evidence that this key
+            // vouched for these conventions.
             table.string("signed_by");
             table.jsonb("doc");
             table.timestamps();
