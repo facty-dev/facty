@@ -23,6 +23,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+mod trust;
+
+pub use trust::{Claim, Finding, Trust, inspect};
+
 pub const MANIFEST: &str = "manifest.json";
 pub const DOCS: &str = "bundle.json";
 pub const SIG: &str = "bundle.sig";
@@ -103,29 +107,12 @@ impl Bundle {
                 source,
             })?;
 
-        let sig_path = dir.join(SIG);
-        if !sig_path.exists() {
-            return Err(BundleError::Unsigned(dir.to_path_buf()));
+        // Four independent claims, evaluated together. Loading still fails on
+        // the first in priority order, so the error a caller sees is unchanged.
+        let trust = trust::inspect(dir)?;
+        if let Some(error) = trust.to_error(dir) {
+            return Err(error);
         }
-        let sig_text =
-            std::fs::read_to_string(&sig_path).map_err(|e| BundleError::Io(sig_path.clone(), e))?;
-        let sig: Sig = serde_json::from_str(&sig_text).map_err(|source| BundleError::Json {
-            path: dir.to_path_buf(),
-            file: SIG,
-            source,
-        })?;
-        if sig.fingerprint != manifest.fingerprint {
-            return Err(BundleError::FingerprintMismatch(dir.to_path_buf()));
-        }
-
-        let actual = contents_map(dir)?;
-        if actual != manifest.contents {
-            return Err(BundleError::ContentMismatch(dir.to_path_buf()));
-        }
-
-        let canonical = serde_json::to_vec(&manifest_json)
-            .map_err(|e| BundleError::BadSignature(dir.to_path_buf(), e.to_string()))?;
-        verify_signature(dir, &manifest.public_key, &canonical, &sig.signature)?;
 
         let docs_path = dir.join(DOCS);
         let docs_text = std::fs::read_to_string(&docs_path)
@@ -328,6 +315,100 @@ mod tests {
         Bundle::sign(&bundle, &key).expect("sign");
         let loaded = Bundle::load(&bundle).expect("verify after signing");
         assert_eq!(loaded.manifest.fingerprint, fp);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn signed_bundle(name: &str) -> (PathBuf, PathBuf) {
+        let dir = scratch(name);
+        let bundle = dir.join("bundle");
+        copy_tree(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bundles/insurance-claim-fraud"),
+            &bundle,
+        );
+        let keys_dir = dir.join("keys");
+        let fp = keys::init_key("test", &keys_dir).expect("init");
+        let key = keys::load_private(Some(&fp), &keys_dir).expect("load");
+        Bundle::sign(&bundle, &key).expect("sign");
+        (dir, bundle)
+    }
+
+    fn finding(trust: &Trust, claim: Claim) -> &Finding {
+        trust
+            .findings
+            .iter()
+            .find(|f| f.claim == claim)
+            .expect("every claim is evaluated")
+    }
+
+    #[test]
+    fn a_tampered_file_breaks_contents_and_leaves_the_signature_standing() {
+        let (dir, bundle) = signed_bundle("trust-tamper");
+        let target = bundle.join(DOCS);
+        let mut text = std::fs::read_to_string(&target).expect("read");
+        text.push('\n');
+        std::fs::write(&target, text).expect("write");
+
+        let trust = inspect(&bundle).expect("inspect");
+        assert_eq!(
+            trust.findings.len(),
+            Claim::ALL.len(),
+            "every claim evaluated"
+        );
+        assert!(finding(&trust, Claim::Signed).holds);
+        assert!(finding(&trust, Claim::Fingerprint).holds);
+        assert!(!finding(&trust, Claim::Contents).holds);
+        // The signature covers the manifest, not the files, so it still holds —
+        // which is exactly the distinction the single-error path could not show.
+        assert!(finding(&trust, Claim::Signature).holds);
+        assert_eq!(trust.failures(), 1);
+
+        assert!(matches!(
+            Bundle::load(&bundle),
+            Err(BundleError::ContentMismatch(_))
+        ));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_unsigned_bundle_reports_what_it_could_not_evaluate() {
+        let (dir, bundle) = signed_bundle("trust-unsigned");
+        std::fs::remove_file(bundle.join(SIG)).expect("remove sig");
+
+        let trust = inspect(&bundle).expect("inspect");
+        assert!(!finding(&trust, Claim::Signed).holds);
+        assert!(!finding(&trust, Claim::Fingerprint).holds);
+        assert!(
+            finding(&trust, Claim::Fingerprint)
+                .detail
+                .contains("not evaluated")
+        );
+        assert!(!finding(&trust, Claim::Signature).holds);
+        // Nothing about the files changed, so that claim still holds.
+        assert!(finding(&trust, Claim::Contents).holds);
+
+        assert!(matches!(
+            Bundle::load(&bundle),
+            Err(BundleError::Unsigned(_))
+        ));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_highest_priority_failure_is_the_error_a_caller_sees() {
+        let (dir, bundle) = signed_bundle("trust-priority");
+        let sig_path = bundle.join(SIG);
+        let text = std::fs::read_to_string(&sig_path).expect("read");
+        let mut sig: Value = serde_json::from_str(&text).expect("parse");
+        sig["fingerprint"] = Value::String("deadbeefdeadbeef".into());
+        std::fs::write(&sig_path, serde_json::to_string(&sig).expect("write")).expect("write");
+
+        let trust = inspect(&bundle).expect("inspect");
+        assert!(!finding(&trust, Claim::Fingerprint).holds);
+        assert!(finding(&trust, Claim::Contents).holds);
+        assert!(matches!(
+            Bundle::load(&bundle),
+            Err(BundleError::FingerprintMismatch(_))
+        ));
         std::fs::remove_dir_all(&dir).ok();
     }
 

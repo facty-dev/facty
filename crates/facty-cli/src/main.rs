@@ -653,6 +653,33 @@ fn explain_unported(arg: &str) -> Option<String> {
     }
 }
 
+/// Verify a signed bundle, reporting every claim it makes rather than the first
+/// one that fails: the claims are independent, and a stale content hash and a
+/// bad signature break for different reasons.
+fn verify_bundle(path: &Path) -> Result<()> {
+    let trust = facty_bundle::inspect(path)?;
+    for finding in &trust.findings {
+        println!(
+            "{} {} — {}",
+            if finding.holds { "ok  " } else { "FAIL" },
+            finding.statement,
+            finding.detail
+        );
+    }
+
+    let bundle = Bundle::load(path)?;
+    println!(
+        "OK {}@{} fingerprint {} ({} files hashed, {} of {} claims hold)",
+        bundle.manifest.id,
+        bundle.manifest.version,
+        bundle.manifest.fingerprint,
+        bundle.manifest.contents.len(),
+        trust.findings.len() - trust.failures(),
+        trust.findings.len()
+    );
+    Ok(())
+}
+
 fn main() -> Result<()> {
     // Before clap rejects the verb: say where the unported ones live.
     if let Some(arg) = std::env::args().nth(1)
@@ -662,17 +689,7 @@ fn main() -> Result<()> {
         std::process::exit(2);
     }
     match Cli::parse().cmd {
-        Cmd::Verify { bundle } => {
-            let bundle = Bundle::load(&bundle)?;
-            println!(
-                "OK {}@{} fingerprint {} ({} files hashed)",
-                bundle.manifest.id,
-                bundle.manifest.version,
-                bundle.manifest.fingerprint,
-                bundle.manifest.contents.len()
-            );
-            Ok(())
-        }
+        Cmd::Verify { bundle } => verify_bundle(&bundle),
         Cmd::Run {
             bundle,
             facts,
