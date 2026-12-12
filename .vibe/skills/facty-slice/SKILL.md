@@ -84,6 +84,18 @@ that put the slice there instead of inferring it from the brief:
 An answer from one of those is an artifact. Quote it; do not paraphrase it into
 something the tree did not say.
 
+## What you were handed at session start
+
+Two of these arrive before your first turn, so you do not spend turns on them:
+
+- **The brief** opens with the stack above the slice — the outcome and its
+  measure, the problems between it and this change, the bet and what it bets
+  will change, and the slice's stage and mode.
+- **The `session_start` hook** adds the same chain when `facty run` names the
+  slice, plus the measured conventions of this repository and the list of
+  deterministic tools you may call. If a hook and the brief ever disagree, the
+  brief is what this run is judged against; say so rather than picking one.
+
 ## Before you write code
 
 1. **Read the slice, not a summary of it.** `facty_ost_tree` (MCP) or

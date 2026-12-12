@@ -484,6 +484,13 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   through `./facty …` in the shell instead. In an interactive session, approve
   the tool once and the typed path works. Do not claim the loop is calling the
   MCP tools until that gate is settled (ADR-0026).
+- **A session opens with the stack, not just the task.** `facty run` builds the
+  brief from the slice's lineage — outcome, problems, bet, stage — and exports
+  `FACTY_SLICE`, so the `session_start` hook (`.vibe/hooks.toml` →
+  `./facty hook`) adds the same chain plus this repository's measured
+  conventions and the deterministic tools the session may call. One slice is the
+  goal; everything above it stays top of mind without the agent reading a tree a
+  worktree may not hold.
 - **Agent work is a harness, not a library call.** `facty run` loops
   `scripts/vibe-harness.sh`, which invokes the Vibe CLI (`vibe -p --trust
   --approval-policy … --max-turns …`) in the slice's worktree. The model comes

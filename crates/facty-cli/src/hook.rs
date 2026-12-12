@@ -196,12 +196,51 @@ fn load_ontology(path: &std::path::Path) -> Option<facty_gate::Ontology> {
 }
 
 fn session_start(payload: &Value) -> Value {
-    // The ontology `adopt` wrote. Conventions stay out of sensing prompts;
-    // this is the agent-facing layer.
     let cwd = payload["cwd"].as_str().unwrap_or(".");
-    let Some(onto) = ontology_for(cwd) else {
+    let mut parts: Vec<String> = Vec::new();
+
+    // The slice a run is working, when the harness says which: the stack above
+    // it, so the session's goal is one slice and it does not lose the why.
+    if let Ok(id) = std::env::var("FACTY_SLICE")
+        && let Some(block) = slice_block(cwd, &id)
+    {
+        parts.push(block);
+    }
+
+    if let Some(conventions) = conventions(cwd) {
+        parts.push(conventions);
+    }
+    parts.push(TOOLS.to_string());
+
+    if parts.is_empty() {
         return json!({});
-    };
+    }
+    json!({"hook_specific_output": {"additional_context": parts.join("\n")}})
+}
+
+/// The deterministic tools this checkout serves, in the words an agent needs.
+///
+/// A reminder, not a substitute for the skill: the point is that the agent does
+/// not have to guess at what the engine would say, and does not reason out an
+/// answer the engine can give with an artifact attached.
+const TOOLS: &str = "The deterministic tools you have, through the `facty` MCP server:
+- `facty_ost_slice <EXP-n>` — why a slice exists: the outcome, the problems
+  between it and the slice, the bet, the signal, the evidence, its stage.
+- `facty_ost_tree` — the whole tree, when you need the neighbours.
+- `facty_ost_spec_derive <EXP-n>` — what the slice entails in this repository.
+- `facty_senses_pmat` — measured complexity and self-admitted debt, not opinion.
+- `facty_why <decision.json>` — a verdict explained: claims, the evidence that
+  retired them, the remedy.
+- `facty_ost_propose_slices <SOL-n>` — candidate slices for a bet, judged by the
+  tree before you see them.
+Quote what one of them says rather than paraphrasing it. `facty gate` judges a
+changeset; `facty why` explains the judgement. Neither is yours to overrule.
+";
+
+fn conventions(cwd: &str) -> Option<String> {
+    // The ontology `adopt` wrote. Conventions stay out of sensing prompts; this
+    // is the agent-facing layer.
+    let onto = ontology_for(cwd)?;
     let mut ctx = format!(
         "Project conventions (measured, from {}):\n- source tree: {}; tests: {} ({})\n",
         onto.repo, onto.source.path_pattern, onto.tests.path_pattern, onto.tests.framework
@@ -212,7 +251,20 @@ fn session_start(payload: &Value) -> Value {
     ctx.push_str(
         "Behaviour changes need covering test changes; the review gate blocks a changeset whose source changes are not accounted for by tests or by the described change.\n",
     );
-    json!({"hook_specific_output": {"additional_context": ctx}})
+    Some(ctx)
+}
+
+/// The stack above one slice, as prose, when the tree states it.
+fn slice_block(cwd: &str, id: &str) -> Option<String> {
+    let tree = facty_store::strategy::StrategyStore::open(cwd)
+        .load()
+        .ok()
+        .flatten()?;
+    let lineage = crate::run::lineage(&tree, id);
+    match lineage.trim().is_empty() {
+        true => None,
+        false => Some(format!("You are working one slice, {id}.\n\n{lineage}\n")),
+    }
 }
 
 #[cfg(test)]
@@ -269,6 +321,71 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("imbalance")
+        );
+    }
+
+    /// Even with no ontology, a session is told which deterministic tools it
+    /// has: the reminder is the point, and a checkout mid-adoption still has
+    /// the engine.
+    #[test]
+    fn session_start_reminds_the_agent_of_the_deterministic_tools() {
+        let dir = std::env::temp_dir().join(format!("facty-hook-tools-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let reply = run(&payload(json!({
+            "hook_event_name": "session_start",
+            "cwd": dir.to_str().unwrap(),
+            "source": "startup",
+        })));
+        assert_eq!(reply.0, 0);
+        let ctx = reply.1["hook_specific_output"]["additional_context"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(ctx.contains("facty_ost_slice"), "{ctx}");
+        assert!(
+            ctx.contains("yours to overrule"),
+            "the reminder says the judgement is not the agent's: {ctx}"
+        );
+    }
+
+    /// A run tells the hook which slice it is on, and the hook opens the session
+    /// with the stack above it.
+    #[test]
+    fn a_named_slice_opens_the_session_with_its_stack() {
+        let dir = std::env::temp_dir().join(format!("facty-hook-slice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        facty_store::strategy::StrategyStore::open(&dir)
+            .edit(|tree| {
+                tree.set_goal("a maintainer trusts the merge", None, None)?;
+                tree.add_opportunity(
+                    "the verdict is invisible",
+                    None,
+                    facty_model::ost::OpportunityStatus::Supported,
+                )?;
+                tree.add_solution("OPP-1", "keep the decision", None)?;
+                tree.add_experiment(
+                    "SOL-1",
+                    "a change names its slice",
+                    None,
+                    facty_model::ost::PassSignal {
+                        measure: "pull requests naming a slice".into(),
+                        threshold: facty_model::ost::Threshold::AtLeast(1.0),
+                        source: "reviews:ready".into(),
+                    },
+                )?;
+                Ok(())
+            })
+            .expect("seed a slice");
+
+        let block = slice_block(dir.to_str().unwrap(), "EXP-1").expect("the stack");
+        assert!(
+            block.contains("You are working one slice, EXP-1"),
+            "{block}"
+        );
+        assert!(block.contains("the verdict is invisible"), "{block}");
+        assert!(
+            slice_block(dir.to_str().unwrap(), "EXP-9").is_none(),
+            "an unknown slice adds nothing"
         );
     }
 

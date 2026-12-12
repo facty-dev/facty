@@ -60,6 +60,13 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     let spec =
         std::fs::read_to_string(&spec_path).map_err(|e| format!("{}: {e}", spec_path.display()))?;
 
+    let lineage = StrategyStore::open(root)
+        .load()
+        .ok()
+        .flatten()
+        .map(|tree| lineage(&tree, &options.experiment))
+        .unwrap_or_default();
+
     let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
     let test = options
         .test
@@ -96,14 +103,21 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
 
     for attempt in 1..=options.max_attempts {
         attempts = attempt;
-        let brief = describe(&spec, attempt, options.max_attempts, &failures);
-        let said = run_command(&options.proposer, &worktree, &brief);
+        let brief = describe(&lineage, &spec, attempt, options.max_attempts, &failures);
+        // The harness tells the session which slice it is on, so the
+        // session_start hook can open with the stack above it.
+        let said = run_command(
+            &options.proposer,
+            &worktree,
+            &brief,
+            &[("FACTY_SLICE", options.experiment.clone())],
+        );
         // The harness's own output is kept: a harness that fails, or decides to
         // do nothing, is otherwise invisible — the tests pass because nothing
         // changed, and the run looks like a success.
         record_harness(root, &options.experiment, attempt, said.ok, &said.output);
 
-        let verdict = run_command(&test, &worktree, "");
+        let verdict = run_command(&test, &worktree, "", &[]);
         if verdict.ok {
             // Tests passing is necessary, not sufficient: "ready for review"
             // also means the gate does not refuse the change. The gate is
@@ -254,10 +268,78 @@ fn non_empty(text: &str) -> Option<String> {
     }
 }
 
-/// The brief the proposer works from: the spec, where in the loop it is, and
-/// what went wrong last time. Everything a person would want in its place.
-pub fn describe(spec: &str, attempt: usize, max_attempts: usize, failures: &[String]) -> String {
-    let mut out = vec![spec.trim_end().to_string(), String::new()];
+/// The stack above the slice, as the brief's opening: the outcome, the problems
+/// between it and this slice, and the bet.
+///
+/// A harness session's goal is one slice, but the slice only means something
+/// against what it serves. Carrying the chain keeps the work in scope without
+/// asking the agent to go and read a tree that a worktree may not hold — and it
+/// is the same chain `facty strategy slice` returns, in fewer words.
+pub fn lineage(tree: &OstTree, experiment: &str) -> String {
+    let Some(slice) = tree.experiments.iter().find(|e| e.id == experiment) else {
+        return String::new();
+    };
+    let Some(bet) = tree.solutions.iter().find(|s| s.id == slice.solution) else {
+        return String::new();
+    };
+
+    let mut chain: Vec<&facty_model::ost::Opportunity> = Vec::new();
+    let mut cursor = tree.opportunities.iter().find(|o| o.id == bet.opportunity);
+    while let Some(problem) = cursor {
+        chain.push(problem);
+        cursor = problem
+            .parent
+            .as_deref()
+            .and_then(|parent| tree.opportunities.iter().find(|o| o.id == parent));
+    }
+    chain.reverse();
+
+    let mut out = vec!["## Where this slice sits".to_string(), String::new()];
+    out.push(format!(
+        "The outcome it serves: {}{}.",
+        tree.goal.statement,
+        match &tree.goal.measure {
+            Some(measure) => format!(", measured by {measure}"),
+            None => String::new(),
+        }
+    ));
+    if !chain.is_empty() {
+        out.push("The problems in the way, outermost first:".into());
+        for problem in chain {
+            out.push(format!("- {} ({})", problem.statement, problem.id));
+        }
+    }
+    out.push(format!("The bet: {} ({}).", bet.statement, bet.id));
+    if let Some(changes) = &bet.bet {
+        out.push(format!("  It bets that {changes}"));
+    }
+    out.push(format!(
+        "This slice is at {} and {}, one of {} slice(s) on the tree. The product's own rung is {}.",
+        slice.stage.as_str(),
+        slice.mode.as_str(),
+        tree.experiments.len(),
+        tree.stage().map(|s| s.as_str()).unwrap_or("not stated")
+    ));
+    out.join("\n")
+}
+
+/// The brief the proposer works from: the stack above the slice, the spec, where
+/// in the loop it is, and what went wrong last time. Everything a person would
+/// want in its place.
+pub fn describe(
+    lineage: &str,
+    spec: &str,
+    attempt: usize,
+    max_attempts: usize,
+    failures: &[String],
+) -> String {
+    let mut out = Vec::new();
+    if !lineage.trim().is_empty() {
+        out.push(lineage.trim_end().to_string());
+        out.push(String::new());
+    }
+    out.push(spec.trim_end().to_string());
+    out.push(String::new());
     out.push("---".to_string());
     out.push(format!(
         "Attempt {attempt} of {max_attempts}. Work in this worktree. Do not push."
@@ -280,11 +362,12 @@ struct Verdict {
     output: String,
 }
 
-fn run_command(command: &str, dir: &Path, stdin: &str) -> Verdict {
+fn run_command(command: &str, dir: &Path, stdin: &str, env: &[(&str, String)]) -> Verdict {
     let mut child = match Command::new("sh")
         .arg("-c")
         .arg(command)
         .current_dir(dir)
+        .envs(env.iter().map(|(key, value)| (*key, value)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -667,6 +750,7 @@ RS"#;
     #[test]
     fn the_brief_carries_the_spec_the_attempt_and_the_last_failure() {
         let brief = describe(
+            "",
             "# EXP-1 — the slice\n\nA person walks…",
             2,
             3,
@@ -679,6 +763,63 @@ RS"#;
         assert!(
             brief.contains("Do not push"),
             "the loop never pushes: {brief}"
+        );
+    }
+
+    /// The brief opens with the stack above the slice: the outcome, the problems
+    /// between it and the slice, the bet, and where the slice stands. A harness
+    /// session's goal is the slice, and this is what keeps it in scope.
+    #[test]
+    fn the_brief_opens_with_the_stack_the_slice_sits_in() {
+        let mut tree = OstTree::default();
+        tree.set_goal(
+            "a maintainer trusts the merge",
+            Some("false rejections".into()),
+            None,
+        )
+        .unwrap();
+        tree.add_opportunity(
+            "the verdict is invisible",
+            None,
+            facty_model::ost::OpportunityStatus::Supported,
+        )
+        .unwrap();
+        tree.add_opportunity(
+            "nobody knows which slice a change serves",
+            Some("OPP-1"),
+            facty_model::ost::OpportunityStatus::Supported,
+        )
+        .unwrap();
+        tree.add_solution("OPP-2", "keep the decision", Some("it will be read".into()))
+            .unwrap();
+        tree.add_experiment(
+            "SOL-1",
+            "a change names its slice",
+            Some("open a pull request".into()),
+            facty_model::ost::PassSignal {
+                measure: "pull requests naming a slice".into(),
+                threshold: facty_model::ost::Threshold::AtLeast(1.0),
+                source: "reviews:ready".into(),
+            },
+        )
+        .unwrap();
+
+        let said = lineage(&tree, "EXP-1");
+        assert!(said.contains("## Where this slice sits"), "{said}");
+        assert!(said.contains("a maintainer trusts the merge"), "{said}");
+        assert!(said.contains("measured by false rejections"), "{said}");
+        assert!(
+            said.find("the verdict is invisible").unwrap()
+                < said.find("nobody knows which slice").unwrap(),
+            "problems read outermost first: {said}"
+        );
+        assert!(said.contains("It bets that it will be read"), "{said}");
+        assert!(said.contains("at spike and diverge"), "{said}");
+
+        let brief = describe(&said, "# EXP-1 — the slice", 1, 3, &[]);
+        assert!(
+            brief.find("Where this slice sits").unwrap() < brief.find("# EXP-1").unwrap(),
+            "the context comes before the spec: {brief}"
         );
     }
 

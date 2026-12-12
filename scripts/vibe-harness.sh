@@ -181,6 +181,14 @@ ARGS=(-p --trust --approval-policy "$POLICY" --max-turns "$TURNS" --output text)
 # exist, and a harness that guesses at flags fails before the agent starts.
 [ -n "$MODEL" ] && export VIBE_ACTIVE_MODEL="$MODEL"
 
+# Which slice this session is working, so the session_start hook can open with
+# the stack above it: the outcome, the problems between it and the slice, the bet.
+# `facty run` names the slice in the brief; this is the same chain, delivered
+# before the model reads anything.
+if [ -n "${FACTY_SLICE:-}" ]; then
+    export FACTY_SLICE
+fi
+
 # The project registers `facty mcp` as a stdio server, and a worktree inherits
 # that config but not the built binary. `./facty` honours FACTY_BIN first, so
 # pointing it at this checkout's binary is what makes the typed tools (propose,
