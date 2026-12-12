@@ -1,6 +1,6 @@
 ---
 name: facty-slice
-description: Work one slice of an Opportunity Solution Tree to review-ready, the facty way — read the tree and the slice's spec, write the source change and the golden-journey contract test together, run the repository's own tests, check the gate's verdict locally, and report. Load when implementing a vertical slice, when asked to "work a slice" or "do EXP-n", when writing the contract test for a feature, when judging whether a slice is ready for review, or when the facty MCP tools or `facty run` are in play.
+description: The OST-driven SDLC as it actually runs, and how to work one slice of it to review-ready. Load when implementing a vertical slice, when asked to "work a slice" or "do EXP-n", when writing the contract test for a feature, when judging whether a slice is ready for review, when asked why a slice exists or what stage it is at, or when the facty MCP tools or `facty run` are in play.
 ---
 
 # Working a slice
@@ -13,6 +13,76 @@ The tree says what should become true and how it will be measured. The spec says
 what a change to *this* repository looks like. The gate says whether the change
 is reviewable. Three artifacts, three questions, and none of them is yours to
 overrule.
+
+## Where this sits: the OST-driven SDLC
+
+This repository does not run a ticket queue. It runs an Opportunity Solution
+Tree — outcome, problems, bets, slices — and the work you are doing is one slice
+of it. Knowing the shape tells you what to do when the brief is thin.
+
+Three diamonds, each opening out and closing down:
+
+| Diamond | Opens out | Closes down | In the tree |
+|---|---|---|---|
+| 1. Outcome | what is in the way: interviews, incidents, support | the outcome, and the problems worth solving | `goal`, `opportunities` |
+| 2. Solution | what we could do about them: bets, alternatives | the bets worth testing, and the slice that falsifies each | `solutions`, `experiments` |
+| 3. Delivery | how to build one slice: options, unknowns | the approach that survives its evidence | the slice's `stage` and `mode` |
+
+Diamond 3 is a ladder, and every rung is a small diamond of its own:
+
+**spike** (retire an unknown) → **proof of principle** (it can work, thinly) →
+**proof of concept** (integrated, deployable, a user can exercise it) →
+**minimum viable product** (the first version in production).
+
+A slice records two facts, not one: `stage` (how far) and `mode` (`diverge` while
+options are open, `converge` while the evidence closes them). A slice is born a
+spike and diverging. The product's own rung is the **lowest** any slice has
+reached, so a spike left open holds the whole product back — which is why an
+unfinished slice is not a small thing.
+
+### The lifecycle you are inside
+
+```
+goal ─► problem ─► bet ─► slice ─► spec ─► code + golden-journey test
+                                        └─► repository tests pass
+                                             └─► the gate judges the diff
+                                                  └─► a person merges
+```
+
+Each arrow is an artifact, and each artifact is checkable:
+
+- **The slice** states a hypothesis and a pass signal: a measure, a threshold, and
+  the committed file that carries the value. If you cannot say what would show it
+  false, it is not a slice yet.
+- **The spec** (`strategy/specs/EXP-n.md`) is derived from the slice and the
+  repository's ontology. It says where code goes, what the journey is, and what a
+  well-formed change looks like *here*. It is not a suggestion.
+- **The code and the golden-journey test** land together, because a source change
+  with no test is an uncovered change the gate blocks.
+- **The gate** (`facty gate`, and `gate-pr` on a pull request) renders a verdict
+  from claims and falsifiers. `ready` is not "a model approved it"; `blocked`
+  names the claim that survived and the remedy.
+- **The merge** is a person's, or the `auto-merge` label with a policy file. Never
+  yours.
+
+Nothing in that chain is yours to overrule, and none of the four decisions (the
+slice, the spec, the gate, the merge) is made by the agent doing the work.
+
+### Why a slice exists — ask, do not guess
+
+Before you judge whether a change is in scope, you can ask facty for the chain
+that put the slice there instead of inferring it from the brief:
+
+- `facty_ost_slice EXP-n` (MCP) or `./facty strategy slice EXP-n` (CLI) returns
+  the goal, the problems between it and the slice, the bet, the slice's signal,
+  its evidence, its stage and mode, its last run and any pull request that
+  served it. Read that before deciding a request is out of scope.
+- `facty_ost_tree` is the whole tree, when you need the neighbours.
+- `facty_why <decision.json>` explains a verdict: the claims, the evidence that
+  retired them, the remedy.
+
+An answer from one of those is an artifact. Quote it; do not paraphrase it into
+something the tree did not say.
 
 ## Before you write code
 
@@ -155,6 +225,8 @@ starts from what the last one left.
 | Tool | What it answers |
 |---|---|
 | `facty_ost_tree` | the whole tree, as the project states it |
+| `facty_ost_slice` | why one slice exists: goal, problems, bet, signal, evidence, stage, runs, reviews |
+| `facty_ost_propose_slices` | candidate slices for a bet, judged by the tree before you see them (spends one bounded, cached call) |
 | `facty_ost_spec_derive` | what this slice entails in this repository |
 | `facty_ost_solution_create` | record a bet you propose (a person decides what is in the way) |
 | `facty_ost_experiment_create` | state a falsifiable slice, with its pass signal |
@@ -164,3 +236,9 @@ starts from what the last one left.
 Two operations are deliberately not callable by a model: setting the goal, and
 opening a problem. Intent enters from a person. Everything else you may propose,
 because a proposal is falsifiable and the tests decide.
+
+A headless run cannot answer an approval prompt, so the harness runs with
+`auto-approve` and the boundary is elsewhere: the worktree you are in, the guard
+hook that refuses push/commit/reset/worktree commands, and the gate that judges
+your diff. That is a reason to stay inside the slice you were given, not a reason
+to widen it.

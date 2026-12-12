@@ -349,6 +349,11 @@ enum StrategyCmd {
         /// The experiment id
         experiment: String,
     },
+    /// Why one slice exists: the goal, the problems, the bet, the signal, the evidence
+    Slice {
+        /// The experiment id, as in EXP-1
+        id: String,
+    },
     /// Propose slices for a bet: the model offers, the tree judges, nothing is written
     ProposeSlices {
         /// The bet's id, such as SOL-1
@@ -554,6 +559,9 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             let ontology = ontology.unwrap_or_else(|| root.join(".facty/ontology.json"));
             facty_store::spec::derive(root, &experiment, &ontology)
                 .map_err(|e| anyhow::anyhow!(e))?
+        }
+        StrategyCmd::Slice { id } => {
+            strategy::why_slice(root, &id).map_err(|e| anyhow::anyhow!(e))?
         }
         StrategyCmd::ProposeSlices {
             solution,

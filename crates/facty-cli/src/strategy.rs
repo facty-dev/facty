@@ -426,6 +426,130 @@ pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<St
     ))
 }
 
+/// Why one slice exists: the chain from the outcome to the change, as JSON.
+///
+/// The answer an agent needs before it decides a request is out of scope, and
+/// the one a person needs when a slice looks arbitrary a month later. Every
+/// field is read from an artifact: the tree for the chain, the run store for
+/// what has been tried, the review store for the pull requests that served it.
+/// Nothing here judges; `facty gate` and `facty why` do that.
+pub fn why_slice(root: &Path, id: &str) -> Result<String, String> {
+    let tree = store(root)
+        .load()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "this repository has no strategy tree".to_string())?;
+    let slice = tree
+        .experiments
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("{id} is not a slice in this tree"))?;
+    let bet = tree
+        .solutions
+        .iter()
+        .find(|s| s.id == slice.solution)
+        .ok_or_else(|| {
+            format!(
+                "{id} names {}, which is not a bet in this tree",
+                slice.solution
+            )
+        })?;
+
+    // The problems between the goal and the slice, outermost first.
+    let mut chain: Vec<&facty_model::ost::Opportunity> = Vec::new();
+    let mut cursor = tree.opportunities.iter().find(|o| o.id == bet.opportunity);
+    while let Some(problem) = cursor {
+        chain.push(problem);
+        cursor = problem
+            .parent
+            .as_deref()
+            .and_then(|parent| tree.opportunities.iter().find(|o| o.id == parent));
+    }
+    chain.reverse();
+
+    let evidence: Vec<serde_json::Value> = slice
+        .evidence
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "kind": format!("{:?}", e.kind).to_ascii_lowercase(),
+                "reference": e.reference,
+                "note": e.note,
+            })
+        })
+        .collect();
+
+    let runs: Vec<serde_json::Value> = facty_store::run::RunStore::open(root)
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|run| run.experiment == id)
+        .map(|run| {
+            serde_json::json!({
+                "outcome": run.outcome(),
+                "attempts": run.attempts,
+                "committed": run.committed,
+                "at": run.at,
+            })
+        })
+        .collect();
+
+    let reviews: Vec<serde_json::Value> = facty_store::review::ReviewStore::open(root)
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|record| record.experiment.as_deref() == Some(id))
+        .map(|record| {
+            serde_json::json!({
+                "pullRequest": format!("{}#{}", record.repo, record.number),
+                "verdict": record.decision.verdict,
+                "why": record.decision.reasons,
+                "at": record.at,
+            })
+        })
+        .collect();
+
+    let doc = serde_json::json!({
+        "slice": {
+            "id": slice.id,
+            "statement": slice.statement,
+            "journey": slice.journey,
+            "status": slice.status.as_str(),
+            "stage": slice.stage.as_str(),
+            "mode": slice.mode.as_str(),
+            "spec": slice.spec,
+            "passSignal": {
+                "measure": slice.pass_signal.measure,
+                "threshold": slice.pass_signal.threshold.wording(),
+                "source": slice.pass_signal.source,
+            },
+            "outcome": slice.outcome.as_ref().map(|o| serde_json::json!({
+                "measured": o.measured,
+                "status": o.status.as_str(),
+                "artifact": o.artifact,
+                "at": o.at,
+            })),
+        },
+        "serves": {
+            "bet": { "id": bet.id, "statement": bet.statement, "changes": bet.bet },
+            "problems": chain.iter().map(|p| serde_json::json!({
+                "id": p.id,
+                "statement": p.statement,
+                "status": p.effective_status().as_str(),
+            })).collect::<Vec<_>>(),
+            "goal": {
+                "id": tree.goal.id,
+                "statement": tree.goal.statement,
+                "measure": tree.goal.measure,
+            },
+        },
+        "evidence": evidence,
+        "runs": runs,
+        "reviews": reviews,
+        "productStage": tree.stage().map(|s| s.as_str()),
+    });
+    serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())
+}
+
 pub fn evidence_attach(
     root: &Path,
     node: &str,
@@ -588,6 +712,70 @@ mod tests {
             "the tree's own reason: {said}"
         );
         assert_eq!(value["wrote"], false, "a proposal writes nothing");
+    }
+
+    /// The chain an agent reads before judging scope: outcome, the problems
+    /// between it and the slice, the bet, the signal, and the stage.
+    #[test]
+    fn the_slice_answer_carries_the_whole_chain() {
+        let dir = scratch("why-slice");
+        goal_create(&dir, "a maintainer trusts the merge", None, None).unwrap();
+        opportunity_create(&dir, "the verdict is invisible", None, None).unwrap();
+        opportunity_create(
+            &dir,
+            "nobody knows which slice a change serves",
+            Some("OPP-1".into()),
+            None,
+        )
+        .unwrap();
+        solution_create(
+            &dir,
+            "OPP-2",
+            "keep the decision",
+            Some("it will be read".into()),
+        )
+        .unwrap();
+        experiment_create(
+            &dir,
+            "SOL-1",
+            "a change names its slice",
+            "at least 1",
+            "pull requests naming a slice",
+            "reviews:ready",
+            Some("open a pull request and see the slice it serves".into()),
+        )
+        .unwrap();
+
+        let said = why_slice(&dir, "EXP-1").expect("the chain answers");
+        let doc: serde_json::Value = serde_json::from_str(&said).expect("valid JSON");
+
+        assert_eq!(
+            doc["serves"]["goal"]["statement"],
+            "a maintainer trusts the merge"
+        );
+        assert_eq!(
+            doc["serves"]["problems"][0]["id"], "OPP-1",
+            "problems come outermost first"
+        );
+        assert_eq!(doc["serves"]["problems"][1]["id"], "OPP-2");
+        assert_eq!(doc["serves"]["bet"]["changes"], "it will be read");
+        assert_eq!(doc["slice"]["passSignal"]["threshold"], "at least 1");
+        assert_eq!(doc["slice"]["stage"], "spike");
+        assert_eq!(doc["slice"]["mode"], "diverge");
+        assert!(
+            doc["runs"].as_array().unwrap().is_empty(),
+            "nobody has tried yet"
+        );
+        assert!(doc["reviews"].as_array().unwrap().is_empty());
+        assert_eq!(doc["productStage"], "spike");
+    }
+
+    #[test]
+    fn an_unknown_slice_says_so_rather_than_describing_nothing() {
+        let dir = scratch("why-slice-missing");
+        goal_create(&dir, "a maintainer trusts the merge", None, None).unwrap();
+        let error = why_slice(&dir, "EXP-9").expect_err("no such slice");
+        assert!(error.contains("not a slice"), "{error}");
     }
 
     /// A question nobody has paid for says so, and says what to do about it.

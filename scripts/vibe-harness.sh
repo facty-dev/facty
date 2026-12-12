@@ -6,8 +6,22 @@
 #           that carries the brief plus the stopping condition, and lets it
 #           work until the repository's own tests pass or it runs out of turns.
 # Usage   : ./scripts/vibe-harness.sh [--print-prompt] [-- extra vibe flags]
-# Env     : VIBE_HARNESS_TURNS   assistant turns to allow (default 40)
-#           VIBE_HARNESS_POLICY  approval policy (default accept-edits)
+# Env     : VIBE_HARNESS_TURNS   assistant turns to allow (default 40; 12 was
+#                                measured too low — the agent spends the first
+#                                several orienting — and 16 is the floor)
+#           VIBE_HARNESS_POLICY  approval policy (default auto-approve)
+#
+# Why auto-approve here. A headless run has nobody to answer an approval
+# prompt, so under `accept-edits` every MCP call and every shell command that is
+# not a file edit comes back `tool_denied` — verified 2026-12-12, the facty
+# tools included. The boundary for a run is therefore not the approval prompt:
+# it is the worktree (the loop works in its own checkout), scripts/vibe-guard.sh
+# (denies push, commit, reset, `worktree add`, `rm -rf` through a pre_tool hook),
+# the gate (which judges the diff), and `facty run`'s own rule that a change
+# touching neither the ontology's source nor its tests is not ready. Auto-approve
+# does skip outside_workdir, so a loop *can* write outside its worktree; the
+# guard hook does not cover every path a shell can reach. Treat that as the
+# accepted risk of an unattended run, not as an isolated one.
 #           VIBE_HARNESS_MODEL   model alias, when you want one
 #           VIBE_HARNESS_AGENT   agent profile, when you want one
 #
@@ -35,7 +49,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 SKILL="$PROJECT_DIR/.vibe/skills/facty-slice/SKILL.md"
 
 TURNS="${VIBE_HARNESS_TURNS:-40}"
-POLICY="${VIBE_HARNESS_POLICY:-accept-edits}"
+POLICY="${VIBE_HARNESS_POLICY:-auto-approve}"
 MODEL="${VIBE_HARNESS_MODEL:-}"
 # A run happens in the target repository, which usually has no `.vibe/config.toml`
 # of its own, so the user's default model would apply. When this project names

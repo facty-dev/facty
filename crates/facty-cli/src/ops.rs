@@ -315,6 +315,32 @@ pub const OPS: &[Op] = &[
         run: ost_run,
     },
     Op {
+        name: "ost_slice",
+        cli: &["strategy", "slice"],
+        summary: "Why one slice exists, as JSON: the outcome it serves, the problems \
+                  between it and the slice, the bet, the happy path, the pass signal and \
+                  where its value is read, the evidence attached, the stage and mode it \
+                  has reached, the runs that tried it and the pull requests that served \
+                  it. Read it before deciding a change is out of scope; nothing here \
+                  judges, and a closed or refused answer is still the tree's answer.",
+        params: &[
+            Param {
+                name: "experiment",
+                description: "The experiment id, as in EXP-1",
+                required: true,
+                kind: "string",
+            },
+            Param {
+                name: "repo",
+                description: "The checkout holding strategy/tree.json (default: the current directory)",
+                required: false,
+                kind: "string",
+            },
+        ],
+        mcp: true,
+        run: ost_slice,
+    },
+    Op {
         name: "ost_spec_derive",
         cli: &["strategy", "spec"],
         summary: "Derive the code spec for a slice: the problem it serves, the bet, the happy \
@@ -655,6 +681,10 @@ fn ost_run(args: &Value) -> Result<String, String> {
             run.experiment, run.attempts, run.worktree
         ),
     })
+}
+
+fn ost_slice(args: &Value) -> Result<String, String> {
+    crate::strategy::why_slice(&repo_root(args), &text_arg(args, "experiment")?)
 }
 
 fn ost_propose_slices(args: &Value) -> Result<String, String> {

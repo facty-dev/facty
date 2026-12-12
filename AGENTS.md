@@ -474,8 +474,8 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   it to the engine to accept or refuse (`facty strategy propose-slices`,
   ADR-0026). The engine is the judge; the model only offers.
 - **The harness can reach facty's tools; headless calls are gated.** The project
-  config registers `./facty mcp` as a stdio server (ten model-callable
-  operations), and `scripts/vibe-harness.sh` exports `FACTY_BIN` so it resolves
+  config registers `./facty mcp` as a stdio server (eleven model-callable
+  operations, including `ost_slice`, which answers why a slice exists), and `scripts/vibe-harness.sh` exports `FACTY_BIN` so it resolves
   inside a worktree, which has the config but not the binary. One operation
   spends a bounded model call of its own: `facty_ost_propose_slices` proposes
   slices, the tree refuses the ones that break the contract, the answer is pinned
