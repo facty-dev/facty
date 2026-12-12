@@ -340,3 +340,51 @@ async fn the_spec_can_be_written_from_the_page() {
         .unwrap();
     assert_eq!(tree.experiments[0].spec.as_deref(), Some("strategy/specs/EXP-1.md"));
 }
+
+/// The run form starts the loop: the route reaches the spawn, and the command
+/// it starts carries the slice, the harness and the checkout. The binary is a
+/// stand-in that records its arguments; nothing here runs a real loop.
+#[tokio::test]
+async fn starting_a_run_from_the_page_spawns_the_loop_with_the_right_arguments() {
+    let dir = scratch("start-run");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| tree.set_goal("an outcome", None, None))
+        .expect("seed a tree");
+    std::fs::create_dir_all(dir.join(".facty")).unwrap();
+    std::fs::write(
+        dir.join("facty"),
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$PWD/argv.txt\"\n",
+    )
+    .unwrap_or_else(|e| panic!("write the stand-in: {e}"));
+    let mut perms = std::fs::metadata(dir.join("facty")).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
+    std::fs::set_permissions(dir.join("facty"), perms).unwrap();
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.post("/strategy/slices/EXP-1/run")
+        .form(serde_json::json!({ "proposer": "my-harness --flag", "test": "cargo test" }))
+        .await
+        .assert_redirect();
+
+    // The process is detached, so the test waits for what it wrote.
+    let argv = dir.join("argv.txt");
+    for _ in 0..40 {
+        if argv.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let recorded = std::fs::read_to_string(&argv).expect("the loop was started");
+    let lines: Vec<&str> = recorded.lines().collect();
+    assert_eq!(lines[0], "run");
+    assert_eq!(lines[1], "EXP-1");
+    assert!(lines.contains(&"my-harness --flag"), "{recorded}");
+    assert!(lines.contains(&"cargo test"), "{recorded}");
+    assert!(
+        lines.contains(&dir.join(".facty/ontology.json").display().to_string().as_str()),
+        "{recorded}"
+    );
+}
