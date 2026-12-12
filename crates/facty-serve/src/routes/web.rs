@@ -1,12 +1,13 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{overview, reviews, strategy};
+use crate::http::handlers::{ontology, overview, reviews, strategy};
 
 pub fn routes(route: &mut Router) {
     route.get("/", overview::show);
     route.get("/reviews", reviews::index);
     route.get("/reviews/{key}/{number}", reviews::show);
     route.get("/strategy", strategy::show);
+    route.get("/ontology", ontology::show);
     route.get("/strategy/slices/{id}", strategy::slice);
     route.post("/strategy/problems", strategy::create_problem);
     route.post("/strategy/bets", strategy::create_bet);

@@ -32,7 +32,8 @@ pub(crate) use diff::balance;
 pub use facts::facts_from_diff;
 pub(crate) use ontology::*;
 pub use ontology::{
-    Build, ConfigTree, Exemption, Ontology, Prior, Scope, TestTree, glob_match, induce_ontology,
+    Build, ConfigTree, Exemption, Issue, Ontology, Prior, Scope, TestTree, glob_match,
+    induce_ontology,
 };
 
 use std::path::Path;
@@ -163,9 +164,11 @@ pub fn delimiter_balance(lang: &str, text: &str) -> i32 {
 
 // ── ontology: the repo's structure (path patterns) ──────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SourceTree {
-    #[serde(default = "default_source_pattern")]
+    /// Where the library's code lives. Empty means the document did not say,
+    /// and a change to a file no tree claims is then a finding.
+    #[serde(default)]
     pub path_pattern: String,
     #[serde(default)]
     pub language: String,

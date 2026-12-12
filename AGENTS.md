@@ -412,6 +412,21 @@ Phase vocabularies differ by surface: the decision agent uses
   `.facty/ontologies/` are in — their priors and exemptions are readable now
   (aliases on `convention`/`observed_rate`/`sample_size`), and nothing acts on
   them yet.
+- **The ontology states what it knows and nothing more.** A field that is absent
+  is a field nobody stated: `SourceTree`, `TestTree` and `ConfigTree` default to
+  empty, so a document with no `source` claims no path rather than becoming a
+  JavaScript project in `src/`. `Ontology::problems()` is the one place that says
+  what a document is missing or contradicts — no source tree, no runner, no
+  assertion spelling, a rate outside 0..1 or without a sample, a test command that
+  does not run the named runner, an exemption scoped to a "pattern" with a space in
+  it, the same exemption stated twice — and `knows_the_shape()` is the three
+  fields a judgement needs. `version` is the document's shape version, which is a
+  different thing from the pack version a bundle manifest carries.
+- **The dashboard shows the ontology it judges with.** `/ontology` renders the
+  seeded pack through `facty_gate::Ontology` — shape, runner, priors, exemptions,
+  and `problems()` — so the page cannot disagree with the gate about what a
+  convention means, and `/api/ontology` answers the same document. A checkout with
+  no pack seeds no row and the page names the pack it looked for.
 - `facty-gate` is split by the question each module answers: `diff.rs` (does the
   changeset parse), `ontology.rs` (what shape is this repository), `facts.rs`
   (what does the patch say, counted), `sense.rs` (what does the model read),

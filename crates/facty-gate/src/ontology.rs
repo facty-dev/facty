@@ -3,6 +3,12 @@
 //! Nothing here reads the model or the store. Induction is mechanical, so two
 //! runs over the same tree produce the same bytes, and a path the ontology does
 //! not know is a finding rather than a guess.
+//!
+//! A document states what it knows and nothing more. The defaults are empty
+//! strings and empty lists on purpose: a missing `source` means "nothing said
+//! where the source lives", never "a JavaScript project in `src/`". An ontology
+//! that guessed would make a repository look known, and `problems()` is how a
+//! document says what it is missing instead.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,116 +19,67 @@ use serde::{Deserialize, Serialize};
 
 use crate::{GateError, SourceTree};
 
-pub(crate) fn default_source_pattern() -> String {
-    "src/**/*.js".into()
-}
-
-impl Default for SourceTree {
-    fn default() -> Self {
-        SourceTree {
-            path_pattern: default_source_pattern(),
-            language: "javascript".into(),
-        }
-    }
+/// The version of the document's shape.
+///
+/// One field, so a reader can tell a document written for an older shape from one
+/// written for this one. It is not the pack's version: a bundle carries the
+/// version of the *pack*, and this carries the version of the *language*.
+pub(crate) fn default_version() -> String {
+    "1".into()
 }
 
 impl SourceTree {
     pub fn touches(&self, paths: &[String]) -> bool {
-        paths.iter().any(|p| glob_match(&self.path_pattern, p))
+        !self.path_pattern.is_empty() && paths.iter().any(|p| glob_match(&self.path_pattern, p))
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TestTree {
-    #[serde(default = "default_test_pattern")]
+    #[serde(default)]
     pub path_pattern: String,
     /// Further test patterns: a repo can name its tests by file shape
     /// (`*.spec.ts`) and by directory (`packages/**/test/**`) at once.
     #[serde(default)]
     pub extra_patterns: Vec<String>,
+    /// The runner, named: `cargo test`, `pytest`, `mocha`. The command that runs
+    /// it is `build.test_command`, and `problems()` says so when the two disagree.
     #[serde(default)]
     pub framework: String,
-    #[serde(default = "default_assertion_tokens")]
+    /// What a line of a test that checks something looks like in this language.
+    /// Empty means the document did not say, and a test that asserts nothing is
+    /// then a claim the gate cannot make.
+    #[serde(default)]
     pub assertion_tokens: Vec<String>,
 }
 
-pub(crate) fn default_test_pattern() -> String {
-    "test/unit/**/*.js".into()
-}
-
-pub(crate) fn default_assertion_tokens() -> Vec<String> {
-    ["assert", "equal(", "expect(", "===", "!==", "ok("]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
-}
-
-impl Default for TestTree {
-    fn default() -> Self {
-        TestTree {
-            path_pattern: default_test_pattern(),
-            extra_patterns: Vec::new(),
-            framework: "qunit".into(),
-            assertion_tokens: default_assertion_tokens(),
-        }
-    }
-}
-
 impl TestTree {
+    /// Whether any changed path sits in a test tree. A document that names no
+    /// pattern claims no tests, so nothing touches it.
     pub fn touches(&self, paths: &[String]) -> bool {
-        let patterns = std::iter::once(&self.path_pattern).chain(self.extra_patterns.iter());
+        let patterns: Vec<&String> = std::iter::once(&self.path_pattern)
+            .chain(self.extra_patterns.iter())
+            .filter(|pattern| !pattern.is_empty())
+            .collect();
         paths
             .iter()
-            .any(|p| patterns.clone().any(|pattern| glob_match(pattern, p)))
+            .any(|path| patterns.iter().any(|pattern| glob_match(pattern, path)))
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ConfigTree {
-    #[serde(default = "default_config_patterns")]
+    /// What is not code and not a test. Empty means the document names nothing,
+    /// and a change to a file no tree claims is then a finding rather than a
+    /// pass — which is the point of naming them.
+    #[serde(default)]
     pub path_patterns: Vec<String>,
 }
 
-pub(crate) fn default_config_patterns() -> Vec<String> {
-    [
-        "*.md",
-        "*.rst",
-        "*.txt",
-        "build/**",
-        ".github/**",
-        ".git*",
-        "AUTHORS",
-        "LICENSE",
-        "CHANGELOG*",
-        "HISTORY*",
-        ".mailmap",
-        ".editorconfig",
-        ".eslintignore",
-        ".eslintrc*",
-        ".npmrc",
-        ".prettierrc*",
-        "Makefile",
-        "*.lock",
-        "*.toml",
-        "*.yml",
-        "*.yaml",
-        "docs/**",
-        "examples/**",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
-}
-
-impl Default for ConfigTree {
-    fn default() -> Self {
-        ConfigTree {
-            path_patterns: default_config_patterns(),
-        }
-    }
-}
-
 impl ConfigTree {
+    /// Whether every changed path is one this repository calls config. A
+    /// document that names no config patterns calls nothing config, so an empty
+    /// change is config-only and any real change is not.
     pub fn is_config_only(&self, paths: &[String]) -> bool {
         paths
             .iter()
@@ -139,8 +96,17 @@ pub(crate) fn has_manifest(paths: &[String], manifest: &str) -> bool {
 }
 
 /// The repo's project ontology (the subset the gate reads).
+///
+/// A field that is absent is a field nobody stated. Nothing here defaults to a
+/// guess about the language, and `problems()` says what a document is missing
+/// rather than filling it in.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Ontology {
+    /// The version of this document's shape. Not the pack's version: a bundle
+    /// carries the version of the pack, and this carries the version of the
+    /// language the document is written in.
+    #[serde(default = "default_version")]
+    pub version: String,
     #[serde(default)]
     pub repo: String,
     #[serde(default)]
@@ -260,6 +226,190 @@ impl Exemption {
             claim: self.claim.clone(),
             source: self.source.clone(),
         })
+    }
+}
+
+impl Ontology {
+    /// What this document is missing or states inconsistently, in the words a
+    /// person fixing it needs.
+    ///
+    /// Soundness, in one place: a pattern that cannot match, a rate with no
+    /// sample behind it, an exemption that scopes nothing, and a runner that
+    /// disagrees with the command that runs it. An empty list means the document
+    /// says what it knows and nothing it says contradicts itself — not that it
+    /// knows everything.
+    pub fn problems(&self) -> Vec<Issue> {
+        let mut issues = Vec::new();
+        let mut flag = |field: &str, detail: String| {
+            issues.push(Issue {
+                field: field.to_string(),
+                detail,
+            })
+        };
+
+        if self.repo.trim().is_empty() {
+            flag(
+                "repo",
+                "nothing says which repository these conventions are for".into(),
+            );
+        }
+        if self.source.path_pattern.trim().is_empty() {
+            flag(
+                "source",
+                "nothing says where the source lives, so no change can be called a source change"
+                    .into(),
+            );
+        }
+        if self.tests.path_pattern.trim().is_empty() {
+            flag(
+                "tests",
+                "nothing says where the tests live, so no change can be called a test change"
+                    .into(),
+            );
+        }
+        if self.tests.framework.trim().is_empty() {
+            flag(
+                "tests.framework",
+                "no runner is named, and the command that runs the tests is what a loop executes"
+                    .into(),
+            );
+        }
+        if self.tests.assertion_tokens.is_empty() {
+            flag(
+                "tests.assertion_tokens",
+                "no assertion spelling is named, so a test that asserts nothing cannot be \
+                 distinguished from one that does"
+                    .into(),
+            );
+        }
+
+        // A runner and a command that disagree mean one of them is wrong, and the
+        // loop will execute the command.
+        if let Some(command) = self.build.test_command.as_deref()
+            && !self.tests.framework.trim().is_empty()
+            && !command
+                .to_ascii_lowercase()
+                .contains(&self.tests.framework.to_ascii_lowercase())
+        {
+            flag(
+                "build.test_command",
+                format!(
+                    "the command {command:?} does not run {}, which is the runner the document names",
+                    self.tests.framework
+                ),
+            );
+        }
+
+        for (index, prior) in self.priors.iter().enumerate() {
+            prior.problems(index, &mut issues);
+        }
+
+        for (index, exemption) in self.exemptions.iter().enumerate() {
+            exemption.problems(index, &mut issues);
+        }
+
+        self.duplicate_problems(&mut issues);
+
+        issues
+    }
+
+    /// Cohesion: the same exemption stated twice is a document that grew by
+    /// copy-paste, and one of the copies is stale.
+    fn duplicate_problems(&self, issues: &mut Vec<Issue>) {
+        let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        for exemption in &self.exemptions {
+            let claim = exemption.claim.trim();
+            if !claim.is_empty() && !seen.insert(claim) {
+                push(
+                    issues,
+                    "exemptions",
+                    "the same exemption is stated twice; one of them is stale",
+                );
+            }
+        }
+    }
+
+    /// Whether the document says enough to judge a change: the two trees and the
+    /// runner. An ontology that does not is still readable, and a caller that
+    /// judges anyway should say it is guessing.
+    pub fn knows_the_shape(&self) -> bool {
+        !self.source.path_pattern.trim().is_empty()
+            && !self.tests.path_pattern.trim().is_empty()
+            && !self.tests.framework.trim().is_empty()
+    }
+}
+
+/// One thing wrong with an ontology document: the field, and what to do about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Issue {
+    pub field: String,
+    pub detail: String,
+}
+
+/// Record one issue. A free function rather than a closure so each section of
+/// `problems()` can live in its own method without threading a `&mut` closure
+/// through them.
+fn push(issues: &mut Vec<Issue>, field: &str, detail: &str) {
+    issues.push(Issue {
+        field: field.to_string(),
+        detail: detail.to_string(),
+    });
+}
+
+impl Prior {
+    /// Whether this prior is something a reader can check: a claim, a rate in
+    /// range, a sample behind the rate, and a source.
+    fn problems(&self, index: usize, issues: &mut Vec<Issue>) {
+        let at = format!("priors[{index}]");
+        if self.claim.trim().is_empty() {
+            push(issues, &at, "a prior with no claim states nothing");
+        }
+        if let Some(rate) = self.rate
+            && !(0.0..=1.0).contains(&rate)
+        {
+            push(
+                issues,
+                &at,
+                &format!("a rate of {rate} is not between 0 and 1"),
+            );
+        }
+        if self.rate.is_some() && self.sample.unwrap_or(0) == 0 {
+            push(
+                issues,
+                &at,
+                "a rate with no sample behind it reads as measured when it is not",
+            );
+        }
+        if self.source.trim().is_empty() {
+            push(issues, &at, "a prior with no source cannot be checked");
+        }
+    }
+}
+
+impl Exemption {
+    /// Whether this exemption can explain anything: a claim, and paths that could
+    /// be matched.
+    fn problems(&self, index: usize, issues: &mut Vec<Issue>) {
+        let at = format!("exemptions[{index}]");
+        if self.claim.trim().is_empty() {
+            push(issues, &at, "an exemption with no claim states nothing");
+        }
+        if self.scope.paths.is_empty() {
+            push(
+                issues,
+                &at,
+                "an exemption with no scope explains no change: name the paths it covers",
+            );
+        }
+        for path in &self.scope.paths {
+            if path.trim().is_empty() || path.contains(char::is_whitespace) {
+                push(
+                    issues,
+                    &at,
+                    &format!("{path:?} is not a path pattern: it would match nothing"),
+                );
+            }
+        }
     }
 }
 
@@ -564,6 +714,7 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
     );
 
     Ok(Ontology {
+        version: default_version(),
         other,
         repo: root
             .file_name()
@@ -923,5 +1074,81 @@ mod explained_tests {
             );
         }
         assert!(read >= 1, "at least one induced document has priors");
+    }
+
+    /// A document that states nothing says so. It does not become a JavaScript
+    /// project with QUnit tests because the shape had a default for those.
+    #[test]
+    fn a_document_that_states_nothing_is_told_what_it_is_missing() {
+        let empty = Ontology::default();
+        assert!(!empty.knows_the_shape(), "nothing here can judge a change");
+        let fields: Vec<String> = empty.problems().into_iter().map(|i| i.field).collect();
+        for expected in [
+            "repo",
+            "source",
+            "tests",
+            "tests.framework",
+            "tests.assertion_tokens",
+        ] {
+            assert!(fields.contains(&expected.to_string()), "{fields:?}");
+        }
+        assert!(
+            !empty.source.touches(&["src/lib.rs".to_string()]),
+            "an unstated source tree claims no path"
+        );
+        assert!(
+            !empty.tests.touches(&["tests/a.rs".to_string()]),
+            "an unstated test tree claims no path"
+        );
+    }
+
+    /// A document that says what it knows, and contradicts nothing, has no
+    /// problems — the check is about the document, not about the repository.
+    #[test]
+    fn a_sound_document_has_no_problems() {
+        let onto = Ontology::from_json(
+            r#"{"version":"1","repo":"facty-dev/facty",
+                "source":{"path_pattern":"crates/**","language":"rust"},
+                "tests":{"path_pattern":"crates/**/tests/**","framework":"cargo test",
+                         "assertion_tokens":["assert!"]},
+                "config":{"path_patterns":["docs/**","*.md"]},
+                "build":{"test_command":"cargo test --offline"},
+                "priors":[{"claim":"source changes add tests","rate":0.9,"sample":10,
+                           "source":"merge-history"}],
+                "exemptions":[{"claim":"docs-only changes are merged without tests",
+                               "scope":{"paths":["docs/**","*.md"]},
+                               "source":"PR #7529"}]}"#,
+        )
+        .expect("a document");
+        assert!(onto.knows_the_shape());
+        assert_eq!(onto.problems(), Vec::new(), "{:?}", onto.problems());
+        assert_eq!(onto.version, "1");
+    }
+
+    /// The three inconsistencies worth naming: a rate with nothing behind it, a
+    /// runner the command does not run, and a scope that would match nothing.
+    #[test]
+    fn calibration_and_registration_disagreements_are_named() {
+        let onto = Ontology::from_json(
+            r#"{"repo":"o/r","source":{"path_pattern":"src/**"},
+                "tests":{"path_pattern":"tests/**","framework":"pytest",
+                         "assertion_tokens":["assert "]},
+                "build":{"test_command":"make check"},
+                "priors":[{"claim":"x","rate":1.4,"sample":0,"source":""}],
+                "exemptions":[{"claim":"docs only","scope":{"paths":["docs and notes"]},
+                               "source":"PR #1"}]}"#,
+        )
+        .expect("a document");
+        let said: String = onto
+            .problems()
+            .iter()
+            .map(|issue| format!("{}: {}", issue.field, issue.detail))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(said.contains("priors[0]"), "{said}");
+        assert!(said.contains("is not between 0 and 1"), "{said}");
+        assert!(said.contains("no sample"), "{said}");
+        assert!(said.contains("does not run pytest"), "{said}");
+        assert!(said.contains("would match nothing"), "{said}");
     }
 }
