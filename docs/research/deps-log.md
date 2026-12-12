@@ -1035,3 +1035,57 @@ Facts that touch our code:
   `facty-serve` exists; read `docs/upgrade.md` before every bump.
 - `docs/upgrade.md` already lists real migrations (for example a database-queue
   `jobs` index moving to `(queue, id)`), so the log is maintained, not a stub.
+
+## `logos` — surveyed 2026-12-11, NOT adopted yet (under consideration)
+
+Crate: `logos` **0.16.2**, one runtime dependency (`logos-derive`, a proc macro;
+`ariadne` and `chumsky` are dev-only). Licence to be confirmed against the crate
+metadata before adoption.
+
+**Docs read: none yet.** Rule 8 requires the logos book read end to end — the
+derive's requirements, the `#[token]`/`#[regex]` attributes, MSRV, and the
+callback signature — before this becomes a dependency. That has not happened, so
+everything below is a survey of the surface, not a decision to adopt.
+
+Where it would earn its place, by measured concentration of hand-rolled parsing:
+
+| crate | `Regex::new` | `chars()` / `.lines()` scans |
+|---|---|---|
+| `facty-gate` | 16 | 19 |
+| `facty-store` | 0 | 4 |
+| `facty-git` | 0 | 4 |
+| `facty-bundle` | 0 | 1 |
+| `facty-author` | 0 | 0 |
+
+`facty-gate` is effectively the whole parsing surface, and it is the diff
+grammar: `diff --git` headers, `@@` hunk ranges, and the three line prefixes.
+That grammar is regular, and it decides R9 (*the changeset parses*) — the rule
+that gates merges. A token stream would let R9 mean "the lexer reached EOF"
+instead of "a hand-written bracket counter stayed at zero".
+
+Two other candidate surfaces, both unmeasured:
+
+- **SDLC intake** (`facty-author`): the pack-authoring dialect is parsed by hand
+  today (ADR-0012). If intake grows a grammar, this is the second candidate.
+- **Not JSON.** `serde_json` already gives `Deserialize` into `Manifest`,
+  `Decision` and `Fact`; a lexer yields tokens and then needs a parser on top of
+  them. The logos book's JSON example demonstrates the crate's expressiveness,
+  not an argument against a serialiser.
+
+### Two defects in `balance` this survey turned up
+
+Both are independent of the complexity score and predate it.
+
+1. **`text[i..]` mixes a char index with a byte index** (`lib.rs:186` and
+   `:211`, the line-comment branches). `i` counts characters; slicing a `String`
+   expects bytes. On a diff containing non-ASCII before a comment — an em-dash
+   in a commit message is enough — the search for the next newline starts at the
+   wrong offset, and panics outright when that index lands inside a multi-byte
+   character. `balance` runs on every changeset, so this is a crash path.
+2. **`block_comment: bool` cannot count nesting.** Rust block comments nest
+   (`/* /* */ */`), so a nested comment leaves the scanner one level early and
+   starts counting brackets that are still commented out. Raw strings
+   (`r#"…"#`) are not recognised for the same class of reason.
+
+Either defect produces a false `unparseable-changeset`, which is a false block —
+the error class the roadmap's acceptance criterion exists to forbid.
