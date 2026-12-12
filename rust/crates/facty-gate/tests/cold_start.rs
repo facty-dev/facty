@@ -5,9 +5,11 @@
 //! is deterministic, it places this repository's source and tests, and a fresh
 //! induction has no drift.
 //!
-//! The repository now holds a Rust engine and a larger JavaScript UI. Induction
-//! must read the Cargo.toml and call this a Rust project; counting files gave
-//! it jest tokens and a mocha framework, which is why that rule exists.
+//! This repository is Rust-only since the prototype UI was deleted
+//! (ADR-0023), so the rule that a manifest outranks file count is tested
+//! against a synthetic mixed tree instead. That rule exists because counting
+//! files once gave a Rust workspace jest tokens and a mocha framework; it is
+//! about any mixed tree, not about this one's current contents.
 
 use std::path::PathBuf;
 
@@ -26,26 +28,39 @@ fn induction_is_deterministic() {
 
 #[test]
 fn a_manifest_outranks_file_count() {
-    let onto = induce_ontology(&repo()).expect("induce");
+    // A synthetic mixed tree: a Cargo.toml beside a frontend, where the
+    // frontend has at least as many files as the Rust side.
+    let dir = std::env::temp_dir().join(format!("facty-mixed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::create_dir_all(dir.join("web")).expect("web");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"mixed\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("src/lib.rs"), "pub fn one() -> i32 { 1 }\n").expect("rs");
+    for page in ["app", "store", "utils"] {
+        std::fs::write(dir.join(format!("web/{page}.js")), "export const x = 1;\n").expect("js");
+    }
+
+    let onto = induce_ontology(&dir).expect("induce");
+    let _ = std::fs::remove_dir_all(&dir);
+
     assert_eq!(
         onto.source.language, "rust",
         "a workspace with a Cargo.toml is a Rust project even when a larger UI sits beside it"
     );
+    let tokens = &onto.tests.assertion_tokens;
     assert!(
-        onto.source.path_pattern.contains("rust"),
-        "{}",
-        onto.source.path_pattern
+        tokens.iter().any(|t| t == "assert!"),
+        "Rust tokens survive: {tokens:?}"
     );
+    // The UI's tokens survive, even though the project is judged Rust. A Rust
+    // test next to a JavaScript test must not lose either vocabulary.
     assert!(
-        onto.tests.assertion_tokens.iter().any(|t| t == "assert!"),
-        "Rust tokens survive: {:?}",
-        onto.tests.assertion_tokens
-    );
-    // A mixed repository keeps the other tree's tokens too.
-    assert!(
-        onto.tests.assertion_tokens.iter().any(|t| t == "expect("),
-        "the UI's tokens survive: {:?}",
-        onto.tests.assertion_tokens
+        tokens.iter().any(|t| t == "expect("),
+        "the UI's tokens survive: {tokens:?}"
     );
 }
 
@@ -64,8 +79,10 @@ fn the_repos_own_files_are_placed() {
         "{}",
         onto.tests.path_pattern
     );
+    // The only source root left is the workspace (the prototype UI that used to
+    // sit beside it was deleted, ADR-0023).
     assert!(
-        onto.source.touches(&["web/src/App.tsx".to_string()]),
+        onto.source.path_pattern.contains("rust"),
         "{}",
         onto.source.path_pattern
     );

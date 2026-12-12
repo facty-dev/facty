@@ -2,6 +2,9 @@
 .env
 .env.local
 .env.*.local
+# Laravel Rust reads .env.testing for the test environment (ADR-0023); it can
+# carry APP_KEY, so it stays out of git like the rest.
+.env.testing
 
 # IDE
 .vscode/settings.local.json
@@ -49,9 +52,9 @@ __pycache__/
 !.facty/adopt-report.md
 !.facty/ontologies/
 
-# Web UI (ADR-0011): deps and build output are baked at image build, not committed
-web/node_modules/
-web/dist/
+# Web dashboard (ADR-0023): the page layer belongs to the Rust side now. Vite's
+# output is baked at image build, so nothing here is committed. The concrete
+# build paths are added with the serve crate.
 
 # Playwright CLI session artifacts (snapshots, console logs) — tool-local
 .playwright-cli/
