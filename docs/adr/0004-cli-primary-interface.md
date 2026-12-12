@@ -133,3 +133,14 @@ dependency-free because that is the audit/replay contract.
   (`FACTY_PROVIDER` / `FACTY_MODEL`, per-provider `auth.status`) are in
   place; the providers config + UI are future work — see
   [docs/PROVIDERS.md](../PROVIDERS.md).
+
+## Update (2026-12-12): the CLI survived, the interpreter did not
+
+The decision holds — one primary interface, scriptable, and a human surface on
+top. The implementation moved: the interface is `crates/facty-cli`, a single
+`facty` binary, and `./facty` execs it. The interactive Textual workbench this ADR
+describes was retired with the Python tree, and its thread was taken up twice
+(ADR-0011's static Svelte build, ADR-0022's SPA) before landing on the Laravel-Rust
+dashboard in `crates/facty-serve` (ADR-0023). Every operation a surface can reach
+is still declared once in `crates/facty-cli/src/ops.rs`, which is the part of this
+ADR that turned out to matter most.

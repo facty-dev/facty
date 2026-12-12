@@ -82,3 +82,24 @@ PoC runtime (engine/ stays as oracle until the PO signs off, then `docs/` and
   no ASP-style optimization (clingo-wasm stays an optional pack tier);
   v12 API quirks are concentrated in `src/facty/client.py`
   and logged in the deps log.
+
+## Update (2026-12-12): where the Rust port landed
+
+Three of the four pieces this ADR named have moved, and the fourth is pending.
+
+- **TerminusDB is gone.** git is the system of record, with LadybugDB as the
+  session query view (ADR-0019). A case is still a branch and a worktree; the
+  commits are the audit trail.
+- **pydantic-ai is gone.** One `ureq` client in `crates/facty-gate/src/sense.rs`
+  makes the same narrow typed call, under the same cache contract
+  (`sha256("<backend>|text|<prompt>")`), so a verdict still replays without a
+  model call. Provider choice is *not* yet config: the endpoint is hardcoded
+  (ADR-0026 names the shim).
+- **The Vibe CLI remains the human and agent surface**, and it is now driven by
+  `facty run` through `scripts/vibe-harness.sh`, with `scripts/vibe-guard.sh`
+  refusing push, commit, reset, `worktree add` and `rm -rf`.
+- **The SmolVM container does not exist yet.** The root `Dockerfile`,
+  `compose.yaml` and `entrypoint.sh` were deleted with the Python tree
+  (`b4a62dc`). Isolation today is Vibe's host permission model plus the guard
+  hook, which is weaker than the model below; AGENTS.md §2 says so plainly rather
+  than implying the VM is running.

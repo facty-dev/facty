@@ -38,7 +38,7 @@ assumptions tested by working software, judged at the top of the test
 pyramid (API/contract, regression, e2e Playwright) — is the next
 decision domain on the same spine.
 
-- **The brain — the symbolic engine** (`src/facty/`): forward + backward
+- **The brain — the symbolic engine** (`crates/facty-engine`): forward + backward
   chaining rules engine with a constraint layer. Plain deterministic
   code. Rules beat vibes; every verdict replays without the LLM.
 - **The senses — the LLM** (Mistral Large 4): reads messy evidence into
@@ -55,7 +55,10 @@ just a namespace over signed bundle manifests.
 
 The repo is the engine + typed demo cases + the pack factory:
 
-- `src/facty/` — the implementation (ADR-0005, the only stack): TerminusDB-backed engine + CLI
+- `crates/` — the workspace: `facty-model` (the artifact types), `facty-engine` (the
+  deterministic engine), `facty-bundle` (signed packs), `facty-store` (the git-backed
+  stores), `facty-git`, `facty-gate` (the review gate and sensing), `facty-author`,
+  `facty-forge`, `facty-cli` (the binary) and `facty-serve` (the dashboard, ADR-0023)
 - `bundles/` — the signed bundles (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays them all
 - `scripts/*.sh` — git-native pipeline, asset sync, e2e demo (bash)
 - `templates/sdlc/` — pack-factory templates + agent role prompts (`agents/decision.md`, `agents/coding.md`)
@@ -83,8 +86,9 @@ three projections (git JSON files now, JSONB rows later, codegen TS/Datalog):
 | Pipeline/Step | signed per-case step config `{id, steps:[{id, op, mode, surface, order, params}]}` on the case branch | the turn dispatcher's plan (ADR-0010 §3) |
 | Turn | `{id, case, pipeline, step, op, mode, surface, actor, inputCommit, options?, choice?, outputCommit}` | per-turn audit record — replay = branch + `FACTY_SENSE=cache` |
 
-Schema: `src/facty/schema.py` (the artifact model —
-schema = ontology, enforced on every write).
+Schema: `crates/facty-model` (the artifact model — schema = ontology, enforced on
+every write), and the relational projection of it in the dashboard
+(`crates/facty-serve/database/migrations/`, ADR-0025).
 
 ## Critical rules — read before running anything
 
@@ -99,29 +103,38 @@ schema = ontology, enforced on every write).
    output that can influence a verdict is gated through the ops layer first
    (typed, committed, replayable), and exploratory verdicts are labelled
    non-authoritative.
-2. **SmolVM, not gondolin.** The retired gondolin/pi runtime is gone (ADR-0005);
-   isolation is one SmolVM machine booted from the root `Dockerfile`
-   (`docker build -t facty . && docker save facty | smolvm machine run --net --image - -- bash`,
-   persistent: `smolvm machine create --net --name facty` + `start` + `exec --name facty -- <cmd>`).
-   Don't run docker-in-docker inside the VM; the VM egress allow-list stands
+2. **Isolation is SmolVM — and the image is not in the tree today.** The
+   gondolin/pi runtime is retired (ADR-0005), and so is the container: the root
+   `Dockerfile`, `compose.yaml` and `entrypoint.sh` were deleted with the Python
+   tree (`b4a62dc`). Nothing in this repo currently builds an image, so
+   **do not follow the old instruction to `docker build -t facty .`** — it fails.
+   What actually isolates an agent run right now is Vibe's own permission model
+   on the host (approval policy, `outside_workdir`, per-tool allow/deny) plus
+   `scripts/vibe-guard.sh`, which is weaker than a VM and is known to be weaker.
+   Rebuilding the image for the Rust binary is roadmap work, not a solved
+   problem; when it lands, the invocation is
+   `docker save facty | smolvm machine run --net --image - -- bash` (persistent:
+   `smolvm machine create --net --name facty` + `start` + `exec --name facty -- <cmd>`),
+   no docker-in-docker inside, and the VM egress allow-list stands
    (api.mistral.ai, registry.npmjs.org, api.uprelic.com).
-3. **Secrets stay host-side.** The guest only ever sees `MISTRAL_API_KEY=<placeholder>`;
-   the host substitutes the real value on egress (SmolVM host-secret path is the
-   open item in ADR-0005). Never log, echo, or read API keys. Local dev:
+3. **Secrets stay out of anything that is written down.** No log, no echo, no
+   file, no commit, no test fixture. Local dev resolves the key once:
    `export MISTRAL_API_KEY="$(jq -r '.["mistral-subscription"].access' ~/.pi/agent/auth.json)"`
-   (read `auth.json` directly) or `eval "$(./facty env --exports)"`-style hoisting.
-4. **Secrets are host-side placeholders.** The guest and any sandboxed
-   orchestrator only ever see `MISTRAL_API_KEY=<placeholder>`; the host
-   substitutes the real value into outbound requests (SmolVM host-secret path — open item, ADR-0005). Never log,
-   echo, or attempt to read API keys.
-   **Credential resolution** (local dev): if `MISTRAL_API_KEY` is set
-   (production — explicit pay-per-use API key), it wins. Otherwise the
-   scripts prefer the **Mistral subscription token** — the long-lived API
-   key the pi-mistral-subscription extension obtains via browser sign-in,
-   stored in `~/.pi/agent/auth.json` under `"mistral-subscription"` (`...
-   .access`), read directly with jq — so local dev runs on the subscription.
-   Both auth styles use the same `Authorization: Bearer <token>` header, so
-   pydantic-ai's `mistral:` provider picks it up unchanged.
+   — the subscription token the retired pi extension obtained by browser sign-in,
+   read straight from that file. A production `MISTRAL_API_KEY` in the
+   environment always wins over it, so nothing has to change between the two.
+   When the SmolVM image returns, the guest sees `MISTRAL_API_KEY=<placeholder>`
+   and the host substitutes the real value on egress (the open item in ADR-0005);
+   until then there is no guest, and the only boundary is the process environment.
+4. **Providers are policy, not code — which the code does not yet honour.**
+   AGENTS.md rule 11 stands: open weights first, BYO and local in-VM serving
+   first-class, US closed models absent from the default allow-list and never
+   special-cased. Today `crates/facty-gate/src/sense.rs` posts to one hardcoded
+   endpoint (`api.mistral.ai`) with the model from `FACTY_MODEL`, so changing
+   provider is a code change and an egress-allow-list change. The shim that would
+   make it config is the experiment named in ADR-0026; do not claim provider
+   neutrality until it lands.
+
 5. **`.agentic/audit.jsonl` is append-only.** Never hand-edit or truncate it;
    query with `cargo xtask audit trail`. (The pi agent-run writer is retired with the
    gondolin runtime; the pack-factory port writes it — see ADR-0005/T9.)
@@ -136,7 +149,8 @@ schema = ontology, enforced on every write).
 8. **Read each stack dependency's docs in detail before building on it.**
    Search-result snippets are not documentation. For every dependency a
    component integrates — the substrate today: git+LadybugDB (ADR-0019), SmolVM,
-   pydantic-ai, the Vibe CLI — read the official docs end to end for the
+   the Mistral chat API (`facty-gate/src/sense.rs`), the Vibe CLI, Postgres and
+   `laravel-rust` (ADR-0025) — read the official docs end to end for the
    features we use (`llms.txt` / `llms-full.txt` / per-page `page.md`, the
    OpenAPI reference, and the official client source all count), note the
    version, and log what was read plus every fact that touches our code in
@@ -155,7 +169,7 @@ schema = ontology, enforced on every write).
     surface a human might see leads with names that explain themselves.
     Machine codes (R1, R5, R9…) are trace keys for the benchmark's label
     vocabulary; they never appear as the primary name in human-facing
-    output. The reason registry (`src/facty/reasons.py`) is the single
+    output. The reason registry (`crates/facty-gate/src/reasons.rs`) is the single
     source: stable slug, plain-language title, remedy. If a new reason is
     added without a registry entry, that is a bug. **The same rule covers
     private vocabulary, and it applies to contributor surfaces too (PO,
@@ -440,34 +454,41 @@ diagrams, ≤6 boxes each. ASCII diagrams + tables are the house style.
 Cross-link liberally; ADRs record any significant tradeoff (template:
 `templates/sdlc/adr.md`).
 
-### Agent runtime facts (post-ADR-0005)
+### Agent runtime facts (the Rust tree)
 
-- The LLM surface is the **Vibe CLI** with project profiles in `.vibe/agents/`
-  (default dev model `deepseek-v4-1-flash-1017` — open-weight, Mistral-hosted,
-  1M window, max thinking; PO directive since 2026-12-09, superseding
-  `zai-glm-5-3`, which stays as a config row)
-  alias; `thinking = "high"`
-  for dev/pack-authoring — the highest level mistral-large-4 supports — and
-  `"low"` pinned on the `sensing` profile to keep the machine loop cheap). Machine-driven LLM calls go through pydantic-ai
-  (`src/facty/sensing.py`), not the CLI; the `vibe -p` fallback backend does
-  read the project `.vibe/config.toml` (`--trust`, cwd=repo root) — the file is
-  shared by design, so keep it to runtime-safe settings (models/providers/
-  agents; secrets stay in `~/.vibe/.env`). One `[[models]]` entry: `name =
-  "mistral-large-4-0"` with `thinking = "high"`,
-  `max_context_length = 1048576`, `auto_compact_threshold = 880000` (the API
-  serves 1,048,576 — live-verified against `/v1/models`; see deps-log). Keying
-  the single row on the canonical id means old resumed sessions (pinned to
-  Mistral's routed alias `mistral-large-4-0-3`, a catalogue alias of this row)
-  resolve to the same limits — see deps-log "session resume pins".
-  Machine loops don't read this file: pydantic-ai gets model + thinking from
-  code (`FACTY_MODEL`, `FACTY_THINKING=low` in `src/facty/sensing.py`); only the
-  `vibe -p` fallback uses it, via the `sensing` profile (`thinking = "low"`). Pack-factory agent
-  runs (decision / coding roles) are being ported from gondolin/pi to
-  Vibe-in-SmolVM — T9 in docs/CLEANROOM-METHOD.md.
+- **Two ways the model is reached, and they never share a code path.** Machine
+  sensing and proposing go through `crates/facty-gate/src/sense.rs`: one `ureq`
+  client, `POST https://api.mistral.ai/v1/chat/completions`, `temperature 0`,
+  `reasoning_effort: max`, a token budget that climbs 8k → 16k → 32k → 64k over
+  two rounds, and every answer cached under `sha256("<backend>|text|<prompt>")`
+  so a replay costs nothing. The knobs are `FACTY_MODEL` (default
+  `deepseek-v4-1-flash-1017`), `FACTY_SENSE=live` to fetch a miss, and
+  `FACTY_SENSE_BACKEND` (default `pydantic` — it namespaces the existing cache
+  keys, and nothing Python runs). A miss without `--live` is `unproven`, never a
+  guess.
+- **Proposing is the same client.** `facty-gate::propose` puts a task, a shape and
+  the evidence into one prompt, reads the reply through the same cache, and hands
+  it to the engine to accept or refuse (`facty strategy propose-slices`,
+  ADR-0026). The engine is the judge; the model only offers.
+- **Agent work is a harness, not a library call.** `facty run` loops
+  `scripts/vibe-harness.sh`, which invokes the Vibe CLI (`vibe -p --trust
+  --approval-policy … --max-turns …`) in the slice's worktree. The model comes
+  from `VIBE_ACTIVE_MODEL`, set from `active_model` in `.vibe/config.toml`
+  (currently `deepseek-v4-1-flash-1017`; there is no `--active-model` flag).
+  `scripts/vibe-guard.sh` denies push, commit, reset, `worktree add` and `rm -rf`
+  through a `pre_tool` hook, so a loop cannot publish.
+- **`.vibe/config.toml` is shared on purpose.** The CLI, the harness and a person
+  at a terminal read the same file, so keep it to runtime-safe settings (models,
+  providers, agent profiles; secrets stay in `~/.vibe/.env`). Several `[[models]]`
+  rows are kept: the project `active_model` is `deepseek-v4-1-flash-1017`
+  (open-weight, Mistral-hosted, 1M window, max thinking, the PO's directive of
+  2026-12-09), and `mistral-large-4-0` stays because agent profiles pin it.
+- Pack-factory agent runs (decision and coding roles) run Vibe in SmolVM — T9 in
+  `docs/CLEANROOM-METHOD.md`.
 - Audit entry shape (appended per run, success or failure):
   `{timestamp, type:"agent-run", role, phase, task, model, thinking, runtime, exit_code, duration_s}`.
 
-## Environment quirks (sandboxed pi sessions on this host)
+## Environment quirks (sandboxed agent sessions on this host)
 
 - **git fails on global config**: the sandbox blocks `~/.gitconfig`. Use
   `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git ...`.
@@ -506,10 +527,10 @@ Cross-link liberally; ADRs record any significant tradeoff (template:
 | [docs/GITHUB-GATES.md](docs/GITHUB-GATES.md) | Workflow wiring, CODEOWNERS, branch protection |
 | [docs/USE-CASES.md](docs/USE-CASES.md) | Multi-tenant client isolation scenarios |
 | [docs/INVESTIGATION-TYPES.md](docs/INVESTIGATION-TYPES.md) | The seven judgement-driven investigation families + the case-prefix convention |
-| [docs/PROVIDERS.md](docs/PROVIDERS.md) | Custom LLM providers — contemplated design (config, auth flow, workbench UI) |
+| [docs/PROVIDERS.md](docs/PROVIDERS.md) | Custom LLM providers — what the code does today, then the contemplated design (config, auth flow, workbench UI) |
 | [docs/adr/](docs/adr/) | Decision records (start at ADR-0001; ADR-0001's gondolin session rules retired by ADR-0005) |
 | [ADR-0024](docs/adr/0024-a-judgement-is-claims-and-falsifiers.md) | How a judgement is written: claims, falsifiers, survivors; `unproven` is a verdict |
-| [docs/adr/0005-cleanroom-stack-replaces-poc.md](docs/adr/0005-cleanroom-stack-replaces-poc.md) | ADR-0005: cleanroom stack (TerminusDB + SmolVM + Vibe CLI + pydantic-ai) is primary |
+| [docs/adr/0005-cleanroom-stack-replaces-poc.md](docs/adr/0005-cleanroom-stack-replaces-poc.md) | ADR-0005: the cleanroom stack (SmolVM + Vibe CLI), with an update block recording where the Rust port landed |
 | [docs/CLEANROOM-METHOD.md](docs/CLEANROOM-METHOD.md) | methodology → cleanroom mapping + triage of not-yet-native reasoning patterns (T1–T10) |
 | [docs/research/stack-survey.md](docs/research/stack-survey.md) | backend survey + cleanroom proposal |
 | [docs/research/deps-log.md](docs/research/deps-log.md) | dependency docs log (rule 8): versions, what was read, live-verified divergences |

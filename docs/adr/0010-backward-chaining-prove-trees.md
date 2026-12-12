@@ -27,3 +27,12 @@ model needed); both are swappable via `FACTY_EMBED_MODEL` / schema metadata.
 - `facty prove` closes the backward-chaining gap; verified live on the demo case
   and by unit tests (fact leaf, 2-step rule chain, unprovable → exit 1).
 - Determinism unchanged: prove is pure WOQL over committed graph data.
+
+## Update (2026-12-12)
+
+The row above that names pydantic-ai describes the Python implementation. In the
+Rust tree the induction side is one `ureq` client in
+`crates/facty-gate/src/sense.rs`, with the same cache contract, and a proposer
+built on it (`facty-gate::propose`, ADR-0026). The rest of the decision — induction
+only, never in the verdict path, model choice as an env knob — is unchanged and is
+what the engine's purity test enforces.

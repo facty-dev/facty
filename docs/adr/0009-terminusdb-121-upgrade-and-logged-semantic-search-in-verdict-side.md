@@ -1,6 +1,6 @@
 # ADR-0009 — TerminusDB 12.1.0-rc2 upgrade; semantic search on the deterministic side (logged)
 
-**Status:** accepted (2026-11-06, PO approved an RC)
+**Status:** superseded by [ADR-0019](0019-git-system-of-record-ladybug-query-view.md) (2026-12-12) — the TerminusDB upgrade it plans was overtaken by the move to git + LadybugDB. Accepted 2026-11-06.
 **Related:** [ADR-0008](0008-sensing-side-rag-and-perf.md), [ADR-0007](0007-case-lifecycle-ingest-codemode.md)
 
 ## Decisions
@@ -46,3 +46,10 @@
   trace-only unless a constraint uses them — effectiveness claim is empirical
   and auditable via the trace; native VectorLink deferred until an embedding
   provider is in the allow-list.
+
+## Update (2026-12-12)
+
+Nothing here was executed. ADR-0019 replaced TerminusDB with git as the system of
+record and LadybugDB as the query view, so the 1.2.1 upgrade stopped being on the
+path. The page stays as the record of what the upgrade would have involved, and as
+the reason the substrate question was asked at all.

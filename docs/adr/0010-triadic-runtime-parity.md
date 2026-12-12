@@ -1,7 +1,7 @@
 # ADR-0010 — the triadic runtime: harness + Dagster + TerminusDB glued through MCP, with surface and loop parity
 
 **Date:** 2026-11-17
-**Status:** proposed (PO-directed)
+**Status:** proposed (PO-directed), never built — superseded in practice by the CLI, the MCP server and `facty run` (update below, 2026-12-12)
 **Related:** [ADR-0003](0003-detective-dss-neurosymbolic-core.md) (invariants — unchanged),
 [ADR-0005](0005-cleanroom-stack-replaces-poc.md) (cleanroom stack),
 [ADR-0006](0006-bundle-trust-spine.md) (signed bundles/config as docs),
@@ -210,3 +210,23 @@ alternative to the Strom/label tiers.
 - docs.dagster.io: Dagster Pipes, instance config (`dagster.yaml`), deployment
   (local/Docker/K8s helm/gRPC/Cloud); PyPI `dagster-mcp`.
 - terminusdb.com: ai-agent-setup, WOQL/Datalog docs, version control docs.
+
+## Update (2026-12-12): not built, and what stands instead
+
+The triadic runtime never shipped. Its three planes went three other ways.
+
+- **The harness plane** is the Vibe CLI, driven by `facty run` through
+  `scripts/vibe-harness.sh`. It is not a service, and the engine is not behind it:
+  the loop is a bounded command invocation per attempt.
+- **The evidence plane** is `facty adopt` (induce the ontology from a repository)
+  and `facty-gate`'s sensing of a diff. Dagster was never added; the pipeline
+  config it needed is now the step config on a case branch, which the turn
+  dispatcher will read when `facty turn` is ported (roadmap).
+- **The store plane** is git plus LadybugDB (ADR-0019), not TerminusDB. The
+  `facty serve` this ADR leaned on was never built; the dashboard in
+  `crates/facty-serve` is a client of artifacts, and Postgres holds only its
+  projection (ADR-0025).
+
+The parity invariant is the part that survived: one ops registry
+(`crates/facty-cli/src/ops.rs`) declares every operation once, the CLI dispatches
+it, `facty mcp` publishes it, and `tests/ops_parity.rs` checks both directions.

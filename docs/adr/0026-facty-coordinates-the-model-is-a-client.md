@@ -57,7 +57,17 @@ needs a framework.**
    releases); whether it is worth the churn is answered by that replay, not by
    its download count.
 
-6. **A crate is adopted only when it beats the loop on evidence.** The criteria,
+6. **Structured output is a reason for our own client, not for a framework.**
+   The harness exposes no schema-constrained generation: `vibe --help` lists 23
+   options and none of them constrains the reply (`--output json` is the
+   harness's own event stream, not the model's document). So a call whose answer
+   must match a shape facty owns goes through `facty-gate/src/sense.rs`, which
+   now asks for `response_format: {"type": "json_object"}` and still validates
+   the keys it needs. Measured 2026-12-12: the provider honours the flag, and
+   three proposals came back as one clean object that the tree accepted without
+   a repair round. A framework would sit on top of exactly that call.
+
+7. **A crate is adopted only when it beats the loop on evidence.** The criteria,
    in order: it replays from a disk cache with no network; it validates typed
    output against a schema facty defines; it can be kept out of the verdict path;
    and it wins the same slice twice — once on facty's loop, once on its — on
@@ -76,5 +86,12 @@ needs a framework.**
   analogue that is not yet built: the benchmark corpus plus the sensing cache
   can measure a prompt change, and nothing optimises one. That is a later
   experiment, and it is a measurement rather than a dependency.
+- **Where a typed call should live, in order.** Agentic work that needs tools and
+  a worktree is the harness's job, and the harness stays. A question whose reply
+  must be a document is `facty-gate::propose`'s job, cached and replayable. A
+  caller that wants the result as data gets `Judged` as JSON
+  (`facty strategy propose-slices --json`), which is the shape an MCP tool would
+  return — `ost_propose_slices` stays `mcp: false` until the spend policy is
+  settled, because a model calling it spends another model's budget.
 - The provider shim is a slice of its own. Until it lands, a second provider
   means editing `sense.rs`, and this ADR says so rather than implying otherwise.

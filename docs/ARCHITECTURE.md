@@ -1,96 +1,95 @@
-# Architecture — Facty on SmolVM (ADR-0005)
+# Architecture — one binary, three stores, two surfaces
 
-> The gondolin/pi isolation model this page used to describe is retired
-> (ADR-0005, 2026-10-30): `gondolin/`, `scripts/vm-session.sh`, and
-> `scripts/agent-pi.sh` are deleted. ADR-0001's socket-path-only rule is
-> superseded accordingly. The pack-factory agents port to Vibe-in-SmolVM (T9,
-> docs/CLEANROOM-METHOD.md).
+> **Status:** describes the tree as it is on 2026-12-12. The gondolin/pi isolation
+> model this page once described is retired (ADR-0005); so are TerminusDB, Dagster
+> and pydantic-ai (ADR-0019 and the Rust port). The triadic runtime (ADR-0010) was
+> proposed and never built. What shipped is below, and the last section says what
+> did not.
 
-## The model
+## The shape
 
 ```
-┌────────────────────────────── HOST ──────────────────────────────┐
-│                                                                    │
-│  User's terminal            SmolVM machine (one OCI image)        │
-│  ┌────────────────────┐    ┌──────────────────────────────────┐  │
-│  │ docker build -t    │    │ rootfs: Alpine + python3.14 +    │  │
-│  │   facty .          │───►│   facty (src/facty) + vibe CLI   │  │
-│  │ docker save facty  │    │ + terminusdb-server (in-VM)      │  │
-│  │   | smolvm machine │    │                                  │  │
-│  │   run --net --image│    │ /workspace = repo (rw, mounted)  │  │
-│  │   - -- bash        │    │ guest env: MISTRAL_API_KEY =     │  │
-│  └────────────────────┘    │   <placeholder> (host-secret —   │  │
-│                             │   OPEN ITEM, see ADR-0005)       │  │
-│  real MISTRAL_API_KEY       │ egress: api.mistral.ai,          │  │
-│  (host-side only) ─────────►│   registry.npmjs.org,            │  │
-│                             │   api.uprelic.com (allow-list;   │  │
-│                             │   no web search — sensitive data)│  │
-│                             └──────────────────────────────────┘  │
+┌──────────────────────────── surfaces ─────────────────────────────┐
+│  `facty <op>` (CLI, ADR-0004)      `facty mcp` (stdio, tools/*)    │
+│  dashboard: crates/facty-serve (Laravel-Rust + Postgres, ADR-0023) │
+│                          │                                        │
+│                   the ops registry                                │
+│        crates/facty-cli/src/ops.rs — one table, two surfaces       │
+└──────────────────────────┬─────────────────────────────────────────┘
+                           ▼
+┌──────────────────────── the binary ───────────────────────────────┐
+│ facty-engine   rules, constraints, claims/falsifiers — no LLM,     │
+│                no clock, no network (tests/purity.rs enforces it)  │
+│ facty-gate     the review gate; sensing + proposing (one HTTP      │
+│                client, one disk cache)                             │
+│ facty-bundle   signed packs (Ed25519)      facty-author  the loop  │
+│ facty-store    git-backed stores            facty-git   worktrees  │
+│ facty-model    the artifact types           facty-forge GitHub API │
+└──────────────────────────┬─────────────────────────────────────────┘
+                           ▼
+┌──────────────────────── the stores ───────────────────────────────┐
+│ git        system of record: cases on branches, strategy/tree.json, │
+│            .facty/reviews/, .facty/runs/ (ADR-0019)                │
+│ LadybugDB  the embedded query view over those artifacts (ADR-0019) │
+│ Postgres   the dashboard's projection: one table per node, one      │
+│            frame per claim, ltree paths, hstore slots (ADR-0025)    │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-- **One SmolVM machine per workspace**, booted from the root `Dockerfile`;
-  persistent machines via `smolvm machine create --net --name facty` +
-  `smolvm machine start` + `smolvm machine exec --name facty -- <cmd>`;
-  one-off: `docker save facty | smolvm machine run --net --image - -- bash`.
-  Branchable/checkpointed micro-VMs replace gondolin sessions.
-- **TerminusDB runs inside the VM** (started by `entrypoint.sh`, storage at
-  `/app/terminusdb/storage`); `compose.yaml` runs the same two processes as
-  plain Docker services for host-side iteration.
-- **Secrets**: host-side placeholder + host proxy substitution (the SmolVM
-  host-secret flag mapping is the open item in ADR-0005). Never log, echo, or
-  read API keys; local dev exports the subscription token from
-  `~/.pi/agent/auth.json` (see AGENTS.md).
-- **Egress allow-list** unchanged: api.mistral.ai + registry.npmjs.org +
-  api.uprelic.com. No web-search tooling — cases handle sensitive data.
-- Engine + CLI: `./facty` → `src/facty` (stdlib-only core; pydantic-ai sensing;
-  Vibe CLI for human-in-the-loop). Persistence/audit = TerminusDB commits
-  (git-for-data), not files.
+The arrow from surfaces to binary is the product claim: the CLI and the MCP server
+call the same functions, so they cannot drift, and `facty ops` prints the table a
+test checks both directions against.
 
-## The triadic runtime (ADR-0010, proposed 2026-11-17)
-
-Inside the same VM, three planes glued through MCP and one op set
-([ADR-0010](adr/0010-triadic-runtime-parity.md)):
+## Where an agent run sits
 
 ```
-┌─ harness plane ─────────────────────────────────────────────┐
-│  Vibe CLI (human surface; any MCP-capable harness later)     │
-│     │ MCP stdio                  │ MCP stdio                 │
-│     ▼                            ▼                           │
-│  terminusdb MCP (built-in)    dagster-mcp (evidence plane)   │
-│     │                            │                           │
-│     └────────► facty serve ◄─────┘  one op set, one          │
-└───────────────────┬─────────────────────────────────────────┘
-                    │ CLI / Web UI / machine loop (pydantic-ai)
-                    ▼ turn dispatcher (reads Step.mode per turn)
-   TerminusDB case branch = system of record (commits, signed
-   config docs); Dagster assets commit via a TDB resource
+facty run EXP-3 ──► scripts/vibe-harness.sh ──► vibe -p (one attempt per turn)
+   │                     │                            │
+   │                     │ brief on stdin             ├─ reads the spec
+   │                     │ cwd = the worktree         ├─ writes source + test
+   │                     └─ VIBE_ACTIVE_MODEL from     └─ runs the tests
+   │                        .vibe/config.toml
+   ├─ stops only when: tests pass, the gate does not refuse, and the diff
+   │  touches the ontology's source and tests
+   └─ records .facty/runs/EXP-3.json + the harness log per attempt
 ```
 
-- **TerminusDB** — store, ontology, WOQL reasoning, audit. Built-in MCP
-  plugin (`builtin_plugins/mcp.pl`, stdio + `POST /api/mcp`).
-- **Dagster** — evidence pipelines as a thin shell over framework-agnostic
-  asset functions; per-case pipeline config is a signed doc on the case
-  branch; TDB commits are the authoritative lineage (Dagster run history is
-  telemetry); `dagster-mcp` stdio in-VM; headless fallback runner = no Dagster.
-- **Parity invariants**: CLI ↔ Web UI (both are clients of `facty serve`);
-  MCP coverage ↔ op set; machine loop ↔ human loop (same interfaces; humans
-  answer `Question` docs as UI questionnaires — slot filling).
-- **Turn modes** per signed step config: `deterministic` (engine only,
-  byte-identical replay) / `ranked` (engine-constrained pick, recorded) /
-  `free` (LLM sensing only). Verdict-path turns are always `deterministic`.
-- **Providers are config**: model aliases → pydantic-ai/Vibe providers; BYO
-  open-weight and local in-VM serving (ollama/llama.cpp/vLLM, zero egress)
-  first-class; non-US hosted via per-deployment egress allow-list +
-  host-secret; US closed models not supported by default (absent from the
-  default allow-list, no special-casing in code).
-- **TrustGraph deferred** (no reasoner, no versioned history — see deps-log
-  2026-11-17); re-evaluate on multi-tenant scale / evidence-mill lineage /
-  decider-tier needs.
+`scripts/vibe-guard.sh` denies push, commit, reset, `worktree add` and `rm -rf`
+through a `pre_tool` hook, so a loop cannot publish. Publishing is
+`--push`/`--open-pr`, and merging is a human act or the `auto-merge` label with a
+`.facty/auto-merge.json` policy file.
+
+## Isolation and secrets, as they actually stand
+
+- **Today:** an agent run is isolated by Vibe's own permission model on the host
+  (approval policy, `outside_workdir`, per-tool allow/deny) plus the guard hook.
+  That is weaker than a VM, and it is what runs.
+- **Pending:** the SmolVM image. The root `Dockerfile`, `compose.yaml` and
+  `entrypoint.sh` were deleted with the Python tree (`b4a62dc`), so no command in
+  this repo builds one. When it returns the shape is one machine per workspace,
+  booted from that image, no docker-in-docker inside, egress on an explicit
+  allow-list (api.mistral.ai, registry.npmjs.org, api.uprelic.com), and the guest
+  sees `MISTRAL_API_KEY=<placeholder>` while the host substitutes the real value
+  (ADR-0005's open item).
+- **Secrets:** never in a log, a file, a commit or a fixture. Local dev reads the
+  subscription token from `~/.pi/agent/auth.json`; a production `MISTRAL_API_KEY`
+  wins over it.
+
+## What did not ship, and what replaced it
+
+| Proposed | Status | What stands instead |
+|---|---|---|
+| gondolin/pi sessions (ADR-0001) | retired, ADR-0005 | Vibe CLI, guarded by a hook |
+| TerminusDB as the store (ADR-0005, ADR-0009) | retired, ADR-0019 | git is the system of record; LadybugDB is the query view |
+| Dagster evidence pipelines (ADR-0010 triadic) | never built | `facty adopt` induces the ontology; the gate senses a diff |
+| pydantic-ai for sensing (ADR-0005) | replaced by Rust | one `ureq` client in `facty-gate/src/sense.rs`, same cache contract |
+| the triadic runtime's `facty serve` | never built | the CLI, the MCP server, and the dashboard in `crates/facty-serve` |
+| turn dispatcher with per-turn `Step.mode` | roadmap | the `facty run` loop plus the ops registry |
+| provider abstraction (rule 11) | policy only | one hardcoded endpoint; the shim is ADR-0026's named experiment |
 
 ## Why socket-path-only mattered (historical, ADR-0001)
 
-Under gondolin's pid-based session GC, sandbox signal failures could delete
-live sessions' registry files; socket-path IPC avoided it. SmolVM machines are
-addressable by name, so the issue does not arise; the rule's spirit (never
-signal foreign processes from a sandbox) still applies.
+Under gondolin's pid-based session GC, sandbox signal failures could delete live
+sessions' registry files; socket-path IPC avoided it. SmolVM machines are
+addressable by name, so the issue does not arise; the rule's spirit (never signal
+foreign processes from a sandbox) still applies.

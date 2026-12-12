@@ -78,7 +78,7 @@ judgement that routes a signal into one of the families above. A future
 ## The demo cases (prefix convention)
 
 Case directories are prefixed with the family, so the type is visible as
-examples accumulate: `engine/cases/<type>-<slug>/`.
+examples accumulate: `cases/<type>-<slug>/` and, when they ship, `bundles/<bundle>/`.
 
 | Case | Family | The story | The verdict |
 |---|---|---|---|
@@ -107,5 +107,5 @@ plus each case's narrative outcome. See each case's `expected.md`.
 - [docs/discovery/verticals.md](discovery/verticals.md) — market tiers
 - [ADR-0003](adr/0003-detective-dss-neurosymbolic-core.md) — the neurosymbolic core
 - [ADR-0004](adr/0004-cli-primary-interface.md) — the `facty` CLI + the retired stdlib-only rule
-- [engine/README.md](../engine/README.md) — the engine + case layout
+- [AGENTS.md](../AGENTS.md) — the case and bundle layout, and the commands that write one
 - [docs/discovery/detective-dss-poc.md](discovery/detective-dss-poc.md) — the PoC plan

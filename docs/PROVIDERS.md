@@ -1,93 +1,103 @@
-# Custom providers — contemplated design (future)
+# Custom providers — what the code does, and the design that follows
 
-**Status:** contemplated — not yet implemented · **Date:** 2026-10-17
-**Inputs:** PO direction (2026-10-17) · [ADR-0004](adr/0004-cli-primary-interface.md) · the workbench auth work (`engine/auth.py`)
+**Status:** contemplated, redesigned for the Rust tree (2026-12-12) · **Inputs:**
+PO direction (2026-10-17) · [ADR-0004](adr/0004-cli-primary-interface.md) ·
+[ADR-0026](adr/0026-facty-coordinates-the-model-is-a-client.md)
 
-**ELI5:** today the workbench signs you into Mistral. Tomorrow you
-should be able to point Facty at **your** provider — your own endpoint,
-your own key, your own OAuth — and everything (the sensing calls, the
-workbench, the demos) just uses it. This note contemplates that design;
-only the seams exist so far.
+**ELI5:** you should be able to point Facty at your own provider — your endpoint,
+your key, a model running on your own machine — and have sensing, proposing and
+the code loop use it. This page says what exists, what a provider has to be, and
+what is deliberately not built.
 
-## What exists today (the seams)
+The earlier version of this page described `engine/sensing.py`, `engine/auth.py`,
+an `.mjs` OAuth driver and a terminal workbench with a key binding for a provider
+picker. All of that went with the Python tree (`b4a62dc`). The intent survives;
+the file names do not.
 
-- **Sensing** (`engine/sensing.py`): `FACTY_PROVIDER` / `FACTY_MODEL`
-  env overrides flow into the pi invocation
-  (`pi -p --provider <id> --model <model>`). Any provider pi knows
-  works today, with no further code.
-- **Auth** (`engine/auth.py`): `auth.status(provider=…)` reads any
-  provider's entry from pi's auth storage — presence + expiry, never
-  token values.
-- **The OAuth driver** (`engine/mistral-oauth-login.mjs`) already takes
-  the OAuth module's path as an argument; it is Mistral-specific only
-  in the export it calls (`createMistralOAuth`).
+## What exists today
 
-## The goal
+One endpoint, one cache, one knob.
 
-Other users configure their own providers; the workbench and the
-sensing path use them. A "provider" is anything pi can talk to: an
-API-key provider (OpenAI-compatible, Anthropic, a custom endpoint) or
-an OAuth/subscription provider registered by a pi extension.
+| Piece | Where | Behaviour |
+|---|---|---|
+| HTTP client | `crates/facty-gate/src/sense.rs` | `POST https://api.mistral.ai/v1/chat/completions`, `temperature 0`, `reasoning_effort: max`, token budget climbing 8k → 16k → 32k → 64k over two rounds |
+| Model | `FACTY_MODEL` | Default `deepseek-v4-1-flash-1017`; the id goes in the request body, so any model that endpoint serves works |
+| Cache key | `sha256("<backend>|text|<prompt>")` | `FACTY_SENSE_BACKEND` (default `pydantic`, a name that only namespaces existing keys) and the prompt. **The model id is not in the key** |
+| Live or replay | `FACTY_SENSE=live` | A miss without it is `unproven`, never a guess |
+| JSON mode | `SenseCache::json()` | `response_format: {"type": "json_object"}` on the `propose` path only. The harness has no equivalent (`vibe --help` constrains nothing), which is why this call is ours |
+| Harness | `scripts/vibe-harness.sh` | `VIBE_ACTIVE_MODEL`, set from `active_model` in `.vibe/config.toml` |
 
-## Where the config lives (future)
+So "switch provider" today means: edit Rust, add the host to the egress
+allow-list, set a key. What the client already gives you that the harness does
+not is a **typed reply**: JSON mode on the proposing path, a key validator, and a
+pinned answer that replays. That is a code change, which contradicts the policy in
+AGENTS.md rule 11 (open weights first, BYO and local serving first-class, US
+closed models not a support target).
 
-`~/.facty/providers.json` — machine-local, gitignored, and it **holds
-no secrets** (it references env vars and pi's auth storage):
+**The cache key is the subtle part.** It covers the backend name and the prompt,
+not the model. Point the tree at a different model and a replay will serve the old
+model's answer under the same key. Any provider design has to put the provider and
+the model into the key, or replay stops meaning what it claims.
+
+## What a provider has to be
+
+1. **A base URL, a model id, and a key from the environment.** Nothing reads a key
+   out of a config file, and nothing writes one there.
+2. **In the cache key.** `provider|model|text|prompt`, so a verdict replayed under
+   one provider cannot be attributed to another.
+3. **On the egress allow-list**, per deployment. The VM's list is in AGENTS.md
+   rule 2; a local server on `localhost` needs no list at all, which is why local
+   serving is the maximum-sovereignty option.
+4. **Optional, never required.** A repository with no provider config keeps using
+   the default endpoint, and the CLI never asks a question it can answer.
+
+## The config, when it lands
+
+`~/.facty/providers.json` — machine-local, gitignored, no secrets in it:
 
 ```json
 {
-  "active": "mistral-subscription",
+  "active": "local",
   "providers": [
-    { "id": "mistral-subscription", "name": "Mistral subscription",
-      "type": "oauth-extension", "model": "mistral-large-4",
-      "oauth": { "module": "git/github.com/5omeOtherGuy/pi-mistral-subscription/src/mistral-oauth.ts",
-                 "export": "createMistralOAuth" } },
+    { "id": "local", "name": "llama.cpp on this machine",
+      "baseUrl": "http://127.0.0.1:8080/v1", "model": "qwen3-coder-30b" },
     { "id": "my-endpoint", "name": "My endpoint", "type": "api_key",
       "baseUrl": "https://llm.example.com/v1", "model": "my-model",
-      "auth": { "env": "MY_ENDPOINT_KEY" } }
+      "keyEnv": "MY_ENDPOINT_KEY" }
   ]
 }
 ```
 
-## How credentials flow (the posture is unchanged)
+`FACTY_PROVIDER=<id>` overrides `active` for one command, which is how a script
+asks the same question of two providers.
 
-- **pi's auth storage (`~/.pi/agent/auth.json`) stays THE credential
-  store.** The extension writes there; our `_store_credential` writes
-  there — verified end-to-end (pi consumed a credential written by our
-  code in a real call).
-- **API-key providers**: the key comes from an env var or pi's stored
-  auth — never from our config file, never logged.
-- **OAuth providers**: the browser flow per provider — today's
-  mistral-subscription flow, generalized (the driver gets the module
-  path + the export name).
-- **The engine never sees a key.** The isolation posture (pi owns the
-  credential; the engine process never does) is untouched.
+## The experiment that decides the shape
 
-## Workbench UI (future, not built)
+ADR-0026 names it: two providers behind one small trait of facty's own, the pinned
+corpus replayed through both, and the verdicts compared. Three outcomes are
+possible and all of them are useful — the verdicts agree (the shim is enough), they
+disagree (the model is part of the artifact and the cache key must say so), or the
+replay cannot be made to work for one provider (that provider is out).
 
-- The left column's auth section becomes a **provider list**: each
-  provider shows its status (authenticated + expiry, or "set
-  `MY_ENDPOINT_KEY`") and an action — browser sign-in for OAuth
-  providers, a paste-key modal for API-key providers (stored via pi's
-  auth storage).
-- The `a` key / command palette gain **Manage providers…**
-  (add / edit / remove / set active).
-- The active provider drives the sensing calls (the `FACTY_PROVIDER`
-  seam) and the model picker.
+`rig` (0.48.0-rc.1, 20+ providers behind one interface) is the crate to weigh
+against writing that trait: it is the only surveyed candidate with a release this
+month, and it is pre-1.0 with breaking releases. The criteria are in ADR-0026;
+download counts are not one of them.
 
-## Deliberately not done yet
+## Deliberately not done
 
-- the providers config file + loader
-- the provider-list UI, the paste-key modal, per-provider model pickers
-- the per-provider OAuth driver generalization (export-name parameter)
-
-## Migration
-
-`mistral-subscription` becomes the first entry in the future config.
-Nothing existing breaks: the env seams default to today's behavior.
+- the providers config file and loader
+- the provider/model cache-key change (it invalidates the pinned corpus once, on
+  purpose)
+- a provider-picker UI, in the dashboard or anywhere else
+- an OAuth flow of our own: an API key from the environment covers local serving
+  and every OpenAI-compatible endpoint, which is the whole target
 
 ## See also
 
-- [ADR-0004](adr/0004-cli-primary-interface.md) — the `facty` CLI + the retired stdlib-only rule
-- [engine/README.md](../engine/README.md) — workbench authentication
-- [ADR-0003](adr/0003-detective-dss-neurosymbolic-core.md) — the neurosymbolic core (the isolation posture)
+- [ADR-0026](adr/0026-facty-coordinates-the-model-is-a-client.md) — why facty
+  coordinates and the model is a client, with the adoption criteria
+- [ADR-0003](adr/0003-detective-dss-neurosymbolic-core.md) — the neurosymbolic
+  core and the isolation posture
+- [docs/research/deps-log.md](research/deps-log.md) — the framework survey, with
+  versions and dates
