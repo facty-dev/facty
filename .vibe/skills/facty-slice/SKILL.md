@@ -231,9 +231,11 @@ Three things the CLI offers that a headless run does not:
   not stop at approval prompts for MCP calls either — the boundary is the hooks
   and the gate, exactly as in a run. In a checkout without that line the default
   is `accept-edits`: a file edit proceeds and a tool call asks first.
-  `scripts/vibe-guard.sh` refuses `git push`, `git commit`, `git reset --hard`, a
-  second `git worktree add` and `rm -rf /` through `sh -c` — wire it with
-  `scripts/vibe-guard-hooks.toml` when you want the publishing walls a run has.
+  `scripts/vibe-guard.sh` keeps the decisions that belong to a person: `gh pr
+  merge`, `git reset --hard`, a second `git worktree add` and `rm -rf /` are
+  refused, including through `sh -c`. Pushing the branch, committing and opening
+  a pull request are allowed — that is the work. Wire it with
+  `scripts/vibe-guard-hooks.toml` when you want a run's walls in a session.
 
 ## When a run is stuck, and you want it in your hands
 

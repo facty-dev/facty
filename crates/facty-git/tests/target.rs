@@ -135,3 +135,26 @@ fn a_branch_pushes_to_a_remote_and_sets_its_upstream() {
         "the branch reached the remote: {log}"
     );
 }
+
+/// A green run must not fail at its last step because somebody else wrote the
+/// commit it was going to write. A run whose agent committed already leaves a
+/// clean tree, and `commit_all` is a no-op rather than an error.
+#[test]
+fn committing_a_clean_tree_is_not_a_failure() {
+    let dir = std::env::temp_dir().join(format!("facty-git-clean-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch");
+    facty_git::run(&dir, &["init", "-q"]).expect("init");
+    std::fs::write(dir.join("a.txt"), "one\n").expect("write");
+    facty_git::commit_all(&dir, "first").expect("the first commit");
+    let head = facty_git::run(&dir, &["rev-parse", "HEAD"]).expect("head");
+
+    facty_git::commit_all(&dir, "nothing to do").expect("a clean tree is not an error");
+
+    assert_eq!(
+        facty_git::run(&dir, &["rev-parse", "HEAD"]).expect("head"),
+        head,
+        "a no-op commit leaves HEAD where it was"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

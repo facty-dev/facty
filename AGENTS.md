@@ -510,8 +510,11 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   --approval-policy … --max-turns …`) in the slice's worktree. The model comes
   from `VIBE_ACTIVE_MODEL`, set from `active_model` in `.vibe/config.toml`
   (currently `deepseek-v4-1-flash-1017`; there is no `--active-model` flag).
-  `scripts/vibe-guard.sh` denies push, commit, reset, `worktree add` and `rm -rf`
-  through a `pre_tool` hook, so a loop cannot publish.
+  `scripts/vibe-guard.sh` denies `gh pr merge`, `git reset --hard`, `worktree add`
+  and `rm -rf` through a `pre_tool` hook. Pushing the run's branch, committing and
+  opening a pull request are allowed: that is the loop's work, and a run that
+  cannot push cannot watch its own CI. Merging stays a person's decision (or the
+  auto-merge policy's).
 - **`.vibe/config.toml` is shared on purpose.** The CLI, the harness and a person
   at a terminal read the same file, so keep it to runtime-safe settings (models,
   providers, agent profiles; secrets stay in `~/.vibe/.env`). Several `[[models]]`

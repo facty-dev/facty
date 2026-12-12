@@ -75,6 +75,12 @@ pub fn init(dir: &Path) -> Result<(), GitError> {
 /// Stage everything and commit with the factory identity.
 pub fn commit_all(dir: &Path, message: &str) -> Result<(), GitError> {
     run(dir, &["add", "-A"])?;
+    // A tree with nothing to stage is not a failure. An agent working inside the
+    // run may have committed already, and a green run must not fail at the last
+    // step because somebody else wrote the commit it was going to write.
+    if status_porcelain(dir)?.trim().is_empty() {
+        return Ok(());
+    }
     run_as_author(dir, &["commit", "-m", message]).map(|_| ())
 }
 

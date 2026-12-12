@@ -74,8 +74,10 @@ needs a framework.**
    bootstrapping an ontology) spends its context on the task; a bounded question
    with a shape belongs to facty's client, which answers it once, validates it
    against the tree, and pins the answer so the next turn is free. The rule the
-   registry enforces is therefore not "no spending": it is no publishing, no
-   merging, no unbounded loop. A harness that has the typed tools gets a cheaper
+   registry enforces is therefore not "no spending": it is no merging, no
+   rewriting history, no unbounded loop. Publishing a branch is the loop's work —
+   a run that cannot push cannot watch its own CI — and the merge stays where the
+   gate and a person (or the auto-merge policy) decide it. A harness that has the typed tools gets a cheaper
    path to the same question, and the tree still decides.
 
 8. **A crate is adopted only when it beats the loop on evidence.** The criteria,
