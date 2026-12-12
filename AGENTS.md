@@ -231,7 +231,7 @@ every write), and the relational projection of it in the dashboard
 # turns that into a `pre_tool` denial rather than an instruction.
 # `scripts/vibe-harness.sh` assembles the agent's prompt from the brief. Vibe's
 # `/goal` is Unified Harness only and not available in `-p`, so the durable goal
-# is the outer loop: the brief states "done", `--max-turns` bounds one attempt,
+# is the outer loop: the brief states "done", `--max-turns` is a circuit breaker on one attempt,
 # and `facty run` calls the harness again with the new failure output. `--print-prompt`
 # prints what the agent would be told, without starting one.
 ./facty senses pmat --repo <dir> [--out f]  # deterministic sensing: complexity + debt facts

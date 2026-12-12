@@ -151,6 +151,11 @@ An unattended run has two loops, and it helps to know which one you are in.
 - **Inside one attempt** you are the inner loop. Keep working until the stopping
   condition holds; do not stop to ask, and do not stop because the first attempt
   failed. Read the failure output, change the code, run the tests again.
+- **The turn limit is a circuit breaker, not a budget.** It exists to stop a
+  runaway loop, so it is not a reason to hurry or to wrap up half-done. What it
+  does forbid is spending it twice on the same action: if two tries produce the
+  same output, the third has to change something — a smaller step, a different
+  read of the failure, or a report that says what blocked you.
 - **Across attempts** the outer loop is `facty run`: it re-invokes the harness
   with the new failure output, and it stops on attempts or on rounds that change
   nothing. Your session's own goal facility, where the app offers one, can hold

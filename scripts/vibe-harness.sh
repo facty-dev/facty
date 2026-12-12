@@ -6,9 +6,7 @@
 #           that carries the brief plus the stopping condition, and lets it
 #           work until the repository's own tests pass or it runs out of turns.
 # Usage   : ./scripts/vibe-harness.sh [--print-prompt] [-- extra vibe flags]
-# Env     : VIBE_HARNESS_TURNS   assistant turns to allow (default 40; 12 was
-#                                measured too low — the agent spends the first
-#                                several orienting — and 16 is the floor)
+# Env     : VIBE_HARNESS_TURNS   assistant turns to allow (default 64)
 #           VIBE_HARNESS_POLICY  approval policy (default auto-approve)
 #
 # Why auto-approve here. A headless run has nobody to answer an approval
@@ -35,10 +33,19 @@
 # Why not `/goal`: Vibe's durable goal command is Unified Harness only and is
 # documented as unavailable in programmatic mode (`vibe -p`), which is what an
 # unattended harness has to use. The durable goal here is the *outer* loop: the
-# brief says what "done" is, `--max-turns` bounds one attempt, and `facty run`
-# re-invokes the harness with the new failure output when an attempt falls
-# short. Two loops, each with a named stopping condition, instead of one loop
-# hoping the agent decides to continue.
+# brief says what "done" is, `--max-turns` is a circuit breaker on one attempt,
+# and `facty run` re-invokes the harness with the new failure output when an
+# attempt falls short. Two loops, each with a named stopping condition, instead
+# of one loop hoping the agent decides to continue.
+#
+# The turn count is not a budget. Exploring a repository, reading a spec and
+# getting a test green can take many turns, and a limit that cuts that short
+# buys nothing: the outer loop already bounds the run, the gate judges the diff,
+# and a loop that is going nowhere changes nothing (which `facty run` detects as
+# stalled). 64 exists to stop the rare runaway — a model retrying the same broken
+# command until the budget burns — not to ration thinking. Measured on this repo:
+# 12 was too low (the first several turns go on orienting), 16 is the floor for a
+# small slice, and a real one has used more than 30.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,7 +55,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # project skill would never be discovered there.
 SKILL="$PROJECT_DIR/.vibe/skills/facty-slice/SKILL.md"
 
-TURNS="${VIBE_HARNESS_TURNS:-40}"
+TURNS="${VIBE_HARNESS_TURNS:-64}"
 POLICY="${VIBE_HARNESS_POLICY:-auto-approve}"
 MODEL="${VIBE_HARNESS_MODEL:-}"
 # A run happens in the target repository, which usually has no `.vibe/config.toml`
