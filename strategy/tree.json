@@ -79,6 +79,24 @@
       "stage": "spike",
       "statement": "a bet and a slice enter through the MCP tool surface",
       "status": "planned"
+    },
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-5",
+      "journey": "run facty strategy interview on an empty checkout, answer the questions, read the tree back",
+      "mode": "diverge",
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-1",
+      "stage": "spike",
+      "statement": "a newcomer is walked through the tree by an interview, widening then choosing at each layer",
+      "status": "planned"
     }
   ],
   "goal": {

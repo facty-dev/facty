@@ -153,6 +153,7 @@ allowed to say what rather than about which surface is convenient.
 |---|---|---|
 | The dashboard | states the outcome, adds a problem in the words of whoever has it, adds a bet against an existing problem, adds a slice with a signal, attaches evidence, moves a slice's rung, turns the loop | nothing: no handler calls a model, and a proposal only lands as a draft behind a button |
 | The CLI | the same edits, for a person at a terminal or a script | n/a |
+| `facty strategy interview` | is asked, one question at a time: the outcome, then every problem, then a bet on one of them, then a slice with a signal — widen, choose, widen, choose | nothing; it is a person answering, and each answer is written through the same model methods as the forms |
 | `facty mcp` in a harness | — | adds a bet, adds a slice, attaches evidence, derives a spec, evaluates a signal; the tool list in `ops.rs` is what decides |
 | An import | a tree that already exists elsewhere | nothing |
 
@@ -161,6 +162,13 @@ person, which is why `ost_goal_create` and `ost_opportunity_create` are
 `mcp: false` in the registry. A bet or a slice a model proposes is judged by
 the tree before anyone sees it, and the pass signal decides, so those two are
 safe to expose. That is the same rule the gate follows for changesets.
+
+The interview is the answer to "most people have not heard of an OST": a blank
+form asks for a tree, and a conversation asks the questions a discovery
+interview asks. It follows the same divergence-then-convergence as the slice
+ladder — many problems then one worth a bet, many bets then one to try — and it
+writes as it goes, so stopping halfway leaves a valid tree rather than a
+transcript.
 
 Two gaps remain, and both are about typing rather than thinking. **There is no
 edit.** A statement cannot be corrected from any surface: the store has

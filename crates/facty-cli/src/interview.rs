@@ -1,0 +1,191 @@
+//! The OST interview: a spiral through outcome, problems, bets and slices.
+//!
+//! Most people who are asked to write an opportunity solution tree have never
+//! heard of one, and a blank form is the worst possible help. This asks the
+//! questions a good discovery interview asks, in the order the thinking goes —
+//! widen, then choose, at each layer — and writes the tree as it goes, so an
+//! interview that stops halfway leaves a valid tree rather than a transcript.
+//!
+//! Diverge then converge, three times: many problems, one worth working on;
+//! many bets, one to try; many slices, one to run first. That is the same
+//! divergence/convergence the slice ladder names, one level up.
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+use facty_model::ost::{OpportunityStatus, OstTree, PassSignal};
+use facty_store::strategy::StrategyStore;
+
+/// One question at a time, in the words a person answers in.
+struct Ask<'a> {
+    input: std::io::StdinLock<'a>,
+    out: std::io::Stdout,
+}
+
+impl<'a> Ask<'a> {
+    fn new(input: std::io::StdinLock<'a>) -> Self {
+        Ask {
+            input,
+            out: std::io::stdout(),
+        }
+    }
+
+    fn say(&mut self, line: &str) {
+        let _ = writeln!(self.out, "{line}");
+        let _ = self.out.flush();
+    }
+
+    /// An answer, or nothing at the end of input. A blank answer is nothing:
+    /// at a diverge step that ends the list, at a converge step it repeats the
+    /// question rather than guessing.
+    fn line(&mut self) -> Option<String> {
+        let mut buffer = String::new();
+        match self.input.read_line(&mut buffer) {
+            Ok(0) => None,
+            Ok(_) => {
+                let said = buffer.trim().to_string();
+                (!said.is_empty()).then_some(said)
+            }
+            Err(_) => None,
+        }
+    }
+
+    fn needed(&mut self, question: &str) -> Option<String> {
+        self.say(question);
+        self.line()
+    }
+
+    fn pick(&mut self, choices: &[(String, String)]) -> Option<usize> {
+        for (index, (id, statement)) in choices.iter().enumerate() {
+            self.say(&format!("  {}. {}  {}", index + 1, id, statement));
+        }
+        loop {
+            self.say("Which one, by number?");
+            let said = self.line()?;
+            if let Ok(number) = said.parse::<usize>()
+                && number >= 1
+                && number <= choices.len()
+            {
+                return Some(number - 1);
+            }
+            self.say("That number is not one of the choices.");
+        }
+    }
+}
+
+/// Conduct the interview, writing each layer as it is settled.
+pub fn run(root: &Path) -> Result<String, String> {
+    let store = StrategyStore::open(root);
+    let existing = store.load().map_err(|e| e.to_string())?.unwrap_or_default();
+    let stdin = std::io::stdin();
+    let mut ask = Ask::new(stdin.lock());
+
+    ask.say("This asks the questions a discovery interview asks, and writes the tree as you go.");
+    ask.say("At any list, leave the answer empty when you are done adding.");
+
+    // Layer 0: the outcome. One per tree, so an existing one stands.
+    if existing.goal.statement.trim().is_empty() {
+        let statement = ask
+            .needed("In one sentence, what outcome does this project serve?")
+            .ok_or("the interview stopped before it had an outcome")?;
+        let measure = ask.line();
+        let horizon = ask.line();
+        store
+            .edit(|tree| tree.set_goal(&statement, measure, horizon))
+            .map_err(|e| e.to_string())?;
+        ask.say("Stated the outcome.");
+    } else {
+        ask.say(&format!("The outcome stands: {}", existing.goal.statement));
+    }
+
+    // Layer 1, diverge: every problem in the way, in the words of whoever has it.
+    ask.say("");
+    ask.say("Now the problems in the way — one per line, in the words of whoever has them.");
+    let mut problems: Vec<(String, String)> = Vec::new();
+    loop {
+        ask.say("What is in the way? (empty to stop)");
+        let Some(statement) = ask.line() else { break };
+        let id = store
+            .edit(|tree| tree.add_opportunity(&statement, None, OpportunityStatus::Unproven))
+            .map_err(|e| e.to_string())?;
+        ask.say(&format!("  {id}"));
+        problems.push((id, statement));
+    }
+    if problems.is_empty() {
+        // Nothing new: work with the problems already in the tree.
+        problems = existing
+            .opportunities
+            .iter()
+            .map(|opportunity| (opportunity.id.clone(), opportunity.statement.clone()))
+            .collect();
+    }
+    if problems.is_empty() {
+        return Err("a tree needs at least one problem before it can bet on one".into());
+    }
+
+    // Layer 1, converge: one problem is worth working on now.
+    let chosen = ask
+        .pick(&problems)
+        .ok_or("the interview stopped before a problem was chosen")?;
+    let (problem_id, problem_statement) = problems[chosen].clone();
+    ask.say(&format!("Working on {problem_id}: {problem_statement}"));
+
+    // Layer 2, diverge then converge: the bets, and the one to try.
+    ask.say("");
+    ask.say(
+        "Now the bets: what could you do about it? More than one, so the first is not the only.",
+    );
+    let mut bets: Vec<(String, String)> = Vec::new();
+    loop {
+        ask.say("What could you do? (empty to stop)");
+        let Some(statement) = ask.line() else { break };
+        ask.say("What does it bet will change? (empty for none)");
+        let bet = ask.line();
+        let id = store
+            .edit(|tree| tree.add_solution(&problem_id, &statement, bet))
+            .map_err(|e| e.to_string())?;
+        ask.say(&format!("  {id}"));
+        bets.push((id, statement));
+    }
+    if bets.is_empty() {
+        return Err("a problem with no bet is a wish; add at least one".into());
+    }
+    let chosen = ask
+        .pick(&bets)
+        .ok_or("the interview stopped before a bet was chosen")?;
+    let (solution_id, solution_statement) = bets[chosen].clone();
+    ask.say(&format!("Trying {solution_id}: {solution_statement}"));
+
+    // Layer 3: the slices, each with the signal that can fail it.
+    ask.say("");
+    ask.say("Now the slices: the smallest thing a person can walk through and judge.");
+    let mut slices = 0;
+    loop {
+        ask.say("What would you test first? (empty to stop)");
+        let Some(statement) = ask.line() else { break };
+        let journey = ask.line();
+        let measure = ask
+            .needed("What is being measured?")
+            .ok_or("the interview stopped before the slice had a measure")?;
+        let threshold = ask
+            .needed("Passes when? (as in `at most 0`, `at least 0.8`)")
+            .ok_or("the interview stopped before the slice had a threshold")?;
+        let source = ask
+            .needed("Where is that read from? (`reviews:blocked` or `json:report.json#/misses`)")
+            .ok_or("the interview stopped before the slice had a source")?;
+        let signal = PassSignal {
+            measure,
+            threshold: OstTree::parse_threshold(&threshold)?,
+            source,
+        };
+        let id = store
+            .edit(|tree| tree.add_experiment(&solution_id, &statement, journey, signal))
+            .map_err(|e| e.to_string())?;
+        ask.say(&format!("  {id}"));
+        slices += 1;
+    }
+
+    Ok(format!(
+        "The tree is stated: {problem_id}, {solution_id}, and {slices} slice(s). `facty strategy tree` reads it back."
+    ))
+}
