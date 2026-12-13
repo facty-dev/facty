@@ -50,6 +50,7 @@
     "assets/**",
     "demos/**",
     "specs/**",
-    ".agentic/**"
+    ".agentic/**",
+    "scripts/**"
   ]
 }
