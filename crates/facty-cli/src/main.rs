@@ -724,7 +724,73 @@ fn explain(decision: &serde_json::Value) -> String {
     out.join("\n") + "\n"
 }
 
-fn render_review(verdict: &serde_json::Value) -> String {
+/// What the induction sees that the committed ontology does not claim.
+///
+/// A proposal, never an edit. A document that changes what judges every change
+/// is not something a run may rewrite to get itself through the gate; it is a
+/// claim a person accepts, and accepting it is its own signed change.
+fn extend_ontology(repo: &Path, ontology: &Path, changeset: Option<PathBuf>) -> Result<()> {
+    let current: facty_gate::Ontology = serde_json::from_str(
+        &std::fs::read_to_string(ontology)
+            .with_context(|| format!("read {}", ontology.display()))?,
+    )
+    .with_context(|| format!("parse {}", ontology.display()))?;
+    let induced = facty_gate::induce_ontology(repo)
+        .with_context(|| format!("induce an ontology from {}", repo.display()))?;
+    let mut claims = facty_gate::claims_missing(&current, &induced);
+
+    if let Some(path) = changeset {
+        let text =
+            std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let touched = facty_gate::diff_paths(&text);
+        claims.retain(|claim| {
+            claim.covers.is_empty()
+                || touched.iter().any(|path| {
+                    claim
+                        .covers
+                        .iter()
+                        .any(|pattern| facty_gate::glob_match(pattern, path))
+                })
+        });
+    }
+
+    // Only claims with evidence. The induction carries a canned list of common
+    // config patterns, so without this a repository with no Dockerfile is
+    // offered a claim about one — and a proposal nobody can check is worse than
+    // no proposal.
+    let tracked: Vec<String> = facty_git::run(repo, &["ls-files"])
+        .map(|said| said.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    if !tracked.is_empty() {
+        claims.retain(|claim| {
+            claim.covers.is_empty()
+                || claim.covers.iter().any(|pattern| {
+                    tracked
+                        .iter()
+                        .any(|path| facty_gate::glob_match(pattern, path))
+                })
+        });
+    }
+
+    if claims.is_empty() {
+        println!("the ontology states what the repository holds");
+        return Ok(());
+    }
+    println!(
+        "the repository holds {} thing(s) the ontology does not claim:\n",
+        claims.len()
+    );
+    for claim in &claims {
+        println!("- [{}] {}", claim.field, claim.says);
+    }
+    println!(
+        "\nNothing was written. Accepting a claim is an edit to {} and its own signed change.",
+        ontology.display()
+    );
+    Ok(())
+}
+
+fn render_review(verdict: &serde_json::Value, recorded: Option<&std::path::Path>) -> String {
     let mut lines = vec![
         verdict["summary"].as_str().unwrap_or("").to_string(),
         String::new(),
@@ -750,6 +816,43 @@ fn render_review(verdict: &serde_json::Value) -> String {
             ));
         }
     }
+    // What the repository's own induction says about a change like this one.
+    // It explains the verdict; it never joins the reasons, and the note says so
+    // in the comment for the same reason the page does.
+    let explanations = verdict["explanations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !explanations.is_empty() {
+        lines.push(String::new());
+        lines.push("### What this repository already lets through".into());
+        lines.push(String::new());
+        lines.push(
+            "An exemption covers every path in this change. It explains the verdict; it does not decide it."
+                .into(),
+        );
+        lines.push(String::new());
+        for explanation in &explanations {
+            let claim = explanation["claim"].as_str().unwrap_or("");
+            let source = explanation["source"].as_str().unwrap_or("");
+            match source.is_empty() {
+                true => lines.push(format!("- {claim}")),
+                false => lines.push(format!("- {claim} — seen in {source}")),
+            }
+        }
+    }
+
+    // What the verdict cost. A ready verdict that read nothing is the
+    // mechanical layer, and saying so is part of the claim.
+    let calls = verdict["calls"].as_u64().unwrap_or(0);
+    let tokens = verdict["tokens"].as_u64().unwrap_or(0);
+    lines.push(String::new());
+    lines.push(match calls {
+        0 => "_Judged mechanically: no claim needed a model call._".into(),
+        1 => format!("_One claim was read from the model ({tokens} tokens), and is pinned so the same change replays._"),
+        _ => format!("_{calls} claims were read from the model ({tokens} tokens), and are pinned so the same change replays._"),
+    });
+
     // The deterministic trace, folded so the comment stays readable but the
     // reasoning is one click away.
     let trace = verdict["trace"].as_array().cloned().unwrap_or_default();
@@ -764,10 +867,19 @@ fn render_review(verdict: &serde_json::Value) -> String {
         lines.push("</details>".into());
     }
     lines.push(String::new());
-    lines.push(
-        "<sub>Every verdict is a document: the decision is the run artifact, the          ontology it was judged against is committed at `.facty/ontology.json`,          and `facty explain decision.json` replays it without a model.</sub>"
-            .into(),
-    );
+    // Name the document. The footer used to promise an artifact without saying
+    // where it was, which is how a verdict ends up unreadable a week later.
+    let where_it_is = match recorded {
+        Some(path) => format!(
+            "The decision is a document at `{}`; `facty explain {}` replays it without a model.",
+            path.display(),
+            path.display()
+        ),
+        None => "The decision is a document; `facty explain <decision.json>` replays it without a model.".to_string(),
+    };
+    lines.push(format!(
+        "<sub>{where_it_is} The ontology it was judged against is committed at `.facty/ontology.json`.</sub>"
+    ));
     lines.join("\n") + "\n"
 }
 
@@ -896,6 +1008,17 @@ enum OntologyCmd {
         ontology: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Propose the claims the repository holds and the document does not make
+    /// (deterministic induction, nothing written)
+    Extend {
+        #[arg(long)]
+        repo: PathBuf,
+        #[arg(long)]
+        ontology: PathBuf,
+        /// Only the claims that touch these paths (a diff, a list, one per line)
+        #[arg(long)]
+        changeset: Option<PathBuf>,
     },
     /// Propose what a written exemption covers, as path globs (one typed question; nothing written)
     Scope {
@@ -1324,7 +1447,7 @@ fn main() -> Result<()> {
                 });
             match parsed {
                 Ok(value) => {
-                    println!("{}", render_review(&value));
+                    println!("{}", render_review(&value, None));
                     Ok(())
                 }
                 Err(e) => {
@@ -1730,13 +1853,16 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         facty_store::review::ReviewStore::open(&store_root).save(&reviewed, Some(&diff))?;
     eprintln!("recorded {}", record.display());
 
-    println!("{}", render_review(&serde_json::to_value(&decision)?));
+    println!(
+        "{}",
+        render_review(&serde_json::to_value(&decision)?, Some(&record))
+    );
 
     if comment {
         forge.comment(
             &repo,
             number,
-            &render_review(&serde_json::to_value(&decision)?),
+            &render_review(&serde_json::to_value(&decision)?, Some(&record)),
         )?;
         eprintln!("commented on {repo}#{number}");
     }
@@ -1980,6 +2106,11 @@ fn cmd_author(cmd: AuthorCmd) -> Result<()> {
 
 fn cmd_ontology(cmd: OntologyCmd) -> Result<()> {
     match cmd {
+        OntologyCmd::Extend {
+            repo,
+            ontology,
+            changeset,
+        } => extend_ontology(&repo, &ontology, changeset),
         OntologyCmd::Induce { repo, out } => {
             let ontology = induce_ontology(&repo)?;
             let text = serde_json::to_string_pretty(&ontology)?;
@@ -2192,4 +2323,58 @@ fn adopt(args: AdoptArgs) -> Result<()> {
         std::process::exit(2);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    fn decision() -> serde_json::Value {
+        serde_json::json!({
+            "verdict": "ready",
+            "reasons": [],
+            "summary": "Ready: the change is covered.",
+            "checks": [{"rule": "hollow-test", "fired": false, "detail": "1 test file(s), 2 assertion call(s)"}],
+            "trace": ["R1 examined the test files"],
+            "calls": 1,
+            "tokens": 1200,
+            "explanations": [{
+                "claim": "documentation-only changes ship without a test",
+                "source": "facty-dev/facty#12"
+            }]
+        })
+    }
+
+    /// A comment is the only explanation most reviewers will ever read, so it
+    /// carries the exemption that explains the verdict, what the verdict cost,
+    /// and where the document itself is.
+    #[test]
+    fn the_comment_names_the_exemption_the_cost_and_the_document() {
+        let path = std::path::Path::new(".facty/reviews/facty-dev-facty/38/record.json");
+        let said = render_review(&decision(), Some(path));
+
+        assert!(
+            said.contains("What this repository already lets through"),
+            "{said}"
+        );
+        assert!(said.contains("documentation-only changes ship without a test"));
+        assert!(
+            said.contains("One claim was read from the model (1200 tokens)"),
+            "{said}"
+        );
+        assert!(
+            said.contains("reviews/facty-dev-facty/38/record.json"),
+            "the comment says where the document lives: {said}"
+        );
+    }
+
+    #[test]
+    fn a_mechanical_verdict_says_it_read_nothing() {
+        let mut verdict = decision();
+        verdict["calls"] = serde_json::json!(0);
+        let said = render_review(&verdict, None);
+
+        assert!(said.contains("Judged mechanically"), "{said}");
+        assert!(said.contains("facty explain <decision.json>"));
+    }
 }

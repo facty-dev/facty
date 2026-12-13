@@ -190,7 +190,10 @@ pub struct ServedBy {
     pub number: u64,
     pub verdict: String,
     pub tone: &'static str,
+    /// The verdict card in this dashboard.
     pub href: String,
+    /// The pull request on the forge, when the host is one we can link to.
+    pub url: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -529,6 +532,7 @@ fn served_by(experiment: &Experiment, records: &[ReviewRecord]) -> Vec<ServedBy>
                 _ => "warn",
             },
             href: format!("/reviews/{}/{}", record.key(), record.number),
+            url: facty_forge::web::pull_url(&record.repo, record.number),
         })
         .collect();
     serving.sort_by_key(|served| std::cmp::Reverse(served.number));
@@ -949,6 +953,10 @@ pub struct SlicePage {
     pub running: bool,
     /// Where the run's own output goes, when a run is going.
     pub log: Option<String>,
+    /// The `owner/repo` the checkout would open a pull request against, read
+    /// from its origin. Absent means the run cannot ship, and the form says so
+    /// rather than failing after the work is done.
+    pub remote: Option<String>,
     /// The ladder, with this slice's rung marked, so a person can move it.
     pub stages: Vec<StageOption>,
     /// What to do next, in order. Empty means the slice is where it should be.
@@ -989,6 +997,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         solution_id: String::new(),
         spec_path: None,
         spec: None,
+        remote: crate::strategy_actions::repo_slug(root),
         runs: Vec::new(),
         reviews: Vec::new(),
         signal: SignalView {
@@ -1045,7 +1054,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         page.spec = std::fs::read_to_string(root.join(path)).ok();
     }
 
-    let reading = facty_store::signal::read(root, &experiment.pass_signal.source);
+    let reading = facty_store::signal::read(root, id, &experiment.pass_signal.source);
     page.signal = SignalView {
         measure: experiment.pass_signal.measure.clone(),
         threshold: experiment.pass_signal.threshold.wording(),
@@ -1057,9 +1066,12 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
             .map(|value| experiment.pass_signal.threshold.passes(value)),
     };
 
+    // A worktree outlives the run that made it, so its existence alone would
+    // claim a run is going forever. A record is the outcome: once one exists,
+    // the run has finished whatever it left on disk.
     if root.join(".facty/worktrees").join(format!("run-{id}")).exists() {
-        page.running = true;
         page.log = Some(format!("{}/{id}.log", facty_store::run::RUNS));
+        page.running = page.runs.is_empty();
     }
     page.next = next_steps(&page, experiment);
     page

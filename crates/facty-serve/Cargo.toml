@@ -25,6 +25,7 @@ facty-bundle = { path = "../facty-bundle" }
 # Review records are read through the store that writes them, so the dashboard
 # and the gate cannot disagree about the record's shape.
 facty-store = { path = "../facty-store" }
+facty-forge = { path = "../facty-forge" }
 # The reason registry: the single source of the words a person reads about a
 # verdict (AGENTS.md rule 10).
 facty-gate = { path = "../facty-gate" }

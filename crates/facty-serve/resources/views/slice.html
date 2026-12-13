@@ -15,7 +15,10 @@
 
 <div class="verdict-head">
     <div>
-        <h1>{{ experiment.statement }}</h1>
+        {% if session("status") %}<p class="note ok">{{ session("status") }}</p>{% endif %}
+{% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
+
+<h1>{{ experiment.statement }}</h1>
         <p class="lede">
             A slice of
             <a class="cite-link" href="/strategy">{{ serves }}</a>
@@ -36,6 +39,25 @@
     <p class="journey">{{ experiment.journey }}</p>
 </section>
 {% endif %}
+
+{% set spec_done = spec is not none %}
+{% set run_ok = runs | length > 0 and runs[0].tone == "ok" %}
+{% set ready = reviews | length > 0 and reviews[0].verdict == "ready" %}
+
+<ol class="steps" aria-label="Where this slice is">
+    <li class="step {% if spec_done %}done{% else %}current{% endif %}">
+        <span class="step-name">Spec written</span>
+        <span class="step-note">{% if spec_done %}derived from this repository's ontology{% else %}what this slice entails, derived, not typed{% endif %}</span>
+    </li>
+    <li class="step {% if run_ok %}done{% elif spec_done %}current{% else %}waiting{% endif %}">
+        <span class="step-name">Loop run</span>
+        <span class="step-note">{% if run_ok %}the tests pass{% elif spec_done %}start it below{% else %}after the spec{% endif %}</span>
+    </li>
+    <li class="step {% if ready %}done{% elif reviews | length > 0 %}current{% else %}waiting{% endif %}">
+        <span class="step-name">Verdict</span>
+        <span class="step-note">{% if ready %}ready: it may merge{% elif reviews | length > 0 %}{{ reviews[0].verdict }}{% else %}after the pull request{% endif %}</span>
+    </li>
+</ol>
 
 <section>
     <h2>What would show it worked</h2>
@@ -85,7 +107,7 @@
 
     {% if not running %}
     <details class="add">
-        <summary>start that run here</summary>
+        <summary>{% if runs | length > 0 %}run it again, from where the last one stopped{% else %}start that run here{% endif %}</summary>
         <form method="post" action="/strategy/slices/{{ id }}/run">
             {{ csrf_field() }}
             <label>The harness that does the work — pasted, as you would type it
@@ -94,6 +116,26 @@
             <label>What decides it (default: the repository's own test command)
                 <input name="test" placeholder="cargo test">
             </label>
+            {% if remote %}
+            <label class="check">
+                <input type="checkbox" name="ship" value="1">
+                Push the branch and open a pull request when the tests pass
+            </label>
+            <label>Open it against
+                <input name="remote" value="{{ remote }}" placeholder="owner/repo">
+            </label>
+            <p class="node-note">
+                Off by default. With it on, the loop pushes to the remote and opens
+                a pull request to <span class="mono">{{ remote }}</span> only after
+                the tests it was given pass; the verdict on that pull request is
+                what decides the merge.
+            </p>
+            {% else %}
+            <p class="node-note">
+                This checkout has no GitHub origin, so a run can only leave a
+                branch behind. Add a remote to ship from here.
+            </p>
+            {% endif %}
             <button type="submit">Start the run</button>
         </form>
     </details>
@@ -102,6 +144,31 @@
 {% else %}
 <section>
     <p class="note ok">Nothing is waiting on this slice: it is built, judged and measured.</p>
+</section>
+{% endif %}
+
+{% if reviews | length > 0 or run_ok %}
+<section>
+    <h2>Judge and merge</h2>
+    <p class="node-note">
+        The gate re-reads the pull request before it acts. A ready verdict merges
+        only when this repository's own checks are green; a blocked or unproven
+        verdict is refused, and the refusal is the answer.
+    </p>
+    <p class="signal">
+        {% if reviews | length > 0 %}
+        Newest verdict:
+        <span class="tag {{ reviews[0].tone }}">{{ reviews[0].verdict }}</span>
+        <a class="cite-link" href="{{ reviews[0].href }}">{{ reviews[0].repo }} #{{ reviews[0].number }}</a>
+        {% else %}
+        No verdict on the pull request yet. Pressing this asks the gate for one,
+        then asks it to merge what it judged.
+        {% endif %}
+    </p>
+    <form method="post" action="/strategy/slices/{{ id }}/merge">
+        {{ csrf_field() }}
+        <button type="submit">Judge and merge the pull request</button>
+    </form>
 </section>
 {% endif %}
 
@@ -186,6 +253,7 @@
         {% for pull in reviews %}
             <li>
                 <a class="cite-link" href="{{ pull.href }}">{{ pull.repo }} #{{ pull.number }}</a>
+                        {% if pull.url %}<a class="cite-link" href="{{ pull.url }}">open it on the forge</a>{% endif %}
                 <span class="tag {{ pull.tone }}">{{ pull.verdict }}</span>
             </li>
         {% endfor %}

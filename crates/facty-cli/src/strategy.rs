@@ -254,7 +254,7 @@ pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<St
         .map(|e| e.pass_signal.source.clone())
         .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
 
-    let reading = facty_store::signal::read(root, &source);
+    let reading = facty_store::signal::read(root, experiment, &source);
     let status =
         store.edit(|tree| tree.evaluate(experiment, reading.measured.as_deref(), at, &source))?;
     Ok(format!(

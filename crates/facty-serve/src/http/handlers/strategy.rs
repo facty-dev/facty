@@ -80,9 +80,16 @@ pub async fn subtree_json(Params(id): Params<String>) -> laravel::Result<Json<se
 
 /// Where a write lands: back on the page that carries the form.
 fn tell(message: Result<String, String>) -> Redirect {
+    tell_back(message, "/strategy")
+}
+
+/// The same, for a form that lives on a page other than the tree. A run's
+/// outcome and a merge's refusal are about the slice, and sending them to a
+/// different screen means the person who pressed the button sees nothing.
+fn tell_back(message: Result<String, String>, back: &str) -> Redirect {
     match message {
-        Ok(said) => Redirect::to("/strategy").with("status", said),
-        Err(error) => Redirect::to("/strategy").with("error", error),
+        Ok(said) => Redirect::to(back).with("status", said),
+        Err(error) => Redirect::to(back).with("error", error),
     }
 }
 
@@ -274,6 +281,10 @@ pub async fn propose_slices(Params(id): Params<String>, request: Request) -> lar
 struct RunForm {
     proposer: Option<String>,
     test: Option<String>,
+    /// The destination, when the operator asked the run to ship. Present means
+    /// push the branch and open a pull request once the tests pass.
+    remote: Option<String>,
+    ship: Option<String>,
 }
 
 /// Start a run from the slice page.
@@ -283,15 +294,28 @@ struct RunForm {
 /// answers immediately and the outcome arrives as a run record.
 pub async fn start_run(Params(id): Params<String>, request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<RunForm>()?;
+    let back = format!("/strategy/slices/{id}");
     let outcome = checkout().and_then(|dir| {
+        let ship = match form.ship.as_deref() {
+            Some("1") => Some(form.remote.clone().unwrap_or_default()),
+            _ => None,
+        };
         actions::start_run(
             &dir,
             &id,
             form.proposer.as_deref().unwrap_or_default(),
             given(form.test).as_deref(),
+            ship.as_deref(),
         )
     });
-    Ok(tell(outcome))
+    Ok(tell_back(outcome, &back))
+}
+
+/// Judge the slice's pull request and merge it when the gate says ready.
+pub async fn merge_slice(Params(id): Params<String>) -> laravel::Result<Redirect> {
+    let back = format!("/strategy/slices/{id}");
+    let outcome = checkout().and_then(|dir| actions::merge_slice(&dir, &id));
+    Ok(tell_back(outcome, &back))
 }
 
 #[laravel::input]
