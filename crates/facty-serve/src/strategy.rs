@@ -42,6 +42,11 @@ pub struct Strategy {
     pub stages: Vec<StageCount>,
     /// Every problem, as a flat list, so a form can offer them by name rather
     /// than asking a person to type an id.
+    /// True when the outcome can be stated from this page: there is no tree
+    /// yet, or the one there states no outcome. A tree that fails to parse is
+    /// deliberately excluded — a form over a file nobody can read would invite
+    /// overwriting whatever it holds.
+    pub can_state_the_outcome: bool,
     pub choices: Vec<Choice>,
     /// True when the page is the read-only view a person sends on: the same
     /// tree, with every form and every draft hidden. It shares the template so
@@ -236,20 +241,24 @@ pub struct ProblemView {
 /// not a failure of the request.
 pub fn page(root: &Path) -> Strategy {
     let loaded = StrategyStore::open(root).load();
-    let (tree, problem) = match loaded {
-        Ok(Some(tree)) => (tree, None),
+    let (tree, problem, absent) = match loaded {
+        Ok(Some(tree)) => (tree, None, false),
         Ok(None) => (
             OstTree::default(),
             Some(format!(
                 "This repository has no strategy tree yet. Write {} to state the outcome it serves.",
                 facty_store::strategy::STRATEGY
             )),
+            true,
         ),
-        Err(error) => (OstTree::default(), Some(error.to_string())),
+        Err(error) => (OstTree::default(), Some(error.to_string()), false),
     };
     let mut page = view(&tree, &ReviewStore::open(root), root);
     page.present = problem.is_none();
     page.problem = problem;
+    // A tree that will not parse is excluded on purpose: a form over a file
+    // nobody can read would invite overwriting whatever it holds.
+    page.can_state_the_outcome = absent || (page.present && tree.goal.statement.trim().is_empty());
     page
 }
 
@@ -316,7 +325,7 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
         present: true,
         problem: None,
         choices,
-        goal: Some(goal_view(&tree.goal, reviews)),
+        goal: (!tree.goal.statement.trim().is_empty()).then(|| goal_view(&tree.goal, reviews)),
         opportunities,
         problems: tree
             .problems()
@@ -336,6 +345,7 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
                 count,
             })
             .collect(),
+        can_state_the_outcome: false,
         brief: false,
         root: root.display().to_string(),
     }
@@ -827,6 +837,26 @@ mod tests {
         assert!(!page.present);
         assert!(page.problem.is_some());
     }
+    /// The form that states the outcome appears in exactly the two states where
+    /// stating it is possible: no tree yet, or a tree with no outcome.
+    #[test]
+    fn the_outcome_can_be_stated_only_when_there_is_none() {
+        let empty = root("no-tree-yet");
+        assert!(page(&empty).can_state_the_outcome);
+
+        let stated = root("stated");
+        StrategyStore::open(&stated).save(&tree()).unwrap();
+        assert!(!page(&stated).can_state_the_outcome);
+
+        let broken = root("broken");
+        std::fs::create_dir_all(broken.join("strategy")).unwrap();
+        std::fs::write(broken.join("strategy/tree.json"), "{ not json").unwrap();
+        assert!(
+            !page(&broken).can_state_the_outcome,
+            "a tree nobody can read must not be overwritten by a form"
+        );
+    }
+
     /// A bet carries its own rung ladder, and the gaps are kept.
     #[test]
     fn a_bet_shows_how_many_slices_sit_on_each_rung() {

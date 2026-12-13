@@ -96,9 +96,32 @@ fn given(value: Option<String>) -> Option<String> {
 }
 
 #[laravel::input]
+struct GoalForm {
+    statement: Option<String>,
+    measure: Option<String>,
+    horizon: Option<String>,
+}
+
+#[laravel::input]
 struct ProblemForm {
     statement: Option<String>,
     parent: Option<String>,
+}
+
+/// State the outcome from the page that shows it. Refused when one is already
+/// stated: an outcome is not a comment, and rewriting it silently would move
+/// every problem's ground.
+pub async fn create_goal(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<GoalForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::set_goal(
+            &dir,
+            form.statement.as_deref().unwrap_or_default(),
+            given(form.measure),
+            given(form.horizon),
+        )
+    });
+    Ok(tell(outcome))
 }
 
 pub async fn create_problem(request: Request) -> laravel::Result<Redirect> {

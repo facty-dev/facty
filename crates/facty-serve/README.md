@@ -29,7 +29,7 @@ grammar lives in one hand-written file, `public/app.css`.
 | `GET /strategy/slices/{id}` | one slice: its spec, runs, reviews, the reading of its pass signal, its stage and half of the loop, and one next step |
 | `GET /reviews` | every judged pull request, split by whether a person has to act, and what the gate keeps refusing, counted across them |
 | `GET /reviews/{key}/{number}` | one verdict: the claims, the evidence that retired them, the remedy |
-| `POST /strategy/{problems,bets,slices,evidence,evaluate}` | the edits, through `StrategyStore::edit` |
+| `POST /strategy/{goal,problems,bets,slices,evidence,evaluate}` | the edits, through `StrategyStore::edit` |
 | `POST /strategy/slices/{id}/{spec,run,stage,turn}` | derive the spec, start a run, move the rung, turn the loop |
 | `GET /api/…` | the same data as JSON: `needs`, `bundles`, `strategy`, `strategy/slices/{id}`, `strategy/problems/{id}`, `reviews` |
 | `GET /up` | health check |

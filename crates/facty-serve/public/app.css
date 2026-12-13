@@ -1039,6 +1039,22 @@ details.add[open] {
     margin-right: 0;
 }
 
+/* An open disclosure is not an "add" affordance: the plus would read as one. */
+details.add[open] > summary::before {
+    content: "";
+}
+
+/* The outcome form, which is always open because there is nothing to lose. */
+.goal-form .eyebrow {
+    margin-top: var(--s-3);
+}
+
+.goal-form form {
+    display: grid;
+    gap: var(--s-3);
+    margin-top: var(--s-2);
+}
+
 details.add[open] > summary {
     margin-bottom: var(--s-2);
 }

@@ -135,6 +135,27 @@
 </details>
 {% endmacro %}
 
+{# Stating the outcome. The only edit whose absence blocks an adopter entirely:
+   without a stated outcome there is no tree to add anything to. #}
+{% macro goal_form() %}
+<div class="goal-form">
+    <p class="eyebrow">State the outcome this project serves</p>
+    <form method="post" action="/strategy/goal">
+        {{ csrf_field() }}
+        <label>The outcome, in one sentence
+            <input name="statement" required placeholder="a maintainer trusts the merges they did not read">
+        </label>
+        <label>How we would recognise it
+            <input name="measure" placeholder="human attention per merged pull request">
+        </label>
+        <label>By when
+            <input name="horizon" placeholder="2027-01-31">
+        </label>
+        <button type="submit">State it</button>
+    </form>
+</div>
+{% endmacro %}
+
 {# One problem and everything under it. Recursive, so a tree of any depth
    reads as one group rather than as indented siblings. #}
 {% macro problem_node(node, nested, brief) %}
@@ -289,9 +310,29 @@
 {% endif %}
 
 {% if not present %}
-    <p class="note bad">{{ problem }}</p>
+    {% if can_state_the_outcome and not brief %}
+        <div class="goal">
+            <p class="node-note">
+                Nothing states what this repository is for yet. The outcome below
+                writes <span class="mono">strategy/tree.json</span>, which every
+                other screen reads.
+            </p>
+            {{ goal_form() }}
+        </div>
+    {% else %}
+        <p class="note bad">{{ problem }}</p>
+    {% endif %}
 {% else %}
 
+{% if not goal %}
+<div class="goal">
+    {% if brief %}
+        <p class="empty">This tree states no outcome yet.</p>
+    {% elif can_state_the_outcome %}
+        {{ goal_form() }}
+    {% endif %}
+</div>
+{% else %}
 <div class="goal">
     <div class="goal-head">
         <span class="eyebrow">The outcome</span>
@@ -320,6 +361,7 @@
     </dl>
     {% if not brief %}{{ evidence_form(goal.id) }}{% endif %}
 </div>
+{% endif %}
 
 {% if not brief %}
 <div class="tally">

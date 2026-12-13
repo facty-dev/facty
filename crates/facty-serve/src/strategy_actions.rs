@@ -14,6 +14,21 @@ fn store(root: &Path) -> StrategyStore {
     StrategyStore::open(root)
 }
 
+/// State the outcome. The first thing an adopter does, and the one edit the
+/// page could not make: intent enters from a person, and a person is sitting in
+/// front of this screen.
+pub fn set_goal(
+    root: &Path,
+    statement: &str,
+    measure: Option<String>,
+    horizon: Option<String>,
+) -> Result<String, String> {
+    store(root).edit(|tree| {
+        let id = tree.set_goal(statement, measure, horizon)?;
+        Ok(format!("Stated the outcome, {id}: {}", statement.trim()))
+    })
+}
+
 pub fn add_problem(root: &Path, statement: &str, parent: Option<&str>) -> Result<String, String> {
     store(root).edit(|tree| {
         let id = tree.add_opportunity(statement, parent, facty_model::ost::OpportunityStatus::Supported)?;
@@ -164,6 +179,20 @@ mod tests {
         assert_eq!(tree.solutions[0].opportunity, "OPP-1");
         assert_eq!(tree.experiments[0].solution, "SOL-1");
         assert_eq!(tree.problems(), Vec::new());
+    }
+
+    #[test]
+    fn the_outcome_is_stated_once_from_the_page() {
+        let root = scratch("goal");
+        std::fs::create_dir_all(root.join(".facty")).unwrap();
+
+        set_goal(&root, "a maintainer trusts the merges they did not read", None, None)
+            .expect("the first statement is accepted");
+        let again = set_goal(&root, "a different outcome", None, None);
+
+        assert!(again.is_err(), "an outcome is not a comment: {again:?}");
+        let tree = store(&root).load().unwrap().unwrap();
+        assert_eq!(tree.goal.statement, "a maintainer trusts the merges they did not read");
     }
 
     #[test]
