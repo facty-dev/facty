@@ -113,6 +113,15 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
 
     for attempt in 1..=options.max_attempts {
         attempts = attempt;
+        // An attempt is independent of the one before it — the harness writes
+        // working-tree files and nothing is committed yet — so starting it from
+        // the base the remote has *now* loses nothing. Without this, a run that
+        // began twenty minutes ago pushes a branch cut from main as it was then,
+        // and the pull request silently reverts whatever merged since.
+        if let Some(note) = sync_base(&worktree, &base) {
+            println!("{note}");
+            failures.push(note);
+        }
         let brief = describe(&lineage, &spec, attempt, options.max_attempts, &failures);
         // The harness tells the session which slice it is on, so the
         // session_start hook can open with the stack above it.
@@ -135,12 +144,16 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             &[],
             deadline("FACTY_TEST_TIMEOUT", 1200),
         );
+        // The pull request will be read against `origin/<base>`, so the
+        // self-check reads the same diff. Judging against a stale local ref is
+        // how a green run produced a blocked pull request.
+        let against = diff_base(&worktree, &base);
         match judge_attempt(
             &said,
             &verdict,
             root,
             &worktree,
-            &base,
+            &against,
             &onto,
             Attempt {
                 options,
@@ -553,6 +566,37 @@ fn judge_attempt(
     }
 }
 
+/// The ref a changeset is judged against: the remote's base when there is one,
+/// because that is what a pull request shows, and the local name otherwise.
+fn diff_base(worktree: &Path, base: &str) -> String {
+    let remote = format!("origin/{base}");
+    match facty_git::run(worktree, &["rev-parse", "--verify", &remote]) {
+        Ok(_) => remote,
+        Err(_) => base.to_string(),
+    }
+}
+
+/// Move the worktree to the base the remote has now, when it has moved ahead.
+///
+/// Returns the sentence a person reads, or nothing when the checkout has no
+/// origin (a local-only run behaves as it always did) or is already current.
+fn sync_base(worktree: &Path, base: &str) -> Option<String> {
+    let remote = format!("origin/{base}");
+    facty_git::run(worktree, &["fetch", "--quiet", "origin", base]).ok()?;
+    let behind = facty_git::run(
+        worktree,
+        &["rev-list", "--count", &format!("HEAD..{remote}")],
+    )
+    .ok()?;
+    if behind.trim().parse::<usize>().unwrap_or(0) == 0 {
+        return None;
+    }
+    facty_git::run(worktree, &["reset", "--hard", &remote]).ok()?;
+    Some(format!(
+        "the base moved: this attempt starts from {remote}, which the checkout did not have"
+    ))
+}
+
 /// Why an attempt stopped, when it stopped because something did not finish.
 fn hung(said: &crate::process::Verdict, verdict: &crate::process::Verdict) -> Option<Vec<String>> {
     match verdict.timed_out {
@@ -672,6 +716,62 @@ mod tests {
     /// The loop may only call one verdict ready. `unproven` is the gate saying
     /// it could not read a claim, which ADR-0024 makes a verdict in its own
     /// right — and the loop had been treating it as a pass.
+    /// A run must start its attempts from the base the remote has now. Without
+    /// this, a branch cut twenty minutes ago pushes a pull request that reverts
+    /// whatever merged in between — which is exactly how #38 came to be blocked.
+    #[test]
+    fn an_attempt_starts_from_the_base_the_remote_has_now() {
+        let root = prepared("moving-base");
+        let origin = scratch("moving-base-origin");
+        facty_git::run(&origin, &["init", "--bare", "--initial-branch=main"]).expect("bare origin");
+        facty_git::run(
+            &root,
+            &[
+                "remote",
+                "add",
+                "origin",
+                origin.to_str().expect("utf-8 path"),
+            ],
+        )
+        .expect("add origin");
+        facty_git::run(&root, &["push", "--quiet", "origin", "main"]).expect("push main");
+
+        // somebody else merges while the run is underway
+        let elsewhere = scratch("moving-base-elsewhere");
+        facty_git::run(
+            &elsewhere,
+            &[
+                "clone",
+                "--quiet",
+                origin.to_str().expect("utf-8 path"),
+                ".",
+            ],
+        )
+        .expect("clone");
+        std::fs::write(elsewhere.join("LANDED.md"), "merged while the run ran\n").unwrap();
+        facty_git::commit_all(&elsewhere, "a merge on main").expect("commit");
+        facty_git::run(&elsewhere, &["push", "--quiet", "origin", "HEAD:main"])
+            .expect("push newer main");
+
+        let proposer = harness(
+            &root,
+            "adds-a-file",
+            "touch done\nprintf '// worked\\n' >> src/lib.rs\nmkdir -p tests\nprintf '#[test]\\nfn it_works() { assert!(true); }\\n' > tests/it.rs",
+        );
+        let run = run(
+            &root,
+            &root.join(".facty/ontology.json"),
+            &options(&proposer),
+        )
+        .expect("run");
+
+        assert!(run.green, "{run:?}");
+        assert!(
+            facty_git::run(&root, &["show", "facty/EXP-1:LANDED.md"]).is_ok(),
+            "the branch carries what main has now, not only what it had at the start"
+        );
+    }
+
     #[test]
     fn only_a_ready_verdict_is_ready() {
         assert!(acceptable("ready", true));
