@@ -311,7 +311,10 @@ pub fn merge_slice(root: &Path, experiment: &str) -> Result<String, String> {
         .find(|line| line.to_lowercase().contains("verdict"))
         .unwrap_or(judged.lines().last().unwrap_or_default())
         .to_string();
-    let merged = gate(&["--merge"])?;
+    // The gate's own CI check is the one running while it decides, so it is the
+    // one check the merge must not wait on. Every other check still has to be
+    // green, or the merge is refused.
+    let merged = gate(&["--merge", "--ignore-check", "Review the pull request"])?;
     let said = if merged.trim().is_empty() { verdict } else { merged };
     let all: Vec<&str> = said.lines().collect();
     let tail = all[all.len().saturating_sub(2)..].join(" ");

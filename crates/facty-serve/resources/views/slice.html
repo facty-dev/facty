@@ -15,7 +15,10 @@
 
 <div class="verdict-head">
     <div>
-        <h1>{{ experiment.statement }}</h1>
+        {% if session("status") %}<p class="note ok">{{ session("status") }}</p>{% endif %}
+{% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
+
+<h1>{{ experiment.statement }}</h1>
         <p class="lede">
             A slice of
             <a class="cite-link" href="/strategy">{{ serves }}</a>
@@ -144,7 +147,7 @@
 </section>
 {% endif %}
 
-{% if reviews | length > 0 %}
+{% if reviews | length > 0 or run_ok %}
 <section>
     <h2>Judge and merge</h2>
     <p class="node-note">
@@ -153,9 +156,14 @@
         verdict is refused, and the refusal is the answer.
     </p>
     <p class="signal">
+        {% if reviews | length > 0 %}
         Newest verdict:
         <span class="tag {{ reviews[0].tone }}">{{ reviews[0].verdict }}</span>
         <a class="cite-link" href="{{ reviews[0].href }}">{{ reviews[0].repo }} #{{ reviews[0].number }}</a>
+        {% else %}
+        No verdict on the pull request yet. Pressing this asks the gate for one,
+        then asks it to merge what it judged.
+        {% endif %}
     </p>
     <form method="post" action="/strategy/slices/{{ id }}/merge">
         {{ csrf_field() }}

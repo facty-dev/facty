@@ -1062,9 +1062,12 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
             .map(|value| experiment.pass_signal.threshold.passes(value)),
     };
 
+    // A worktree outlives the run that made it, so its existence alone would
+    // claim a run is going forever. A record is the outcome: once one exists,
+    // the run has finished whatever it left on disk.
     if root.join(".facty/worktrees").join(format!("run-{id}")).exists() {
-        page.running = true;
         page.log = Some(format!("{}/{id}.log", facty_store::run::RUNS));
+        page.running = page.runs.is_empty();
     }
     page.next = next_steps(&page, experiment);
     page
