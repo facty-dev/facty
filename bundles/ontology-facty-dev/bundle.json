@@ -4,34 +4,20 @@
     "config": {
       "path_patterns": [
         "*.md",
-        "*.rst",
-        "*.txt",
-        "build/**",
-        ".github/**",
-        ".git*",
-        "AUTHORS",
-        "LICENSE",
-        "CHANGELOG*",
-        "HISTORY*",
-        ".mailmap",
-        ".editorconfig",
-        ".eslintignore",
-        ".eslintrc*",
-        ".npmrc",
-        ".prettierrc*",
-        "Makefile",
-        "*.lock",
-        "*.toml",
         "*.yml",
         "*.yaml",
+        "*.toml",
+        "*.lock",
+        "*.sh",
+        ".git*",
+        ".github/**",
+        ".vibe/**",
+        ".vscode/**",
+        "templates/**",
+        ".env.example",
+        "facty",
+        "LICENSE",
         "docs/**",
-        "examples/**",
-        "Dockerfile*",
-        "docker-compose*",
-        "compose.yaml",
-        ".python-version",
-        ".gitignore",
-        ".dockerignore",
         "Cargo.toml",
         "Cargo.lock",
         "README.md",
@@ -41,22 +27,34 @@
     },
     "id": "facty-dev",
     "note": "This repository as a target: where its source, tests and config live, and what a well-formed change to it looks like. Signed so a contributor loads the same ontology the gate judges with.",
-    "other": [],
+    "other": [
+      "bundles/**",
+      "strategy/**",
+      "assets/**",
+      "demos/**",
+      "specs/**",
+      ".agentic/**"
+    ],
     "repo": "facty",
     "source": {
-      "language": "rust",
-      "path_pattern": "{.agents/**,crates/**}"
+      "path_pattern": "{.agents/**,crates/**}",
+      "language": "rust"
     },
     "tests": {
+      "path_pattern": "crates/**/tests/**",
+      "extra_patterns": [],
+      "framework": "cargo test",
       "assertion_tokens": [
         "assert!",
         "assert_eq!",
         "assert_ne!",
-        "#[test]"
-      ],
-      "extra_patterns": [],
-      "framework": "cargo test",
-      "path_pattern": "crates/**/tests/**"
-    }
+        "#[test]",
+        "#[laravel::test]",
+        ".assert_see(",
+        ".assert_dont_see(",
+        ".assert_ok("
+      ]
+    },
+    "version": "1"
   }
 ]

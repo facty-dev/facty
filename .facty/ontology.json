@@ -1,58 +1,55 @@
 {
- "version": "1",
- "repo": "facty",
- "source": {
-  "path_pattern": "{.agents/**,crates/**}",
-  "language": "rust"
- },
- "tests": {
-  "path_pattern": "crates/**/tests/**",
-  "extra_patterns": [],
-  "framework": "cargo test",
-  "assertion_tokens": [
-   "assert!",
-   "assert_eq!",
-   "assert_ne!",
-   "#[test]"
+  "version": "1",
+  "repo": "facty",
+  "source": {
+    "path_pattern": "{.agents/**,crates/**}",
+    "language": "rust"
+  },
+  "tests": {
+    "path_pattern": "crates/**/tests/**",
+    "extra_patterns": [],
+    "framework": "cargo test",
+    "assertion_tokens": [
+      "assert!",
+      "assert_eq!",
+      "assert_ne!",
+      "#[test]",
+      "#[laravel::test]",
+      ".assert_see(",
+      ".assert_dont_see(",
+      ".assert_ok("
+    ]
+  },
+  "config": {
+    "path_patterns": [
+      "*.md",
+      "*.yml",
+      "*.yaml",
+      "*.toml",
+      "*.lock",
+      "*.sh",
+      ".git*",
+      ".github/**",
+      ".vibe/**",
+      ".vscode/**",
+      "templates/**",
+      ".env.example",
+      "facty",
+      "LICENSE",
+      "docs/**",
+      "Cargo.toml",
+      "Cargo.lock",
+      "README.md",
+      "rust-toolchain.toml",
+      "AGENTS.md"
+    ]
+  },
+  "other": [
+    "bundles/**",
+    "strategy/**",
+    "assets/**",
+    "demos/**",
+    "specs/**",
+    ".agentic/**"
   ]
- },
- "config": {
-  "path_patterns": [
-   "*.md",
-   "*.rst",
-   "*.txt",
-   "build/**",
-   ".github/**",
-   ".git*",
-   "AUTHORS",
-   "LICENSE",
-   "CHANGELOG*",
-   "HISTORY*",
-   ".mailmap",
-   ".editorconfig",
-   ".eslintignore",
-   ".eslintrc*",
-   ".npmrc",
-   ".prettierrc*",
-   "Makefile",
-   "*.lock",
-   "*.toml",
-   "*.yml",
-   "*.yaml",
-   "docs/**",
-   "examples/**",
-   "Dockerfile*",
-   "docker-compose*",
-   "compose.yaml",
-   ".python-version",
-   ".gitignore",
-   ".dockerignore",
-   "Cargo.toml",
-   "Cargo.lock",
-   "README.md",
-   "rust-toolchain.toml",
-   "AGENTS.md"
-  ]
- },
- "other": []
 }
