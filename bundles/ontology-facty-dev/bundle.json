@@ -33,7 +33,8 @@
       "assets/**",
       "demos/**",
       "specs/**",
-      ".agentic/**"
+      ".agentic/**",
+      "scripts/**"
     ],
     "repo": "facty",
     "source": {

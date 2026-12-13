@@ -531,14 +531,18 @@ mod tests {
             &expectation,
             &LoopConfig {
                 max_attempts: 2,
-                ..config("shell")
+                ..config("shell-feedback")
             },
             &mut proposer,
         )
         .unwrap_err();
         assert!(matches!(error, AuthorError::Exhausted { .. }));
-        let log = std::fs::read_to_string(config("shell").log_dir.join("attempt-01-proposer.json"))
-            .unwrap();
+        let log = std::fs::read_to_string(
+            config("shell-feedback")
+                .log_dir
+                .join("attempt-01-proposer.json"),
+        )
+        .unwrap();
         assert!(log.contains("proposer exited"));
     }
 }
