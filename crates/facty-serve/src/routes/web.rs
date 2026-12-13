@@ -23,6 +23,7 @@ pub fn routes(route: &mut Router) {
     route.post("/strategy/slices/{id}/stage", strategy::set_stage);
     route.post("/strategy/slices/{id}/turn", strategy::turn_mode);
     route.post("/strategy/evidence", strategy::attach_evidence);
+    route.post("/strategy/statements", strategy::restate);
     route.post("/strategy/evaluate", strategy::evaluate);
 
     route.fallback(async || laravel::abort(404));

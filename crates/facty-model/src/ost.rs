@@ -824,6 +824,40 @@ impl OstTree {
         Err(format!("{node} is not a node in this tree"))
     }
 
+    /// Correct the wording of a node the tree already holds.
+    ///
+    /// The sentence changes and nothing else. The id stays, because ids are what
+    /// every other node, every review record and every run record refer to; the
+    /// evidence stays, because it is evidence about the thing, not about the
+    /// sentence that describes it; and the node keeps its place in the tree.
+    ///
+    /// The outcome is not restated here. It is stated once ([`OstTree::set_goal`]),
+    /// and a screen that could reword the ground under every problem would let
+    /// the work drift from its goal without a commit saying so.
+    pub fn restate(&mut self, node: &str, statement: &str) -> Result<(), String> {
+        let statement = statement.trim();
+        if statement.is_empty() {
+            return Err("a statement needs words; an empty one says nothing".into());
+        }
+        if node == self.goal.id {
+            return Err(format!(
+                "{node} states the outcome, which is said once: rewording it is an edit to the tree itself"
+            ));
+        }
+        let target = if let Some(opportunity) = self.opportunities.iter_mut().find(|o| o.id == node)
+        {
+            &mut opportunity.statement
+        } else if let Some(solution) = self.solutions.iter_mut().find(|s| s.id == node) {
+            &mut solution.statement
+        } else if let Some(experiment) = self.experiments.iter_mut().find(|e| e.id == node) {
+            &mut experiment.statement
+        } else {
+            return Err(format!("{node} is not a node in this tree"));
+        };
+        *target = statement.to_string();
+        Ok(())
+    }
+
     /// Parse a threshold the way a person or a model would write it:
     /// `at most 0`, `at least 80%`, `exactly clean`. The form is stated in
     /// every help text that takes one.
@@ -1443,6 +1477,68 @@ mod tests {
             "replacing the outcome silently would let the work drift from its goal"
         );
         assert_eq!(fresh.goal.statement, "the maintainer trusts the merge");
+    }
+
+    /// A correction changes the sentence, not the node: the id is what the rest
+    /// of the tree and the review records refer to, and the evidence is about
+    /// the problem rather than about the words it was first written in.
+    #[test]
+    fn a_statement_typed_wrong_is_corrected_without_moving_the_node() {
+        let mut tree = tree();
+
+        tree.restate("OPP-1", "  the verdict cannot be found afterwards  ")
+            .expect("a correction is accepted");
+        tree.restate("SOL-1", "carry the experiment on the review")
+            .expect("a bet can be reworded too");
+        tree.restate("EXP-1", "a merge names the slice it serves")
+            .expect("a slice can be reworded too");
+
+        assert_eq!(tree.opportunities[0].id, "OPP-1");
+        assert_eq!(
+            tree.opportunities[0].statement, "the verdict cannot be found afterwards",
+            "the wording is trimmed and replaced"
+        );
+        assert_eq!(
+            tree.opportunities[0].evidence.len(),
+            1,
+            "the evidence stays on the node it was attached to"
+        );
+        assert_eq!(
+            tree.solutions[0].statement,
+            "carry the experiment on the review"
+        );
+        assert_eq!(
+            tree.experiments[0].statement,
+            "a merge names the slice it serves"
+        );
+        assert_eq!(
+            tree.problems(),
+            Vec::new(),
+            "a correction leaves a valid tree valid"
+        );
+    }
+
+    /// Three refusals, and none of them writes anything: an empty sentence, a
+    /// node that is not in the tree, and the outcome — which is stated once.
+    #[test]
+    fn a_correction_that_cannot_land_leaves_the_tree_alone() {
+        let mut tree = tree();
+        let before = tree.clone();
+
+        assert!(
+            tree.restate("OPP-1", "   ").is_err(),
+            "an empty statement says nothing"
+        );
+        assert!(
+            tree.restate("OPP-404", "anything").is_err(),
+            "a typo is not a node"
+        );
+        assert!(
+            tree.restate("GOAL-1", "a different outcome").is_err(),
+            "the outcome is not reworded from a node's edit"
+        );
+
+        assert_eq!(tree, before);
     }
 
     #[test]

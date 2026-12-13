@@ -190,6 +190,30 @@ pub async fn create_slice(request: Request) -> laravel::Result<Redirect> {
 }
 
 #[laravel::input]
+struct RestateForm {
+    node: Option<String>,
+    statement: Option<String>,
+}
+
+/// Correct a sentence the page already shows.
+///
+/// The node is a hidden field rather than something to type: the person is
+/// looking at the wording, so the form knows which node it belongs to. What the
+/// edit may change is the model's rule, and a refusal lands back on the page
+/// with the reason, like every other refused edit.
+pub async fn restate(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<RestateForm>()?;
+    let outcome = checkout().and_then(|dir| {
+        actions::restate(
+            &dir,
+            form.node.as_deref().unwrap_or_default(),
+            form.statement.as_deref().unwrap_or_default(),
+        )
+    });
+    Ok(tell(outcome))
+}
+
+#[laravel::input]
 struct EvidenceForm {
     node: Option<String>,
     kind: Option<String>,
