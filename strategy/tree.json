@@ -43,6 +43,42 @@
       "stage": "spike",
       "statement": "a statement typed wrong can be corrected where it is shown",
       "status": "met"
+    },
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-3",
+      "journey": "open the app with an empty checkout, state the outcome, add a problem, a bet and a slice, derive the spec, read the signal",
+      "mode": "diverge",
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-2",
+      "stage": "spike",
+      "statement": "a slice is stated, specified and measured through the app's routes",
+      "status": "planned"
+    },
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-4",
+      "journey": "a harness calls ost_solution_create and ost_experiment_create, attaches evidence, then reads ost_slice",
+      "mode": "diverge",
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-2",
+      "stage": "spike",
+      "statement": "a bet and a slice enter through the MCP tool surface",
+      "status": "planned"
     }
   ],
   "goal": {
@@ -224,6 +260,13 @@
       "id": "OPP-6",
       "statement": "stating the tree is data entry",
       "status": "supported"
+    },
+    {
+      "@type": "Opportunity",
+      "evidence": [],
+      "id": "OPP-7",
+      "statement": "nobody can prove the surfaces agree",
+      "status": "supported"
     }
   ],
   "solutions": [
@@ -234,6 +277,15 @@
       "id": "SOL-1",
       "opportunity": "OPP-6",
       "statement": "the app states the tree, one node at a time",
+      "status": "proposed"
+    },
+    {
+      "@type": "Solution",
+      "bet": "a surface walked in CI cannot rot quietly",
+      "evidence": [],
+      "id": "SOL-2",
+      "opportunity": "OPP-7",
+      "statement": "a journey is a test, not a checklist",
       "status": "proposed"
     }
   ]
