@@ -144,6 +144,32 @@ template and a column, no schema change.
    on the PRs that served it, signal readings — never a field somebody typed.
    Our rule is stronger than the category's: the number must replay.
 
+## How a node enters
+
+The tree has four kinds of node and four ways in, and the split is about who is
+allowed to say what rather than about which surface is convenient.
+
+| Surface | What a person does there | What the model may do there |
+|---|---|---|
+| The dashboard | states the outcome, adds a problem in the words of whoever has it, adds a bet against an existing problem, adds a slice with a signal, attaches evidence, moves a slice's rung, turns the loop | nothing: no handler calls a model, and a proposal only lands as a draft behind a button |
+| The CLI | the same edits, for a person at a terminal or a script | n/a |
+| `facty mcp` in a harness | — | adds a bet, adds a slice, attaches evidence, derives a spec, evaluates a signal; the tool list in `ops.rs` is what decides |
+| An import | a tree that already exists elsewhere | nothing |
+
+The ordering is the point. Intent — the outcome, the problems — enters from a
+person, which is why `ost_goal_create` and `ost_opportunity_create` are
+`mcp: false` in the registry. A bet or a slice a model proposes is judged by
+the tree before anyone sees it, and the pass signal decides, so those two are
+safe to expose. That is the same rule the gate follows for changesets.
+
+Two gaps remain, and both are about typing rather than thinking. **There is no
+edit.** A statement cannot be corrected from any surface: the store has
+`add_*` and no rename, so a typo is permanent and the only recovery is to add a
+corrected sibling. **There is no import**, so an adopter with a tree in Miro or
+a Confluence page retypes it. The first is a small model method plus a form on
+the node; the second is a one-off converter with a committed output, which is
+what PRD-008 §10 already describes for this repository's own migration.
+
 ## What we refuse
 
 - **The idea portal.** Votes are not evidence, and a vote is the one artifact
