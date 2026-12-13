@@ -1026,6 +1026,7 @@ name = "facty-serve"
 version = "0.1.0"
 dependencies = [
  "facty-bundle",
+ "facty-forge",
  "facty-gate",
  "facty-model",
  "facty-store",
