@@ -23,7 +23,7 @@
 //! A run ends at a commit on a branch. It does not push: pushing is a person's
 //! action, and the branch is the artifact they decide what to do with.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use facty_gate::Ontology;
 use facty_git::TargetRepo;
@@ -85,6 +85,9 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
         .unwrap_or_else(|| "cargo test".to_string());
 
     let repo = TargetRepo::open(root).map_err(|e| e.to_string())?;
+    let base = facty_git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .map(|name| name.trim().to_string())
+        .unwrap_or_else(|_| "HEAD".to_string());
     let branch = format!("facty/{}", options.experiment);
     let name = format!("run-{}", options.experiment);
     // A worktree says a run happened here; a pid file says whether one is
@@ -97,26 +100,9 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             options.experiment
         ));
     }
-    let _claim =
-        facty_store::run::RunClaim::take(root, &options.experiment).map_err(|e| e.to_string())?;
+    let (_claim, worktree) =
+        open_worktree(root, &repo, &base, &branch, &name, &options.experiment)?;
 
-    let path = repo.state_dir().join("worktrees").join(&name);
-    let worktree = match path.exists() {
-        // A resumed run continues the branch the worktree holds. Nothing is
-        // committed there yet, so the attempt syncs it to the base and starts.
-        true => path,
-        false => {
-            // A branch that already exists is a run that was resumed; one that
-            // does not is a run starting from the current head.
-            let _ = repo.branch_from(&branch, "HEAD");
-            repo.worktree_branch(&name, &branch)
-                .map_err(|e| e.to_string())?
-        }
-    };
-
-    let base = facty_git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .map(|name| name.trim().to_string())
-        .unwrap_or_else(|_| "HEAD".to_string());
     let at = jiff::Timestamp::now().to_string();
     // Where the last run stopped, when the gate is what stopped it. A re-run
     // that begins with the gate's complaint is continuing a loop; one that
@@ -582,6 +568,46 @@ fn judge_attempt(
     }
 }
 
+/// Take the run's claim and return the worktree it works in.
+///
+/// A worktree says a run happened here; a pid file says whether one is
+/// happening. The distinction is what makes a re-run possible at all: the first
+/// run leaves its worktree behind, and refusing on that alone turns every
+/// stopped loop into manual cleanup. A fresh run's branch starts from the base
+/// the pull request will be read against, because a branch cut from a stale head
+/// makes a pull request that reverts everything merged in between.
+fn open_worktree(
+    root: &Path,
+    repo: &TargetRepo,
+    base: &str,
+    branch: &str,
+    name: &str,
+    experiment: &str,
+) -> Result<(facty_store::run::RunClaim, PathBuf), String> {
+    if let Some(pid) = facty_store::run::running(root, experiment) {
+        return Err(format!(
+            "a run of {experiment} is going (pid {pid}); wait for it, or stop it"
+        ));
+    }
+    let claim = facty_store::run::RunClaim::take(root, experiment).map_err(|e| e.to_string())?;
+
+    let path = repo.state_dir().join("worktrees").join(name);
+    if path.exists() {
+        // A resumed run continues the branch the worktree holds.
+        return Ok((claim, path));
+    }
+    let at_base = format!("origin/{base}");
+    let from = match facty_git::run(root, &["rev-parse", "--verify", &at_base]).is_ok() {
+        true => at_base,
+        false => "HEAD".to_string(),
+    };
+    let _ = repo.branch_from(branch, &from);
+    let worktree = repo
+        .worktree_branch(name, branch)
+        .map_err(|e| e.to_string())?;
+    Ok((claim, worktree))
+}
+
 /// What the gate said about this slice last time, when it said anything other
 /// than ready.
 pub fn prior_failures(root: &Path, experiment: &str) -> Vec<String> {
@@ -897,19 +923,29 @@ mod tests {
         );
     }
 
-    /// A pid that is alive means a run is really going, and a second one would
-    /// fight it over the same worktree.
+    /// A pid is not proof: it can be reused, and a killed run leaves its claim
+    /// behind. The command line is what says the process is this run.
     #[test]
     fn a_run_that_is_going_is_refused() {
         let root = prepared("live");
         let pid = facty_store::run::pid_path(&root, "EXP-1");
         std::fs::create_dir_all(pid.parent().unwrap()).unwrap();
-        std::fs::write(&pid, std::process::id().to_string()).unwrap();
+
+        // a process that looks like a run of EXP-1 from the outside
+        let mut child = std::process::Command::new("sh");
+        child.args(["-c", "sleep 30; :", "facty", "run", "EXP-1"]);
+        let mut child = child.spawn().expect("spawn");
+        std::fs::write(&pid, child.id().to_string()).unwrap();
 
         let refused = run(&root, &root.join(".facty/ontology.json"), &options("true"))
             .expect_err("a live run is not started twice");
+        let _ = child.kill();
+        let _ = child.wait();
 
         assert!(refused.contains("is going"), "{refused}");
+
+        // the same pid, once the process that held it is gone, is not a run
+        assert_eq!(facty_store::run::running(&root, "EXP-1"), None);
     }
 
     #[test]

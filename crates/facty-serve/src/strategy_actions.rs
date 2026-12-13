@@ -128,7 +128,7 @@ pub fn evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, Strin
         .map(|e| e.pass_signal.source.clone())
         .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
 
-    let reading = facty_store::signal::read(root, &source);
+    let reading = facty_store::signal::read(root, experiment, &source);
     let status = store.edit(|tree| tree.evaluate(experiment, reading.measured.as_deref(), at, &source))?;
     Ok(format!("{experiment} is {}. {}", status.as_str(), reading.detail))
 }
@@ -519,20 +519,25 @@ mod start_tests {
 
     #[test]
     /// A worktree left behind by a finished run is not a run that is going, so
-    /// it must not block the re-run that continues a broken loop. A live pid
-    /// still does block it.
-    fn a_finished_run_does_not_block_a_re_run_and_a_live_one_does() {
+    /// it must not block the re-run that continues a broken loop. The pid file
+    /// is what says which; a dead one is a run that ended. (A live *foreign*
+    /// process is also not a run of ours — `run`'s own test covers that.)
+    #[test]
+    fn a_finished_run_does_not_block_a_re_run() {
         let dir = root("running");
         std::fs::create_dir_all(dir.join(".facty/worktrees/run-EXP-1")).unwrap();
         std::fs::create_dir_all(dir.join(".facty/runs")).unwrap();
-
-        // a dead pid is a run that ended
         std::fs::write(dir.join(".facty/runs/EXP-1.pid"), "999999999").unwrap();
+
         assert_eq!(facty_store::run::running(&dir, "EXP-1"), None);
 
-        // a live one is a run that is going
-        std::fs::write(dir.join(".facty/runs/EXP-1.pid"), std::process::id().to_string()).unwrap();
-        assert!(facty_store::run::running(&dir, "EXP-1").is_some());
+        // It gets past the worktree and stops where a scratch checkout has
+        // nothing to start: that is the proof the worktree no longer blocks.
+        let said = start_run(&dir, "EXP-1", "harness", None, None).unwrap_err();
+        assert!(
+            said.contains("no facty binary"),
+            "the worktree does not block it: {said}"
+        );
     }
 
     #[test]

@@ -1,234 +1,240 @@
 {
+  "@type": "OpportunitySolutionTree",
+  "experiments": [
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-1",
+      "journey": "open Strategy with no outcome, state it, and see it at the top of the tree",
+      "mode": "diverge",
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-1",
+      "stage": "spike",
+      "statement": "the outcome can be stated from the page that shows it",
+      "status": "planned"
+    },
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-2",
+      "journey": "open a problem, fix the wording, and see the tree agree",
+      "mode": "diverge",
+      "outcome": {
+        "artifact": "reviews:blocked",
+        "at": "2026-12-13T15:46:38.242137Z",
+        "measured": "0",
+        "status": "met"
+      },
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-1",
+      "spec": "strategy/specs/EXP-2.md",
+      "stage": "spike",
+      "statement": "a statement typed wrong can be corrected where it is shown",
+      "status": "met"
+    }
+  ],
   "goal": {
-    "id": "GOAL-1",
-    "statement": "A maintainer runs coding agents on their own repository through facty, and trusts the merges they did not read.",
-    "measure": "gate misses on the seeded-defect corpus, false rejections on merged pull requests, and human attention per merged pull request, each proved by a committed artifact",
-    "horizon": "dogfood on this repository by 2027-01-31; first external pilot by 2027-03-31",
-    "status": "active",
+    "@type": "Goal",
     "evidence": [],
-    "@type": "Goal"
+    "horizon": "dogfood on this repository by 2027-01-31; first external pilot by 2027-03-31",
+    "id": "GOAL-1",
+    "measure": "gate misses on the seeded-defect corpus, false rejections on merged pull requests, and human attention per merged pull request, each proved by a committed artifact",
+    "statement": "A maintainer runs coding agents on their own repository through facty, and trusts the merges they did not read.",
+    "status": "active"
   },
   "opportunities": [
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-1",
       "statement": "I can't trust what agents produce",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-1a",
       "parent": "OPP-1",
       "statement": "claims without evidence (\"tests pass, trust me\")",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-1b",
       "parent": "OPP-1",
       "statement": "the reviewer is another LLM",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-1c",
       "parent": "OPP-1",
       "statement": "no proof the gate can fail",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-1d",
       "parent": "OPP-1",
       "statement": "verdicts without explanation or unwind",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-2",
       "statement": "supervising the agents is a full-time job",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-2a",
       "parent": "OPP-2",
       "statement": "no at-a-glance dashboard",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-2b",
       "parent": "OPP-2",
       "statement": "stuck and working look the same",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-2c",
       "parent": "OPP-2",
       "statement": "interventions take ceremony",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-2d",
       "parent": "OPP-2",
       "statement": "spend and history are invisible",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-3",
       "statement": "adopting the factory is its own project",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-3a",
       "parent": "OPP-3",
       "statement": "it expects a server farm",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-3b",
       "parent": "OPP-3",
       "statement": "the ontology needs hand-curation",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-3c",
       "parent": "OPP-3",
       "statement": "it wants to replace my tools",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-4",
       "statement": "agents run hot",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-4a",
       "parent": "OPP-4",
       "statement": "retry storms and fix loops",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-4b",
       "parent": "OPP-4",
       "statement": "concurrent agents stomp each other",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-4c",
       "parent": "OPP-4",
       "statement": "the plan changes mid-run",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-5",
       "statement": "work arrives as prose; the pipeline is prose",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-5a",
       "parent": "OPP-5",
       "statement": "intake: issues and PRDs with no shared shape",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-5b",
       "parent": "OPP-5",
       "statement": "the pipeline order lives in prompts",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     },
     {
+      "@type": "Opportunity",
+      "evidence": [],
       "id": "OPP-6",
       "statement": "stating the tree is data entry",
-      "status": "supported",
-      "evidence": [],
-      "@type": "Opportunity"
+      "status": "supported"
     }
   ],
   "solutions": [
     {
+      "@type": "Solution",
+      "bet": "someone who knows the shape should not have to remember ids or leave the page",
+      "evidence": [],
       "id": "SOL-1",
       "opportunity": "OPP-6",
       "statement": "the app states the tree, one node at a time",
-      "bet": "someone who knows the shape should not have to remember ids or leave the page",
-      "status": "proposed",
-      "evidence": [],
-      "@type": "Solution"
+      "status": "proposed"
     }
-  ],
-  "experiments": [
-    {
-      "id": "EXP-1",
-      "solution": "SOL-1",
-      "statement": "the outcome can be stated from the page that shows it",
-      "journey": "open Strategy with no outcome, state it, and see it at the top of the tree",
-      "passSignal": {
-        "measure": "blocked verdicts on the pull request that lands it",
-        "threshold": {
-          "atMost": 0.0
-        },
-        "source": "reviews:blocked"
-      },
-      "stage": "spike",
-      "mode": "diverge",
-      "status": "planned",
-      "evidence": [],
-      "@type": "Experiment"
-    },
-    {
-      "id": "EXP-2",
-      "solution": "SOL-1",
-      "statement": "a statement typed wrong can be corrected where it is shown",
-      "journey": "open a problem, fix the wording, and see the tree agree",
-      "passSignal": {
-        "measure": "blocked verdicts on the pull request that lands it",
-        "threshold": {
-          "atMost": 0.0
-        },
-        "source": "reviews:blocked"
-      },
-      "stage": "spike",
-      "mode": "diverge",
-      "spec": "strategy/specs/EXP-2.md",
-      "status": "planned",
-      "evidence": [],
-      "@type": "Experiment"
-    }
-  ],
-  "@type": "OpportunitySolutionTree"
+  ]
 }

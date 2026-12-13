@@ -40,7 +40,19 @@ pub fn running(repo_root: impl AsRef<Path>, experiment: &str) -> Option<u32> {
         .status()
         .map(|status| status.success())
         .unwrap_or(false);
-    alive.then_some(pid)
+    if !alive {
+        return None;
+    }
+    // A pid can be reused, and a killed run leaves its claim behind. The
+    // command line is what proves the process is ours: a run of this experiment,
+    // not an unrelated process that happened to inherit the number.
+    let printed = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).to_string())
+        .unwrap_or_default();
+    let ours = printed.contains("facty") && printed.contains(experiment);
+    ours.then_some(pid)
 }
 
 /// Announce this process as the run of one experiment, and withdraw it when the

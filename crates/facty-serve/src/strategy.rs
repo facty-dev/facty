@@ -1054,7 +1054,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         page.spec = std::fs::read_to_string(root.join(path)).ok();
     }
 
-    let reading = facty_store::signal::read(root, &experiment.pass_signal.source);
+    let reading = facty_store::signal::read(root, id, &experiment.pass_signal.source);
     page.signal = SignalView {
         measure: experiment.pass_signal.measure.clone(),
         threshold: experiment.pass_signal.threshold.wording(),
