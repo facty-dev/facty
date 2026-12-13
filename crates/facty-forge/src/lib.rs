@@ -683,16 +683,19 @@ pub mod web {
     impl Host {
         /// The host a setting names, if it names one we can build a link for.
         pub fn from_host(host: &str) -> Option<Host> {
-            match host
-                .trim()
-                .trim_end_matches('/')
-                .to_ascii_lowercase()
-                .as_str()
-            {
+            let host = host.trim().trim_end_matches('/');
+            // A URL is not a host, and guessing from one is how a wrong link
+            // ends up printed on a page.
+            if host.contains("://") {
+                return None;
+            }
+            match host.to_ascii_lowercase().as_str() {
                 "github.com" | "www.github.com" => Some(Host::Github),
                 "gitlab.com" | "www.gitlab.com" => Some(Host::Gitlab),
-                host if host.ends_with("gitlab.com") => Some(Host::Gitlab),
-                host if host.ends_with("github.com") => Some(Host::Github),
+                // A self-hosted forge is `gitlab.<company>.com`, which does not
+                // end with `gitlab.com`; the name in the host is the signal.
+                host if host.contains("gitlab") => Some(Host::Gitlab),
+                host if host.contains("github") => Some(Host::Github),
                 _ => None,
             }
         }
