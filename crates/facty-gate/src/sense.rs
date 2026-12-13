@@ -484,6 +484,37 @@ pub fn behavioral_src_files(diff: &str, src_files: &[String]) -> Vec<String> {
     out
 }
 
+/// The files among `behavioral` whose own added lines carry an assertion.
+///
+/// A repository may keep its unit tests beside the code — Rust's
+/// `#[cfg(test)] mod tests`, assertions under a test attribute — and such a
+/// file is covered by itself. The check is deterministic on the diff, so a
+/// large changeset does not lose it to a prompt's context window the way a
+/// model-read claim can.
+pub fn self_covered(diff: &str, behavioral: &[String], assertion_tokens: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for block in diff_blocks(diff) {
+        let Some(path) = block_path(block) else {
+            continue;
+        };
+        if !behavioral.contains(&path) {
+            continue;
+        }
+        let asserts = block.lines().any(|line| {
+            let Some(rest) = changed_line(line) else {
+                return false;
+            };
+            assertion_tokens
+                .iter()
+                .any(|token| !token.is_empty() && rest.contains(token.as_str()))
+        });
+        if asserts {
+            out.push(path);
+        }
+    }
+    out
+}
+
 /// Whether a block changes a line that does something. A blank line, a comment
 /// and a `+++`/`---` header all change nothing a reader would call behaviour.
 fn has_behavioral_line(block: &str) -> bool {

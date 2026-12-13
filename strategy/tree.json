@@ -25,6 +25,12 @@
       "id": "EXP-2",
       "journey": "open a problem, fix the wording, and see the tree agree",
       "mode": "diverge",
+      "outcome": {
+        "artifact": "reviews:blocked",
+        "at": "2026-12-13T15:46:38.242137Z",
+        "measured": "0",
+        "status": "met"
+      },
       "passSignal": {
         "measure": "blocked verdicts on the pull request that lands it",
         "source": "reviews:blocked",
@@ -36,7 +42,7 @@
       "spec": "strategy/specs/EXP-2.md",
       "stage": "spike",
       "statement": "a statement typed wrong can be corrected where it is shown",
-      "status": "planned"
+      "status": "met"
     }
   ],
   "goal": {

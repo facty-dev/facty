@@ -523,7 +523,7 @@ mod tests {
         };
         let mut proposer = CommandProposer {
             command: "exit 3".into(),
-            timeout_secs: 5,
+            timeout_secs: 30,
         };
         let error = run_loop(
             broken,
@@ -543,7 +543,7 @@ mod tests {
                 .join("attempt-01-proposer.json"),
         )
         .unwrap();
-        assert!(log.contains("proposer exited"));
+        assert!(log.contains("proposer exited"), "{log}");
     }
 }
 

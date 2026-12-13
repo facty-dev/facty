@@ -1152,3 +1152,172 @@ mod explained_tests {
         assert!(said.contains("would match nothing"), "{said}");
     }
 }
+
+/// One thing the repository holds that the ontology does not claim.
+///
+/// Induction answers "what shape is this repository". This is the other half:
+/// "what does the induction see that the committed document does not say". It
+/// is a proposal, never an edit — a claim that changes what judges every change
+/// is a person's to accept, and it is accepted as its own signed change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OntologyClaim {
+    /// The field of the document the claim would change, as in `source` or `config`.
+    pub field: &'static str,
+    /// The claim, in the words a person reads.
+    pub says: String,
+    /// The paths the claim is about, for matching against a changeset.
+    pub covers: Vec<String>,
+}
+
+/// The claims the induction makes that the committed ontology does not.
+pub fn claims_missing(current: &Ontology, induced: &Ontology) -> Vec<OntologyClaim> {
+    let mut claims = Vec::new();
+
+    let source = induced.source.path_pattern.trim();
+    if !source.is_empty() && source != current.source.path_pattern.trim() {
+        claims.push(OntologyClaim {
+            field: "source",
+            says: format!(
+                "the code lives in `{source}`, not `{}`",
+                current.source.path_pattern.trim()
+            ),
+            covers: vec![source.to_string()],
+        });
+    }
+    let language = induced.source.language.trim();
+    if !language.is_empty() && language != current.source.language.trim() {
+        claims.push(OntologyClaim {
+            field: "source",
+            says: format!("the source is written in {language}"),
+            covers: Vec::new(),
+        });
+    }
+    let tests = induced.tests.path_pattern.trim();
+    if !tests.is_empty() && tests != current.tests.path_pattern.trim() {
+        claims.push(OntologyClaim {
+            field: "tests",
+            says: format!(
+                "the tests live in `{tests}`, not `{}`",
+                current.tests.path_pattern.trim()
+            ),
+            covers: vec![tests.to_string()],
+        });
+    }
+    let runner = induced.tests.framework.trim();
+    if !runner.is_empty() && runner != current.tests.framework.trim() {
+        claims.push(OntologyClaim {
+            field: "tests",
+            says: format!("the tests run with `{runner}`"),
+            covers: Vec::new(),
+        });
+    }
+    let unstated: Vec<&String> = induced
+        .tests
+        .assertion_tokens
+        .iter()
+        .filter(|token| !current.tests.assertion_tokens.contains(token))
+        .collect();
+    if !unstated.is_empty() {
+        claims.push(OntologyClaim {
+            field: "tests",
+            says: format!(
+                "an assertion in this repository looks like {}",
+                unstated
+                    .iter()
+                    .map(|token| format!("`{token}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            covers: Vec::new(),
+        });
+    }
+    // A claim is missing only when no existing claim already covers it: `.git*`
+    // covers `.gitignore`, and a proposal that repeats what the document says is
+    // noise a person has to read and dismiss.
+    let covered = |pattern: &String| {
+        current
+            .config
+            .path_patterns
+            .iter()
+            .any(|have| glob_match(have, pattern))
+    };
+    for pattern in &induced.config.path_patterns {
+        if !covered(pattern) {
+            claims.push(OntologyClaim {
+                field: "config",
+                says: format!("`{pattern}` is not code, and no claim says so"),
+                covers: vec![pattern.clone()],
+            });
+        }
+    }
+    for pattern in &induced.other {
+        let named = current.other.iter().any(|have| glob_match(have, pattern));
+        if !named {
+            claims.push(OntologyClaim {
+                field: "other",
+                says: format!("`{pattern}` is a tree this repository holds, and no claim names it"),
+                covers: vec![pattern.clone()],
+            });
+        }
+    }
+    claims
+}
+
+#[cfg(test)]
+mod claim_tests {
+    use super::*;
+
+    fn base() -> Ontology {
+        Ontology {
+            version: "1".into(),
+            repo: "scratch".into(),
+            source: SourceTree {
+                path_pattern: "src/**".into(),
+                language: "rust".into(),
+            },
+            tests: TestTree {
+                path_pattern: "tests/**".into(),
+                extra_patterns: Vec::new(),
+                framework: "cargo test".into(),
+                assertion_tokens: vec!["assert!".into()],
+            },
+            config: ConfigTree {
+                path_patterns: vec!["*.md".into()],
+            },
+            ..Ontology::default()
+        }
+    }
+
+    #[test]
+    fn a_repository_that_grew_a_tree_gets_a_claim_about_it() {
+        let mut induced = base();
+        induced.config.path_patterns.push("deploy/**".into());
+        induced.tests.assertion_tokens.push(".assert_see(".into());
+
+        let claims = claims_missing(&base(), &induced);
+
+        assert!(
+            claims
+                .iter()
+                .any(|claim| claim.field == "config" && claim.says.contains("deploy/**")),
+            "{claims:?}"
+        );
+        assert!(
+            claims
+                .iter()
+                .any(|claim| claim.says.contains(".assert_see(")),
+            "an assertion spelling the document does not list is a claim: {claims:?}"
+        );
+        let config = claims
+            .iter()
+            .find(|claim| claim.field == "config")
+            .expect("a claim about the tree");
+        assert_eq!(config.covers.first().map(String::as_str), Some("deploy/**"));
+    }
+
+    #[test]
+    fn a_document_that_already_says_it_gets_no_claims() {
+        let claims = claims_missing(&base(), &base());
+        assert!(claims.is_empty(), "{claims:?}");
+    }
+}

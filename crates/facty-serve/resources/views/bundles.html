@@ -6,10 +6,12 @@
 {% block content %}
 <h1>Signed bundles</h1>
 <p class="lede">
-    {{ count }} bundles in the catalog, {{ total_evidence }} pieces of evidence in
-    total. A pack, a case's starting pack and a demo are the same artifact, so
-    this is the whole catalog rather than a list of demos. A bundle that fails
-    verification is listed as unverified with the reason, never as signed.
+    {{ count }} bundles in the catalog. A pack, a case's starting pack and a demo
+    are the same artifact, so this is the whole catalog rather than a list of
+    demos — and what each one carries depends on what it is for: a domain pack
+    brings evidence, an ontology pack brings the shape a change is judged
+    against. A bundle that fails verification is listed as unverified with the
+    reason, never as signed.
 </p>
 
 {% if problem %}
@@ -29,7 +31,7 @@
             <th scope="col">Kind</th>
             <th scope="col">Signing key</th>
             <th scope="col">Created</th>
-            <th scope="col" class="num">Evidence</th>
+            <th scope="col">Carries</th>
             <th scope="col">Status</th>
         </tr>
     </thead>
@@ -41,7 +43,10 @@
             <td>{{ bundle.kind }}</td>
             <td class="mono muted">{{ bundle.fingerprint }}</td>
             <td class="mono muted" title="{{ bundle.created }}">{{ bundle.created_on }}</td>
-            <td class="num">{{ bundle.evidence }}</td>
+            <td>
+                {{ bundle.carries }}
+                <span class="reason">{{ bundle.note }}</span>
+            </td>
             <td>
                 {% if bundle.verified %}
                     <span class="tag ok">signed</span>

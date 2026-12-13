@@ -1172,7 +1172,92 @@ ol.trace {
     line-height: 1.7;
 }
 
+/* --- the slice's three steps ------------------------------------------- */
+
+/* Where the slice is, before any detail: one row, three answers. A person
+   opening a slice from the queue should not have to reconstruct the state from
+   four sections below. */
+.steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s-2);
+    list-style: none;
+    margin: 0 0 var(--s-5);
+    padding: 0;
+    counter-reset: step;
+}
+
+.step {
+    position: relative;
+    padding: var(--s-3) var(--s-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper);
+    counter-increment: step;
+}
+
+.step::before {
+    content: counter(step);
+    position: absolute;
+    top: var(--s-3);
+    right: var(--s-3);
+    font-family: var(--font-mono);
+    font-size: var(--t-meta);
+    color: var(--ink-mute);
+}
+
+.step-name {
+    display: block;
+    font-size: var(--t-body);
+    font-weight: 560;
+    color: var(--ink-mute);
+}
+
+.step-note {
+    display: block;
+    margin-top: 2px;
+    font-size: var(--t-meta);
+    color: var(--ink-mute);
+    line-height: 1.35;
+}
+
+.step.done {
+    border-color: var(--ok-line);
+    background: var(--ok-wash);
+}
+
+.step.done .step-name,
+.step.done .step-note {
+    color: var(--ok);
+}
+
+.step.current {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+}
+
+.step.current .step-name {
+    color: var(--ink);
+}
+
+.step.waiting {
+    border-style: dashed;
+}
+
+@media (max-width: 700px) {
+    .steps {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 /* --- the review card ---------------------------------------------------- */
+
+.verdict-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--s-2);
+}
 
 .verdict-head .lede {
     margin-bottom: var(--s-4);

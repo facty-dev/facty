@@ -221,7 +221,7 @@ HOLLOW_OUT="$WORK/hollow.out"
     --proposer "$HOLLOW" \
     --test "cargo test --offline --quiet" \
     --max-attempts 1 > "$HOLLOW_OUT" 2>&1 || true
-grep -q "the gate refuses" "$HOLLOW_OUT" \
+grep -q "the gate does not call this ready" "$HOLLOW_OUT" \
     || { err "the run did not notice the gate's refusal"; cat "$HOLLOW_OUT"; exit 1; }
 grep -q "hollow-test" "$HOLLOW_OUT" \
     || { err "the run did not say which rule fired"; cat "$HOLLOW_OUT"; exit 1; }

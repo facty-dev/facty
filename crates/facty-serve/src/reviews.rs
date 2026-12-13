@@ -34,6 +34,9 @@ pub struct ReviewRow {
     /// True unless the gate settled it on its own. The list splits on this,
     /// because a person's attention is the thing the page is spending.
     pub waiting: bool,
+    /// The pull request on the forge, where a reviewer reads the code itself.
+    /// Absent when the configured host is not one we can build a link for.
+    pub url: Option<String>,
     /// The first seven characters of the judged commit, or a dash.
     pub head: String,
     pub experiment: Option<String>,
@@ -160,6 +163,7 @@ fn row(record: &ReviewRecord) -> ReviewRow {
         when: crate::strategy::when(&record.at),
         at: record.at.clone(),
         waiting: record.decision.verdict != "ready",
+        url: facty_forge::web::pull_url(&record.repo, record.number),
         head: record.head.as_deref().map(short).unwrap_or_else(|| "—".into()),
         experiment: record.experiment.clone(),
     }
