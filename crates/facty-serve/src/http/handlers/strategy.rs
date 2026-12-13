@@ -24,6 +24,15 @@ pub async fn show() -> View {
     view("strategy", data())
 }
 
+/// The same tree with every form and draft hidden: what a person sends on
+/// rather than the screen they steer with. One template, so the two cannot
+/// disagree about what the tree says.
+pub async fn brief() -> View {
+    let mut data = data();
+    data.brief = true;
+    view("strategy", data)
+}
+
 pub async fn json() -> Json<Strategy> {
     Json(data())
 }

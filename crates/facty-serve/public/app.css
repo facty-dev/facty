@@ -715,6 +715,55 @@ a.cite-link:hover {
     border-bottom-color: var(--ok);
 }
 
+/* The four rungs a bet can reach, with the gaps kept: three spikes and nothing
+   above them is a different story from one slice at a proof of concept. The
+   rung the bet sits on is marked, and it is the lowest one reached — the same
+   rule the product's own stage follows. */
+.ladder {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--s-1);
+    margin: var(--s-3) 0 0;
+}
+
+.rung {
+    padding: 6px var(--s-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper);
+}
+
+.rung-name {
+    display: block;
+    font-size: var(--t-meta);
+    line-height: 1.3;
+    color: var(--ink-mute);
+}
+
+.rung-count {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--font-mono);
+    font-size: var(--t-meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-mute);
+}
+
+.rung.filled {
+    background: var(--surface);
+    border-color: var(--line);
+}
+
+.rung.filled .rung-name,
+.rung.filled .rung-count {
+    color: var(--ink);
+}
+
+.rung.at {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+}
+
 .sol {
     margin: var(--s-4) 0 0;
     padding: var(--s-3) var(--s-4) 0;

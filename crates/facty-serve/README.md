@@ -23,6 +23,7 @@ grammar lives in one hand-written file, `public/app.css`.
 |---|---|
 | `GET /` | what needs a person now: verdicts the gate would not settle alone, slices whose attempt stopped, and slices no pull request has claimed |
 | `GET /bundles` | every signed bundle on disk: version, kind, signing key, evidence count, and whether the signature verifies |
+| `GET /strategy/brief` | the same tree read-only: forms and model drafts hidden, for sending on |
 | `GET /strategy` | the intent tree: the outcome, the problems, the bets, the slices, the product's rung, and what is wrong with the tree |
 | `GET /strategy/slices/{id}` | one slice: its spec, runs, reviews, the reading of its pass signal, its stage and half of the loop, and one next step |
 | `GET /reviews` | every judged pull request, split by whether a person has to act, and what the gate keeps refusing, counted across them |

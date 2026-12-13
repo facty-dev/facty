@@ -45,6 +45,26 @@ async fn the_strategy_page_renders(app: Application) {
         .assert_see("The outcome");
 }
 
+/// The read-only view is the same tree with every write removed: a person sends
+/// it on, and nothing in it can change the artifact.
+#[laravel::test]
+async fn the_read_only_view_hides_every_form(app: Application) {
+    app.get("/strategy")
+        .await
+        .assert_ok()
+        .assert_see("Add a problem")
+        .assert_see("Attach evidence")
+        .assert_see("Read-only view to send on");
+
+    app.get("/strategy/brief")
+        .await
+        .assert_ok()
+        .assert_see("Read-only view")
+        .assert_dont_see("Add a problem")
+        .assert_dont_see("Attach evidence")
+        .assert_dont_see("Read the signal now");
+}
+
 #[laravel::test]
 async fn the_strategy_api_reports_whether_a_tree_exists(app: Application) {
     let response = app.get("/api/strategy").await;

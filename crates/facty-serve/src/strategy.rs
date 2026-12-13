@@ -43,6 +43,10 @@ pub struct Strategy {
     /// Every problem, as a flat list, so a form can offer them by name rather
     /// than asking a person to type an id.
     pub choices: Vec<Choice>,
+    /// True when the page is the read-only view a person sends on: the same
+    /// tree, with every form and every draft hidden. It shares the template so
+    /// the two cannot disagree about what the tree says.
+    pub brief: bool,
     pub root: String,
 }
 
@@ -96,6 +100,12 @@ pub struct SolutionView {
     pub tone: &'static str,
     pub evidence: Vec<EvidenceView>,
     pub experiments: Vec<ExperimentView>,
+    /// How many of this bet's slices sit on each rung, spike first, including
+    /// the empty ones: a rail with gaps is how a person sees what was tried.
+    pub stages: Vec<StageCount>,
+    /// The rung the bet sits on — the lowest one any of its slices reached, the
+    /// same rule the product's own rung follows. Absent when it has no slices.
+    pub reached: Option<String>,
     /// The last answer the model gave at this bet, when somebody asked. A draft,
     /// not a node: accepting one is a separate act, and until then it is not in
     /// the tree.
@@ -326,6 +336,7 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
                 count,
             })
             .collect(),
+        brief: false,
         root: root.display().to_string(),
     }
 }
@@ -396,6 +407,8 @@ fn solution_view(
     runs: &[facty_store::run::RunRecord],
     root: &Path,
 ) -> SolutionView {
+    let experiments: Vec<&Experiment> = tree.experiments_for(&solution.id).collect();
+    let (stages, reached) = ladder(&experiments);
     SolutionView {
         id: solution.id.clone(),
         statement: solution.statement.clone(),
@@ -407,16 +420,43 @@ fn solution_view(
             SolutionStatus::Abandoned => "mute",
         },
         evidence: evidence_views(&solution.evidence, reviews),
-        experiments: tree
-            .experiments_for(&solution.id)
-            .map(|experiment| experiment_view(experiment, records, runs))
+        experiments: experiments
+            .iter()
+            .map(|experiment| experiment_view(experiment, reviews, records, runs))
             .collect(),
+        stages,
+        reached,
         proposal: crate::proposals::read(root, &solution.id).map(ProposalView::from),
     }
 }
 
+/// The four rungs, with how many slices sit on each, and the lowest one reached.
+///
+/// Empty rungs are kept because the gaps are the information: a bet with three
+/// spikes and nothing above them reads differently from a bet with one slice at
+/// a proof of concept.
+fn ladder(experiments: &[&Experiment]) -> (Vec<StageCount>, Option<String>) {
+    let rungs = [Stage::Spike, Stage::ProofOfPrinciple, Stage::ProofOfConcept, Stage::Mvp];
+    let stages = rungs
+        .iter()
+        .map(|rung| StageCount {
+            wording: rung.wording().to_string(),
+            count: experiments
+                .iter()
+                .filter(|experiment| experiment.stage == *rung)
+                .count(),
+        })
+        .collect();
+    let reached = rungs
+        .iter()
+        .find(|rung| experiments.iter().any(|experiment| experiment.stage == **rung))
+        .map(|rung| rung.wording().to_string());
+    (stages, reached)
+}
+
 fn experiment_view(
     experiment: &Experiment,
+    reviews: &ReviewStore,
     records: &[ReviewRecord],
     runs: &[facty_store::run::RunRecord],
 ) -> ExperimentView {
@@ -460,7 +500,7 @@ fn experiment_view(
                 tail: run.last_output.iter().rev().take(6).rev().cloned().collect(),
             }),
         measured: experiment.outcome.as_ref().map(|outcome| outcome.measured.clone()),
-        evidence: Vec::new(),
+        evidence: evidence_views(&experiment.evidence, reviews),
     }
 }
 
@@ -787,6 +827,62 @@ mod tests {
         assert!(!page.present);
         assert!(page.problem.is_some());
     }
+    /// A bet carries its own rung ladder, and the gaps are kept.
+    #[test]
+    fn a_bet_shows_how_many_slices_sit_on_each_rung() {
+        let dir = root("ladder");
+        let mut tree = tree();
+        tree.experiments.push(facty_model::ost::Experiment {
+            id: "EXP-2".into(),
+            solution: "SOL-1".into(),
+            statement: "the flat view scans".into(),
+            journey: None,
+            pass_signal: PassSignal {
+                measure: "clicks to a verdict".into(),
+                threshold: Threshold::AtMost(3.0),
+                source: "json:report.json#/clicks".into(),
+            },
+            stage: Stage::Spike,
+            mode: facty_model::ost::Mode::Diverge,
+            spec: None,
+            status: ExperimentStatus::Running,
+            outcome: None,
+            evidence: Vec::new(),
+        });
+        StrategyStore::open(&dir).save(&tree).unwrap();
+
+        let page = page(&dir);
+        let solution = &page.opportunities[0].solutions[0];
+        let counts: Vec<usize> = solution.stages.iter().map(|stage| stage.count).collect();
+
+        assert_eq!(counts, vec![1, 0, 1, 0], "spike and proof of concept, gaps kept");
+        assert_eq!(
+            solution.reached.as_deref(),
+            Some("Spike"),
+            "the bet sits on the lowest rung any of its slices reached"
+        );
+    }
+
+    /// A slice's evidence is projected. It used to be thrown away, so a slice
+    /// with four citations showed none of them.
+    #[test]
+    fn a_slice_shows_the_evidence_attached_to_it() {
+        let dir = root("slice-evidence");
+        let mut tree = tree();
+        tree.experiments[0].evidence = vec![Evidence {
+            kind: EvidenceKind::Document,
+            reference: "docs/discovery/ost.md".into(),
+            note: None,
+            confidence: 1.0,
+        }];
+        StrategyStore::open(&dir).save(&tree).unwrap();
+
+        let page = page(&dir);
+        let evidence = &page.opportunities[0].solutions[0].experiments[0].evidence;
+
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(evidence[0].reference, "docs/discovery/ost.md");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -896,11 +992,12 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
     };
     page.stages = stage_options(experiment.stage);
 
-    let records = ReviewStore::open(root).list().unwrap_or_default();
+    let reviews = ReviewStore::open(root);
+    let records = reviews.list().unwrap_or_default();
     let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();
 
     page.present = true;
-    page.experiment = Some(experiment_view(experiment, &records, &runs));
+    page.experiment = Some(experiment_view(experiment, &reviews, &records, &runs));
     page.runs = runs.iter().filter(|run| run.experiment == id).map(run_view).collect();
     page.reviews = served_by(experiment, &records);
 

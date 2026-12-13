@@ -1,7 +1,8 @@
 # How product strategy tooling earns its screen: an OST-oriented review
 
 **Date:** 2026-12-12
-**Status:** working note; the patterns at the end are ranked, none of them built.
+**Status:** working note. Built 2026-12-12: evidence on every node, the read-only
+view, and the per-bet rung ladder. The rest are ranked and unbuilt.
 **Companion to:** [ui-ux-review-2026-12-12.md](ui-ux-review-2026-12-12.md) (the review
 and factory surfaces) and [PRD-008](../prd/PRD-008-opportunity-solution-tree.md)
 (the tree's contract).
@@ -54,6 +55,30 @@ executable, is also what makes it expensive to change.
 The tree is cheap to change and expensive to get wrong, so the interface's job
 is to keep the first half true. Every pattern below is judged on that.
 
+## Who it is for
+
+The audience is one engineer, not a room. The cross-functional team that used to
+carry discovery — a product manager beside a designer beside an engineer — is
+thinner than it was, and the work has moved to the people who ship. The engineer
+who keeps the practice alive now has a software factory that can build a slice,
+which leaves the tree and the verdict as the two surfaces that need a person at
+all.
+
+That settles a scope question the commercial tools leave open. We are not
+building a multiplayer canvas: no cursors, no comment threads, no presence, no
+voting. The tree is **represented and tracked**, and the factory is what it
+steers. Every affordance below is read by one person at a time, which is why a
+read-only view and a printable brief are worth more to us than a collaborative
+board.
+
+It also means the departure from Torres is deliberate. She calls the tree a
+thinking tool and warns that heavy tooling kills the thinking; we are a planning
+tool to some degree, on purpose. The point is not to think harder inside a
+whiteboard but to hand a falsifiable slice to an agent and hold the result to
+it. Keeping the tree cheap to change is what stops that from becoming the
+bureaucracy she warns about, and that is the test every pattern below has to
+pass.
+
 ## What the four families do
 
 | Family | Products | The UI idea it gets right | The teaching inside it |
@@ -78,13 +103,13 @@ repository grows.
 Each entry names the screen it changes and what it costs. "Cheap" means a
 template and a column, no schema change.
 
-1. **Evidence on the face of every node** (cheap). Our tree already carries
+1. **Evidence on the face of every node** (cheap, built). Our tree already carries
    `evidence` per node and the page mostly hides it. JPD, Productboard and
    Dovetail all make the attachment visible at the point of the claim, because
    an unsupported statement should look unsupported. Show the count and the
    first citation on each opportunity and bet, and make "attach evidence" the
    same affordance beside it.
-2. **A stakeholder view of the same tree** (cheap). Torres keeps two versions:
+2. **A stakeholder view of the same tree** (cheap, built at `/strategy/brief`). Torres keeps two versions:
    the messy internal one and a clean one for the room. A URL that renders
    statements, signals and evidence and hides forms, proposals and internal
    counts gives us that without a second artifact. Read-only by construction,
@@ -93,7 +118,7 @@ template and a column, no schema change.
    modular views exist because a tree is good for reasoning and bad for
    scanning: "which slices are on which rung, with what signal, serving which
    problem" is a table. The data is already in `Strategy`; the view is new.
-4. **The ladder on the tree page** (cheap). Aha! and ProdPad both put the
+4. **The ladder on the tree page** (cheap, built). Aha! and ProdPad both put the
    outcome above the roadmap as navigation, and our own stage ladder
    (spike → PoP → PoC → MVP, each diverging then converging) is currently
    visible only inside a slice. A rail per bet, with counts per rung, shows

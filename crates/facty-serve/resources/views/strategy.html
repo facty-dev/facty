@@ -137,13 +137,13 @@
 
 {# One problem and everything under it. Recursive, so a tree of any depth
    reads as one group rather than as indented siblings. #}
-{% macro problem_node(node, nested) %}
+{% macro problem_node(node, nested, brief) %}
 <article class="opp{% if nested %} nested{% endif %}">
     <div class="opp-head">
         <p class="statement">{{ node.statement }}</p>
         <span class="tag {{ node.tone }}">{{ node.status }}</span>
     </div>
-    {% if not node.unproven %}
+    {% if node.evidence | length > 0 %}
     <p class="cite-line">
         {% for item in node.evidence %}
             {% if item.href %}
@@ -155,7 +155,7 @@
     </p>
     {% endif %}
 
-    {% for child in node.children %}{{ problem_node(child, true) }}{% endfor %}
+    {% for child in node.children %}{{ problem_node(child, true, brief) }}{% endfor %}
 
     {% for solution in node.solutions %}
     <div class="sol">
@@ -165,6 +165,27 @@
         </div>
         {% if solution.bet %}
             <p class="bet"><span class="eyebrow">The bet</span> {{ solution.bet }}</p>
+        {% endif %}
+        {% if solution.evidence | length > 0 %}
+        <p class="cite-line">
+            {% for item in solution.evidence %}
+                {% if item.href %}
+                    <a class="cite-link" href="{{ item.href }}">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></a>
+                {% else %}
+                    <span class="cite">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></span>
+                {% endif %}
+            {% endfor %}
+        </p>
+        {% endif %}
+        {% if solution.experiments | length > 0 %}
+        <div class="ladder" title="The lowest rung any of this bet's slices has reached is marked">
+            {% for rung in solution.stages %}
+            <div class="rung{% if rung.count > 0 %} filled{% endif %}{% if rung.wording == solution.reached %} at{% endif %}">
+                <span class="rung-name">{{ rung.wording }}</span>
+                <span class="rung-count">{{ rung.count }}</span>
+            </div>
+            {% endfor %}
+        </div>
         {% endif %}
 
         {% for experiment in solution.experiments %}
@@ -199,6 +220,17 @@
 {% endfor %}</pre>
                 {% endif %}
             {% endif %}
+            {% if experiment.evidence | length > 0 %}
+                <p class="cite-line">
+                    {% for item in experiment.evidence %}
+                        {% if item.href %}
+                            <a class="cite-link" href="{{ item.href }}">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></a>
+                        {% else %}
+                            <span class="cite">{{ item.kind }}: <span class="mono">{{ item.reference }}</span></span>
+                        {% endif %}
+                    {% endfor %}
+                </p>
+            {% endif %}
             {% if experiment.served_by | length > 0 %}
                 <p class="signal">
                     <span class="eyebrow">Served by</span>
@@ -208,20 +240,26 @@
                     {% endfor %}
                 </p>
             {% endif %}
+            {% if not brief %}
             <form class="inline" method="post" action="/strategy/evaluate">
                 {{ csrf_field() }}
                 <input type="hidden" name="experiment" value="{{ experiment.id }}">
                 <button type="submit" class="quiet">Read the signal now</button>
             </form>
+            {% endif %}
         </div>
         {% endfor %}
+        {% if not brief %}
         {{ slice_form(solution.id) }}
         {{ proposal(solution) }}
+        {% endif %}
     </div>
     {% endfor %}
 
+    {% if not brief %}
     {{ bet_form(node.id) }}
     {{ evidence_form(node.id) }}
+    {% endif %}
 </article>
 {% endmacro %}
 
@@ -232,8 +270,19 @@
     shows as unproven.
 </p>
 
+{% if brief %}
+<p class="note">
+    Read-only view. Forms and the model's drafts are hidden, and nothing on this
+    page can be edited. <a href="/strategy">Back to the working tree</a>
+</p>
+{% else %}
+<p class="where"><a href="/strategy/brief">Read-only view to send on</a></p>
+{% endif %}
+
+{% if not brief %}
 {% if session("status") %}<p class="note ok">{{ session("status") }}</p>{% endif %}
 {% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
+{% endif %}
 
 {% if not present %}
     <p class="note bad">{{ problem }}</p>
@@ -265,9 +314,10 @@
             </dd>
         </div>
     </dl>
-    {{ evidence_form(goal.id) }}
+    {% if not brief %}{{ evidence_form(goal.id) }}{% endif %}
 </div>
 
+{% if not brief %}
 <div class="tally">
     <span><strong>{{ counts.opportunities }}</strong> problems</span>
     <span{% if counts.unproven > 0 %} class="flag"{% endif %}><strong>{{ counts.unproven }}</strong> unproven</span>
@@ -278,8 +328,9 @@
     <span><strong>{{ stage }}</strong> overall</span>
     {% endif %}
 </div>
+{% endif %}
 
-{% if problems | length > 0 %}
+{% if problems | length > 0 and not brief %}
 <section>
     <h2>What needs fixing in the tree</h2>
     <ul class="checks">
@@ -297,6 +348,7 @@
 <section>
     <h2>Problems, bets and slices</h2>
 
+    {% if not brief %}
     <details class="add top">
         <summary>Add a problem</summary>
         <form method="post" action="/strategy/problems">
@@ -315,11 +367,12 @@
             <button type="submit">Add problem</button>
         </form>
     </details>
+    {% endif %}
 
     {% if opportunities | length == 0 %}
         <p class="empty">No problems yet. The tree has an outcome and nothing under it.</p>
     {% endif %}
-    {% for node in opportunities %}{{ problem_node(node, false) }}{% endfor %}
+    {% for node in opportunities %}{{ problem_node(node, false, brief) }}{% endfor %}
 </section>
 {% endif %}
 {% endblock %}
