@@ -54,6 +54,7 @@
                     <a class="pr" href="/reviews/{{ row.key }}/{{ row.number }}">
                         <span class="mono">{{ row.repo }}</span> #{{ row.number }}
                     </a>
+                    {% if row.url %}<a class="cite" href="{{ row.url }}">on the forge</a>{% endif %}
                     <span class="reason">{{ row.headline }}</span>
                 </td>
                 <td><span class="tag {{ row.tone }}">{{ row.verdict }}</span></td>
@@ -97,6 +98,7 @@
                     <a class="pr" href="/reviews/{{ row.key }}/{{ row.number }}">
                         <span class="mono">{{ row.repo }}</span> #{{ row.number }}
                     </a>
+                    {% if row.url %}<a class="cite" href="{{ row.url }}">on the forge</a>{% endif %}
                     <span class="reason">{{ row.headline }}</span>
                 </td>
                 <td><span class="tag {{ row.tone }}">{{ row.verdict }}</span></td>

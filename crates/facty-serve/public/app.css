@@ -1252,6 +1252,13 @@ ol.trace {
 
 /* --- the review card ---------------------------------------------------- */
 
+.verdict-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--s-2);
+}
+
 .verdict-head .lede {
     margin-bottom: var(--s-4);
 }

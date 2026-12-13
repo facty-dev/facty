@@ -190,7 +190,10 @@ pub struct ServedBy {
     pub number: u64,
     pub verdict: String,
     pub tone: &'static str,
+    /// The verdict card in this dashboard.
     pub href: String,
+    /// The pull request on the forge, when the host is one we can link to.
+    pub url: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -529,6 +532,7 @@ fn served_by(experiment: &Experiment, records: &[ReviewRecord]) -> Vec<ServedBy>
                 _ => "warn",
             },
             href: format!("/reviews/{}/{}", record.key(), record.number),
+            url: facty_forge::web::pull_url(&record.repo, record.number),
         })
         .collect();
     serving.sort_by_key(|served| std::cmp::Reverse(served.number));

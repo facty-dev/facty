@@ -665,3 +665,86 @@ mod tests {
         );
     }
 }
+
+/// Where a pull request is read by a person, as opposed to by the API.
+///
+/// Two forges, one shape: GitHub puts a pull request at `/pull/{n}`, GitLab at
+/// `/-/merge_requests/{n}`. The host comes from `FACTY_FORGE_HOST` so a target
+/// repository on GitLab links to GitLab, and the default is GitHub because that
+/// is what every bundle and every calibration run here has been read from.
+pub mod web {
+    /// A forge that hosts pull requests.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Host {
+        Github,
+        Gitlab,
+    }
+
+    impl Host {
+        /// The host a setting names, if it names one we can build a link for.
+        pub fn from_host(host: &str) -> Option<Host> {
+            match host
+                .trim()
+                .trim_end_matches('/')
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "github.com" | "www.github.com" => Some(Host::Github),
+                "gitlab.com" | "www.gitlab.com" => Some(Host::Gitlab),
+                host if host.ends_with("gitlab.com") => Some(Host::Gitlab),
+                host if host.ends_with("github.com") => Some(Host::Github),
+                _ => None,
+            }
+        }
+
+        /// The page a person opens to read the pull request.
+        pub fn pull(self, repo: &str, number: u64) -> String {
+            match self {
+                Host::Github => format!("https://github.com/{repo}/pull/{number}"),
+                Host::Gitlab => format!("https://gitlab.com/{repo}/-/merge_requests/{number}"),
+            }
+        }
+    }
+
+    /// The host this process is configured for, defaulting to GitHub.
+    pub fn host() -> Host {
+        std::env::var("FACTY_FORGE_HOST")
+            .ok()
+            .and_then(|host| Host::from_host(&host))
+            .unwrap_or(Host::Github)
+    }
+
+    /// The page for a pull request, or nothing when the configuration names a
+    /// host we cannot build a link for — a wrong link is worse than none.
+    pub fn pull_url(repo: &str, number: u64) -> Option<String> {
+        match std::env::var("FACTY_FORGE_HOST") {
+            Ok(host) => Host::from_host(&host).map(|host| host.pull(repo, number)),
+            Err(_) => Some(Host::Github.pull(repo, number)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod web_tests {
+    use super::web::Host;
+
+    #[test]
+    fn each_forge_puts_its_pull_requests_where_it_does() {
+        assert_eq!(
+            Host::Github.pull("facty-dev/facty", 38),
+            "https://github.com/facty-dev/facty/pull/38"
+        );
+        assert_eq!(
+            Host::Gitlab.pull("group/project", 7),
+            "https://gitlab.com/group/project/-/merge_requests/7"
+        );
+    }
+
+    #[test]
+    fn a_host_is_read_the_way_people_write_it() {
+        assert_eq!(Host::from_host("github.com"), Some(Host::Github));
+        assert_eq!(Host::from_host("https://gitlab.com"), None); // a URL is not a host
+        assert_eq!(Host::from_host("gitlab.example.com"), Some(Host::Gitlab));
+        assert_eq!(Host::from_host("bitbucket.org"), None);
+    }
+}

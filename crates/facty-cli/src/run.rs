@@ -217,14 +217,36 @@ fn not_ready(
     // The loop commits after it decides, so at this point the work is in the
     // working tree: stage it and diff the index against the base, or the gate
     // judges an empty changeset and passes everything.
-    facty_git::run(worktree, &["add", "-A"]).ok()?;
-    let diff = facty_git::run(worktree, &["diff", "--cached", base]).ok()?;
+    // Fail closed. Every step below that cannot run is a change nobody judged,
+    // and an unjudged change must not be reported as ready — the loop would
+    // hand a person a green branch on the strength of a failed `git add`.
+    if let Err(error) = facty_git::run(worktree, &["add", "-A"]) {
+        return Some(vec![format!(
+            "the self-check could not stage the worktree ({error}), so nothing here is a verdict"
+        )]);
+    }
+    let diff = match facty_git::run(worktree, &["diff", "--cached", base]) {
+        Ok(diff) => diff,
+        Err(error) => {
+            return Some(vec![format!(
+                "the self-check could not diff against `{base}` ({error}), so nothing here is a verdict"
+            )]);
+        }
+    };
     let case = root
         .join(".facty/runs")
         .join(format!("{}-case", options.experiment));
     let evidence = case.join("evidence");
-    std::fs::create_dir_all(&evidence).ok()?;
-    std::fs::write(evidence.join("diff.patch"), &diff).ok()?;
+    if let Err(error) = std::fs::create_dir_all(&evidence) {
+        return Some(vec![format!(
+            "the self-check could not write its case directory ({error}), so nothing here is a verdict"
+        )]);
+    }
+    if let Err(error) = std::fs::write(evidence.join("diff.patch"), &diff) {
+        return Some(vec![format!(
+            "the self-check could not write the changeset ({error}), so nothing here is a verdict"
+        )]);
+    }
     // The title is the hypothesis the attempt was given. The gate's description
     // claim reads it, and a diff of an unstated change has nothing to check a
     // description against.
@@ -265,11 +287,15 @@ fn not_ready(
             )]);
         }
     };
-    if decision.verdict != "blocked" {
+    // Only `ready` is ready. `unproven` means the gate could not read a claim,
+    // which is not a pass (ADR-0024), and the loop is the one place that had
+    // quietly treated it as one.
+    let sensed = options.sense && facty_gate::sense::api_key().is_some();
+    if acceptable(&decision.verdict, sensed) {
         return None;
     }
     let mut reasons = vec![format!(
-        "the tests pass, but the gate refuses this change ({}): {}",
+        "the tests pass, but the gate does not call this ready ({}): {}",
         decision.verdict, decision.summary
     )];
     if decision.calls > 0 {
@@ -290,6 +316,20 @@ fn not_ready(
         reasons.push(format!("- {}: {}", check.rule, check.detail));
     }
     Some(reasons)
+}
+
+/// Whether the loop may call this verdict ready.
+///
+/// `blocked` never is. `ready` always is. `unproven` is the gate saying it could
+/// not read a claim: with a key in hand that is a failure of the attempt, but
+/// without one the mechanical layer is the documented weaker verdict, and the
+/// loop says so rather than refusing to work offline.
+fn acceptable(verdict: &str, sensed: bool) -> bool {
+    match verdict {
+        "ready" => true,
+        "blocked" => false,
+        _ => !sensed,
+    }
 }
 
 /// Whether the loop senses, given the `FACTY_SENSE` setting.
@@ -629,6 +669,25 @@ mod tests {
     /// The loop senses by default and stops when told to. The switch exists
     /// because a machine that intends to spend nothing still has to be able to
     /// run the loop, and `cargo xtask test` sets it for exactly that reason.
+    /// The loop may only call one verdict ready. `unproven` is the gate saying
+    /// it could not read a claim, which ADR-0024 makes a verdict in its own
+    /// right — and the loop had been treating it as a pass.
+    #[test]
+    fn only_a_ready_verdict_is_ready() {
+        assert!(acceptable("ready", true));
+        assert!(acceptable("ready", false));
+        assert!(!acceptable("blocked", true), "a refusal is never ready");
+        assert!(!acceptable("blocked", false));
+        assert!(
+            !acceptable("unproven", true),
+            "with a key in hand, a claim the gate could not read is not a pass"
+        );
+        assert!(
+            acceptable("unproven", false),
+            "without one, the mechanical layer is the weaker verdict the run documents"
+        );
+    }
+
     #[test]
     fn the_loop_senses_unless_it_is_told_not_to() {
         assert!(senses(None), "unset means read a claim rather than abstain");
@@ -846,7 +905,7 @@ RS"#;
         assert!(
             run.last_output
                 .iter()
-                .any(|line| line.contains("gate refuses")),
+                .any(|line| line.contains("does not call this ready")),
             "the loop is told why it is not ready: {:?}",
             run.last_output
         );

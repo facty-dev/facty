@@ -11,7 +11,12 @@
         <h1><span class="mono">{{ row.repo }}</span> <span class="muted">#{{ row.number }}</span></h1>
         <p class="lede">{{ row.headline }}</p>
     </div>
-    <span class="tag {{ row.tone }} big">{{ row.verdict }}</span>
+    <div class="verdict-side">
+        <span class="tag {{ row.tone }} big">{{ row.verdict }}</span>
+        {% if row.url %}
+        <a class="cite-link" href="{{ row.url }}">Open the pull request</a>
+        {% endif %}
+    </div>
 </div>
 
 <dl class="meta">
