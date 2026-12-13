@@ -36,6 +36,15 @@ pub fn add_problem(root: &Path, statement: &str, parent: Option<&str>) -> Result
     })
 }
 
+/// Fix the wording of a problem where the page shows it. The node keeps its id,
+/// so the bets under it and the evidence attached to it stay where they are.
+pub fn restate_problem(root: &Path, node: &str, statement: &str) -> Result<String, String> {
+    store(root).edit(|tree| {
+        tree.restate_opportunity(node, statement)?;
+        Ok(format!("Corrected {node}: {}", statement.trim()))
+    })
+}
+
 pub fn add_bet(root: &Path, opportunity: &str, statement: &str, bet: Option<String>) -> Result<String, String> {
     store(root).edit(|tree| {
         let id = tree.add_solution(opportunity, statement, bet)?;
@@ -254,6 +263,77 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------
+// Merging, from the verdict the gate itself wrote.
+// ---------------------------------------------------------------------------
+
+/// Judge the slice's pull request and merge it when the verdict says ready.
+///
+/// The app asks; the gate decides. It re-reads the pull request, senses the
+/// claims, and merges only when the verdict is ready and the repository's own
+/// checks are green — `blocked` and `unproven` are refused by the gate, not by
+/// this function. The pull request is found from the branch the run pushed, so
+/// nobody has to copy a number out of a log.
+pub fn merge_slice(root: &Path, experiment: &str) -> Result<String, String> {
+    let slug = repo_slug(root).ok_or("this checkout has no GitHub origin, so there is no pull request to merge")?;
+    let forge = facty_forge::Forge::from_env();
+    if !forge.has_token() {
+        return Err("merging asks GitHub, and the server has no GITHUB_TOKEN (or GH_TOKEN) in its environment".into());
+    }
+    let branch = format!("facty/{experiment}");
+    let pull = forge
+        .pull_for_branch(&slug, &branch)
+        .map_err(|e| format!("GitHub could not be asked about {branch}: {e}"))?
+        .ok_or_else(|| format!("no open pull request has {branch} as its head — push the branch first"))?;
+
+    let bin = facty_bin(root)?;
+    let number = pull.number.to_string();
+    let gate = |args: &[&str]| -> Result<String, String> {
+        let out = std::process::Command::new(&bin)
+            .args(["gate-pr", &slug, &number])
+            .arg("--ontology")
+            .arg(root.join(".facty/ontology.json"))
+            .arg("--repo-dir")
+            .arg(root)
+            .arg("--cache")
+            .arg(root.join(".facty/claims"))
+            .arg("--experiment")
+            .arg(experiment)
+            .args(args)
+            .current_dir(root)
+            .output()
+            .map_err(|e| format!("{} could not be run: {e}", bin.display()))?;
+        let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        match out.status.success() {
+            true => Ok(said),
+            false => Err(if err.is_empty() { said } else { err }),
+        }
+    };
+
+    // Judge first, then merge. The gate refuses to merge a claim it has not
+    // read, and its own advice is not to sense at merge time — so the spend is
+    // this step, and the merge step reads what it pinned. One button, two
+    // invocations, and the message says what the judgement was.
+    let judged = gate(&["--live", "--comment", "--label"])?;
+    let verdict = judged
+        .lines()
+        .find(|line| line.to_lowercase().contains("verdict"))
+        .unwrap_or(judged.lines().last().unwrap_or_default())
+        .to_string();
+    let merged = gate(&["--merge"])?;
+    let said = if merged.trim().is_empty() { verdict } else { merged };
+    let all: Vec<&str> = said.lines().collect();
+    let tail = all[all.len().saturating_sub(2)..].join(" ");
+    match said.to_lowercase().contains("merged") || said.to_lowercase().contains("ready") {
+        true => Ok(format!("{} #{}: {}", slug, pull.number, tail)),
+        false => Err(format!(
+            "the gate judged {} #{} and did not merge: {tail}",
+            slug, pull.number
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Starting a run from the browser.
 //
 // The model spend is still the operator's decision: they type the harness
@@ -274,6 +354,35 @@ pub fn log_path(root: &Path, experiment: &str) -> std::path::PathBuf {
 
 /// The argument vector a run is started with. Pure, so the shape is testable
 /// without starting a process.
+/// The `owner/repo` a run would open its pull request against, read from the
+/// checkout's origin. The form shows it so the destination is visible before a
+/// branch leaves the machine, and it is also what `--open-pr` needs.
+pub fn repo_slug(root: &Path) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["remote", "get-url", "origin"])
+        .output()
+        .ok()?;
+    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    slug_from_remote(&url)
+}
+
+/// `git@github.com:owner/repo.git` and `https://github.com/owner/repo` are the
+/// same destination. Anything that is not GitHub yields nothing, so the form
+/// cannot pretend a branch will open somewhere it will not.
+pub fn slug_from_remote(url: &str) -> Option<String> {
+    let rest = url
+        .split_once("github.com:")
+        .or_else(|| url.split_once("github.com/"))
+        .map(|(_, rest)| rest)?;
+    let slug = rest.trim_end_matches(".git").trim_end_matches('/');
+    let mut parts = slug.splitn(3, '/');
+    let owner = parts.next().filter(|s| !s.is_empty())?;
+    let repo = parts.next().filter(|s| !s.is_empty())?;
+    Some(format!("{owner}/{repo}"))
+}
+
 pub fn run_argv(experiment: &str, proposer: &str, test: Option<&str>, root: &Path) -> Vec<String> {
     let mut args = vec![
         "run".to_string(),
@@ -289,6 +398,16 @@ pub fn run_argv(experiment: &str, proposer: &str, test: Option<&str>, root: &Pat
         args.push("--test".to_string());
         args.push(test.to_string());
     }
+    args
+}
+
+/// The same vector, with the ship legs: push the branch and open a pull request
+/// when the loop's tests pass. Off unless asked, because a push is the step a
+/// person authorises — and the form says so beside the checkbox.
+pub fn ship_argv(mut args: Vec<String>, slug: &str) -> Vec<String> {
+    args.push("--push".to_string());
+    args.push("--open-pr".to_string());
+    args.push(slug.to_string());
     args
 }
 
@@ -317,7 +436,13 @@ pub fn facty_bin(root: &Path) -> Result<std::path::PathBuf, String> {
 }
 
 /// Start a run and return the sentence to show. The process is not waited for.
-pub fn start_run(root: &Path, experiment: &str, proposer: &str, test: Option<&str>) -> Result<String, String> {
+pub fn start_run(
+    root: &Path,
+    experiment: &str,
+    proposer: &str,
+    test: Option<&str>,
+    ship: Option<&str>,
+) -> Result<String, String> {
     if proposer.trim().is_empty() {
         return Err("a run needs a command to do the work: paste the harness you would run yourself".into());
     }
@@ -341,8 +466,13 @@ pub fn start_run(root: &Path, experiment: &str, proposer: &str, test: Option<&st
         .map_err(|e| format!("{}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
 
+    let mut argv = run_argv(experiment, proposer.trim(), test, root);
+    if let Some(slug) = ship.filter(|slug| !slug.trim().is_empty()) {
+        argv = ship_argv(argv, slug.trim());
+    }
+
     std::process::Command::new(&bin)
-        .args(run_argv(experiment, proposer.trim(), test, root))
+        .args(&argv)
         .current_dir(root)
         .stdin(std::process::Stdio::null())
         .stdout(out)
@@ -388,7 +518,7 @@ mod start_tests {
     #[test]
     fn a_run_with_no_command_is_refused_before_a_process_starts() {
         let dir = root("no-command");
-        let refused = start_run(&dir, "EXP-1", "  ", None).unwrap_err();
+        let refused = start_run(&dir, "EXP-1", "  ", None, None).unwrap_err();
         assert!(refused.contains("needs a command"), "{refused}");
     }
 
@@ -397,7 +527,7 @@ mod start_tests {
         let dir = root("running");
         std::fs::create_dir_all(dir.join(".facty/worktrees/run-EXP-1")).unwrap();
 
-        let refused = start_run(&dir, "EXP-1", "harness", None).unwrap_err();
+        let refused = start_run(&dir, "EXP-1", "harness", None, None).unwrap_err();
 
         assert!(refused.contains("already going"), "{refused}");
     }
@@ -409,5 +539,45 @@ mod start_tests {
         // has to fail rather than hand back something that cannot start.
         let refused = facty_bin(&dir).unwrap_err();
         assert!(refused.contains("cargo build --release"), "{refused}");
+    }
+
+    #[test]
+    fn a_shipping_run_carries_the_push_and_the_pull_request() {
+        let plain = run_argv("EXP-1", "harness", None, Path::new("/repo"));
+        let shipped = ship_argv(plain.clone(), "facty-dev/facty");
+
+        assert!(
+            !plain.contains(&"--push".to_string()),
+            "a run does not push unless asked"
+        );
+        assert!(shipped.contains(&"--push".to_string()));
+        assert!(shipped.windows(2).any(|w| w == ["--open-pr", "facty-dev/facty"]));
+    }
+
+    #[test]
+    fn a_remote_is_read_as_the_destination_it_is() {
+        for url in [
+            "git@github.com:facty-dev/facty.git",
+            "https://github.com/facty-dev/facty",
+            "https://github.com/facty-dev/facty.git",
+        ] {
+            assert_eq!(slug_from_remote(url).as_deref(), Some("facty-dev/facty"), "{url}");
+        }
+        assert_eq!(slug_from_remote("git@gitlab.com:owner/repo.git"), None);
+        assert_eq!(slug_from_remote(""), None);
+    }
+
+    /// Without a token the app cannot ask GitHub anything, and it says which
+    /// setting is missing rather than failing somewhere deeper.
+    #[test]
+    fn merging_without_a_token_names_what_is_missing() {
+        let root = root("merge-no-token");
+        std::fs::create_dir_all(root.join(".facty")).unwrap();
+        let said = merge_slice(&root, "EXP-1").expect_err("no token, no merge");
+
+        assert!(
+            said.contains("GITHUB_TOKEN") || said.contains("GitHub origin"),
+            "the refusal names the missing piece: {said}"
+        );
     }
 }

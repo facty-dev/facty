@@ -33,6 +33,22 @@
 </details>
 {% endmacro %}
 
+{# Correcting the sentence a node already carries. The field arrives holding the
+   wording the tree has, so a person edits rather than retypes, and the node keeps
+   its id — the bets under it and the evidence on it stay where they are. #}
+{% macro restate_form(node, statement) %}
+<details class="add">
+    <summary>Correct the wording</summary>
+    <form method="post" action="/strategy/problems/{{ node }}/statement">
+        {{ csrf_field() }}
+        <label>What is in the way, in the words of whoever has it
+            <input name="statement" required value="{{ statement }}">
+        </label>
+        <button type="submit">Save the wording</button>
+    </form>
+</details>
+{% endmacro %}
+
 {% macro bet_form(opportunity) %}
 <details class="add">
     <summary>Add a bet</summary>
@@ -164,6 +180,9 @@
         <p class="statement">{{ node.statement }}</p>
         <span class="tag {{ node.tone }}">{{ node.status }}</span>
     </div>
+    {% if node.id and not brief %}
+        {{ restate_form(node.id, node.statement) }}
+    {% endif %}
     {% if node.evidence | length > 0 %}
     <p class="cite-line">
         {% for item in node.evidence %}

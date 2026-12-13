@@ -739,6 +739,27 @@ impl OstTree {
         Ok(id)
     }
 
+    /// Correct the wording of a problem, in place.
+    ///
+    /// A correction is not a replacement: the id, the parent, the status and
+    /// every piece of evidence stay attached, and the bets under it keep naming
+    /// the problem they answer. Deleting a node and typing it again would move
+    /// all of that, which is why an edit belongs here rather than in whichever
+    /// screen noticed the typo.
+    pub fn restate_opportunity(&mut self, id: &str, statement: &str) -> Result<(), String> {
+        let statement = statement.trim();
+        if statement.is_empty() {
+            return Err("a problem needs a statement, in the words of whoever has it".into());
+        }
+        let opportunity = self
+            .opportunities
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or_else(|| format!("{id} is not a problem in this tree"))?;
+        opportunity.statement = statement.to_string();
+        Ok(())
+    }
+
     pub fn add_solution(
         &mut self,
         opportunity: &str,
@@ -1202,6 +1223,52 @@ mod tests {
             }],
             experiments: vec![experiment("EXP-1", "SOL-1")],
         }
+    }
+
+    /// A sentence typed wrong is corrected where it stands: the id, the parent,
+    /// the evidence on it and the bets under it do not move.
+    #[test]
+    fn a_problem_statement_can_be_corrected_in_place() {
+        let mut tree = tree();
+        let next_before = tree.next_id("OPP");
+
+        tree.restate_opportunity("OPP-1", "the problem, in better words")
+            .expect("a correction");
+
+        let corrected = tree
+            .opportunities
+            .iter()
+            .find(|o| o.id == "OPP-1")
+            .expect("the node is still there");
+        assert_eq!(corrected.statement, "the problem, in better words");
+        assert_eq!(corrected.evidence.len(), 1, "the evidence stays attached");
+        assert_eq!(
+            tree.next_id("OPP"),
+            next_before,
+            "a correction does not take a new id"
+        );
+        assert_eq!(
+            tree.solutions[0].opportunity, "OPP-1",
+            "the bet still answers this problem"
+        );
+    }
+
+    /// A correction that would leave a problem nobody stated is refused, and so
+    /// is one aimed at an id the tree does not hold.
+    #[test]
+    fn an_empty_or_unknown_correction_is_refused() {
+        let mut tree = tree();
+
+        assert!(tree.restate_opportunity("OPP-1", "   ").is_err());
+        assert!(
+            tree.restate_opportunity("OPP-404", "a problem that is not here")
+                .is_err()
+        );
+
+        assert_eq!(
+            tree.opportunities[0].statement,
+            "the problem OPP-1 describes"
+        );
     }
 
     #[test]

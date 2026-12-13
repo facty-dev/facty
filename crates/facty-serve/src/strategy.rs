@@ -949,6 +949,10 @@ pub struct SlicePage {
     pub running: bool,
     /// Where the run's own output goes, when a run is going.
     pub log: Option<String>,
+    /// The `owner/repo` the checkout would open a pull request against, read
+    /// from its origin. Absent means the run cannot ship, and the form says so
+    /// rather than failing after the work is done.
+    pub remote: Option<String>,
     /// The ladder, with this slice's rung marked, so a person can move it.
     pub stages: Vec<StageOption>,
     /// What to do next, in order. Empty means the slice is where it should be.
@@ -989,6 +993,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         solution_id: String::new(),
         spec_path: None,
         spec: None,
+        remote: crate::strategy_actions::repo_slug(root),
         runs: Vec::new(),
         reviews: Vec::new(),
         signal: SignalView {
