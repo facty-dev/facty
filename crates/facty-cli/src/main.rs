@@ -736,6 +736,25 @@ fn explain(decision: &serde_json::Value) -> String {
 /// A proposal, never an edit. A document that changes what judges every change
 /// is not something a run may rewrite to get itself through the gate; it is a
 /// claim a person accepts, and accepting it is its own signed change.
+/// The slice a re-gate belongs to: what the caller named, else what the record
+/// already says. A merge decision re-gates, and it does not carry the
+/// `--experiment`; forgetting the attribution there would orphan the change from
+/// the slice it was meant to move.
+fn attributed(
+    store: &facty_store::review::ReviewStore,
+    repo: &str,
+    number: u64,
+    named: Option<String>,
+) -> Option<String> {
+    match named {
+        Some(id) => Some(id),
+        None => store
+            .read_key(&facty_store::review::repo_key(repo), number)
+            .ok()
+            .and_then(|record| record.experiment),
+    }
+}
+
 fn extend_ontology(repo: &Path, ontology: &Path, changeset: Option<PathBuf>) -> Result<()> {
     let current: facty_gate::Ontology = serde_json::from_str(
         &std::fs::read_to_string(ontology)
@@ -1847,6 +1866,16 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
     // scratch and the operating system clears it whenever it likes, so a
     // verdict that lived only there was one nobody could review twice. Keep a
     // record in the target checkout, where the dashboard reads it.
+    // A pull request is judged more than once — the merge decision re-gates it —
+    // and a later call that names no slice must not erase the slice the first
+    // one named. Attribution is a fact about the change, not about the invocation.
+    let store_root_for_record = repo_dir.clone().unwrap_or_else(|| PathBuf::from("."));
+    let experiment = attributed(
+        &facty_store::review::ReviewStore::open(&store_root_for_record),
+        &repo,
+        number,
+        experiment,
+    );
     let reviewed = facty_store::review::ReviewRecord {
         repo: repo.clone(),
         number,
@@ -1855,9 +1884,8 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         at: jiff::Timestamp::now().to_string(),
         decision: decision.clone(),
     };
-    let store_root = repo_dir.clone().unwrap_or_else(|| PathBuf::from("."));
-    let record =
-        facty_store::review::ReviewStore::open(&store_root).save(&reviewed, Some(&diff))?;
+    let record = facty_store::review::ReviewStore::open(&store_root_for_record)
+        .save(&reviewed, Some(&diff))?;
     eprintln!("recorded {}", record.display());
 
     println!(
@@ -2373,6 +2401,50 @@ mod render_tests {
             said.contains("reviews/facty-dev-facty/38/record.json"),
             "the comment says where the document lives: {said}"
         );
+    }
+
+    /// Re-gating does not carry `--experiment`; the attribution it found the
+    /// first time has to survive the second.
+    #[test]
+    fn a_re_gate_keeps_the_slice_the_first_one_named() {
+        let dir = std::env::temp_dir().join(format!("facty-attributed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let store = facty_store::review::ReviewStore::open(&dir);
+        store
+            .save(
+                &facty_store::review::ReviewRecord {
+                    repo: "facty-dev/facty".into(),
+                    number: 44,
+                    head: None,
+                    experiment: Some("EXP-5".into()),
+                    at: "2026-12-13T20:01:55Z".into(),
+                    decision: facty_gate::Decision {
+                        verdict: "ready".into(),
+                        reasons: Vec::new(),
+                        summary: "Ready — no rule fired.".into(),
+                        checks: Vec::new(),
+                        trace: Vec::new(),
+                        calls: 0,
+                        tokens: 0,
+                        explanations: Vec::new(),
+                    },
+                },
+                None,
+            )
+            .expect("seed a verdict");
+
+        assert_eq!(
+            attributed(&store, "facty-dev/facty", 44, None).as_deref(),
+            Some("EXP-5"),
+            "the second gate keeps the slice the first one named"
+        );
+        assert_eq!(
+            attributed(&store, "facty-dev/facty", 44, Some("EXP-9".into())).as_deref(),
+            Some("EXP-9"),
+            "and an explicit name still wins"
+        );
+        assert_eq!(attributed(&store, "facty-dev/facty", 77, None), None);
     }
 
     #[test]
