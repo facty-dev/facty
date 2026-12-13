@@ -724,7 +724,7 @@ fn explain(decision: &serde_json::Value) -> String {
     out.join("\n") + "\n"
 }
 
-fn render_review(verdict: &serde_json::Value) -> String {
+fn render_review(verdict: &serde_json::Value, recorded: Option<&std::path::Path>) -> String {
     let mut lines = vec![
         verdict["summary"].as_str().unwrap_or("").to_string(),
         String::new(),
@@ -750,6 +750,43 @@ fn render_review(verdict: &serde_json::Value) -> String {
             ));
         }
     }
+    // What the repository's own induction says about a change like this one.
+    // It explains the verdict; it never joins the reasons, and the note says so
+    // in the comment for the same reason the page does.
+    let explanations = verdict["explanations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !explanations.is_empty() {
+        lines.push(String::new());
+        lines.push("### What this repository already lets through".into());
+        lines.push(String::new());
+        lines.push(
+            "An exemption covers every path in this change. It explains the verdict; it does not decide it."
+                .into(),
+        );
+        lines.push(String::new());
+        for explanation in &explanations {
+            let claim = explanation["claim"].as_str().unwrap_or("");
+            let source = explanation["source"].as_str().unwrap_or("");
+            match source.is_empty() {
+                true => lines.push(format!("- {claim}")),
+                false => lines.push(format!("- {claim} — seen in {source}")),
+            }
+        }
+    }
+
+    // What the verdict cost. A ready verdict that read nothing is the
+    // mechanical layer, and saying so is part of the claim.
+    let calls = verdict["calls"].as_u64().unwrap_or(0);
+    let tokens = verdict["tokens"].as_u64().unwrap_or(0);
+    lines.push(String::new());
+    lines.push(match calls {
+        0 => "_Judged mechanically: no claim needed a model call._".into(),
+        1 => format!("_One claim was read from the model ({tokens} tokens), and is pinned so the same change replays._"),
+        _ => format!("_{calls} claims were read from the model ({tokens} tokens), and are pinned so the same change replays._"),
+    });
+
     // The deterministic trace, folded so the comment stays readable but the
     // reasoning is one click away.
     let trace = verdict["trace"].as_array().cloned().unwrap_or_default();
@@ -764,10 +801,19 @@ fn render_review(verdict: &serde_json::Value) -> String {
         lines.push("</details>".into());
     }
     lines.push(String::new());
-    lines.push(
-        "<sub>Every verdict is a document: the decision is the run artifact, the          ontology it was judged against is committed at `.facty/ontology.json`,          and `facty explain decision.json` replays it without a model.</sub>"
-            .into(),
-    );
+    // Name the document. The footer used to promise an artifact without saying
+    // where it was, which is how a verdict ends up unreadable a week later.
+    let where_it_is = match recorded {
+        Some(path) => format!(
+            "The decision is a document at `{}`; `facty explain {}` replays it without a model.",
+            path.display(),
+            path.display()
+        ),
+        None => "The decision is a document; `facty explain <decision.json>` replays it without a model.".to_string(),
+    };
+    lines.push(format!(
+        "<sub>{where_it_is} The ontology it was judged against is committed at `.facty/ontology.json`.</sub>"
+    ));
     lines.join("\n") + "\n"
 }
 
@@ -1324,7 +1370,7 @@ fn main() -> Result<()> {
                 });
             match parsed {
                 Ok(value) => {
-                    println!("{}", render_review(&value));
+                    println!("{}", render_review(&value, None));
                     Ok(())
                 }
                 Err(e) => {
@@ -1730,13 +1776,16 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         facty_store::review::ReviewStore::open(&store_root).save(&reviewed, Some(&diff))?;
     eprintln!("recorded {}", record.display());
 
-    println!("{}", render_review(&serde_json::to_value(&decision)?));
+    println!(
+        "{}",
+        render_review(&serde_json::to_value(&decision)?, Some(&record))
+    );
 
     if comment {
         forge.comment(
             &repo,
             number,
-            &render_review(&serde_json::to_value(&decision)?),
+            &render_review(&serde_json::to_value(&decision)?, Some(&record)),
         )?;
         eprintln!("commented on {repo}#{number}");
     }
@@ -2192,4 +2241,58 @@ fn adopt(args: AdoptArgs) -> Result<()> {
         std::process::exit(2);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    fn decision() -> serde_json::Value {
+        serde_json::json!({
+            "verdict": "ready",
+            "reasons": [],
+            "summary": "Ready: the change is covered.",
+            "checks": [{"rule": "hollow-test", "fired": false, "detail": "1 test file(s), 2 assertion call(s)"}],
+            "trace": ["R1 examined the test files"],
+            "calls": 1,
+            "tokens": 1200,
+            "explanations": [{
+                "claim": "documentation-only changes ship without a test",
+                "source": "facty-dev/facty#12"
+            }]
+        })
+    }
+
+    /// A comment is the only explanation most reviewers will ever read, so it
+    /// carries the exemption that explains the verdict, what the verdict cost,
+    /// and where the document itself is.
+    #[test]
+    fn the_comment_names_the_exemption_the_cost_and_the_document() {
+        let path = std::path::Path::new(".facty/reviews/facty-dev-facty/38/record.json");
+        let said = render_review(&decision(), Some(path));
+
+        assert!(
+            said.contains("What this repository already lets through"),
+            "{said}"
+        );
+        assert!(said.contains("documentation-only changes ship without a test"));
+        assert!(
+            said.contains("One claim was read from the model (1200 tokens)"),
+            "{said}"
+        );
+        assert!(
+            said.contains("reviews/facty-dev-facty/38/record.json"),
+            "the comment says where the document lives: {said}"
+        );
+    }
+
+    #[test]
+    fn a_mechanical_verdict_says_it_read_nothing() {
+        let mut verdict = decision();
+        verdict["calls"] = serde_json::json!(0);
+        let said = render_review(&verdict, None);
+
+        assert!(said.contains("Judged mechanically"), "{said}");
+        assert!(said.contains("facty explain <decision.json>"));
+    }
 }
