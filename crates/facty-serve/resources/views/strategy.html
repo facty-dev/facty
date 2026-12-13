@@ -33,6 +33,23 @@
 </details>
 {% endmacro %}
 
+{# Correcting a sentence the page is already showing. The node travels as a
+   hidden field, so nobody has to remember that the problem they can see is
+   OPP-6: they fix the words where the words are. #}
+{% macro restate_form(node) %}
+<details class="add">
+    <summary>Fix the wording</summary>
+    <form method="post" action="/strategy/statements">
+        {{ csrf_field() }}
+        <input type="hidden" name="node" value="{{ node.id }}">
+        <label>What it says
+            <input name="statement" required value="{{ node.statement }}">
+        </label>
+        <button type="submit">Save the wording</button>
+    </form>
+</details>
+{% endmacro %}
+
 {% macro bet_form(opportunity) %}
 <details class="add">
     <summary>Add a bet</summary>
@@ -262,6 +279,7 @@
                 </p>
             {% endif %}
             {% if not brief %}
+            {{ restate_form(experiment) }}
             <form class="inline" method="post" action="/strategy/evaluate">
                 {{ csrf_field() }}
                 <input type="hidden" name="experiment" value="{{ experiment.id }}">
@@ -271,6 +289,7 @@
         </div>
         {% endfor %}
         {% if not brief %}
+        {{ restate_form(solution) }}
         {{ slice_form(solution.id) }}
         {{ proposal(solution) }}
         {% endif %}
@@ -278,6 +297,7 @@
     {% endfor %}
 
     {% if not brief %}
+    {{ restate_form(node) }}
     {{ bet_form(node.id) }}
     {{ evidence_form(node.id) }}
     {% endif %}

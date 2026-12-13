@@ -82,6 +82,7 @@ async fn the_read_only_view_hides_every_form(app: Application) {
         .assert_see("Read-only view")
         .assert_dont_see("Add a problem")
         .assert_dont_see("Attach evidence")
+        .assert_dont_see("Fix the wording")
         .assert_dont_see("Read the signal now");
 }
 
@@ -522,4 +523,110 @@ async fn an_unknown_rung_leaves_the_slice_where_it_was() {
 
     let after = std::fs::read_to_string(facty_store::strategy::StrategyStore::open(&dir).path()).expect("read");
     assert_eq!(before, after, "a refused rung leaves the tree as it was");
+}
+
+/// The journey EXP-2 is on: open a problem, fix the wording, and see the tree
+/// agree. The form carries the id the page is already showing, so nobody has to
+/// remember that the problem in front of them is `OPP-1`. The correction changes
+/// the sentence and nothing else — the id stays, because every other node and
+/// every review record refers to it, and the evidence stays, because it is
+/// evidence about the problem rather than about the words it was typed in.
+#[tokio::test]
+async fn a_problem_typed_wrong_is_corrected_where_it_is_shown() {
+    let dir = scratch("browser-restate");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the vereict is invisble",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.attach_evidence(
+                "OPP-1",
+                facty_model::ost::Evidence {
+                    kind: facty_model::ost::EvidenceKind::Incident,
+                    reference: "INC-7".into(),
+                    note: None,
+                    confidence: 1.0,
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed a problem, typed wrong");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    // Open the problem: the page shows the words as they were typed, and offers
+    // to fix them where they are.
+    app.get("/strategy")
+        .await
+        .assert_ok()
+        .assert_see("the vereict is invisble")
+        .assert_see("Fix the wording");
+
+    app.post("/strategy/statements")
+        .form(serde_json::json!({
+            "node": "OPP-1",
+            "statement": "the verdict is invisible",
+        }))
+        .await
+        .assert_redirect();
+
+    // The tree agrees: a corrected sentence, the same node, the same evidence.
+    let tree = facty_store::strategy::StrategyStore::open(&dir)
+        .load()
+        .expect("load")
+        .expect("a tree");
+    assert_eq!(tree.opportunities.len(), 1, "a correction adds no node");
+    assert_eq!(tree.opportunities[0].id, "OPP-1", "the id is what everything refers to");
+    assert_eq!(tree.opportunities[0].statement, "the verdict is invisible");
+    assert_eq!(
+        tree.opportunities[0].evidence.len(),
+        1,
+        "the evidence stays on the problem it was attached to"
+    );
+
+    // And the page a person reads says what the file says.
+    app.get("/strategy")
+        .await
+        .assert_ok()
+        .assert_see("the verdict is invisible")
+        .assert_dont_see("the vereict is invisble");
+
+    let body = app.get("/api/strategy").await.json();
+    assert_eq!(body["opportunities"][0]["statement"], "the verdict is invisible");
+}
+
+/// A correction that cannot land leaves the artifact byte-identical: an emptied
+/// sentence is not an edit, and the tree is not rewritten to say so.
+#[tokio::test]
+async fn a_statement_emptied_out_is_refused_and_the_tree_keeps_its_words() {
+    let dir = scratch("browser-restate-empty");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the verdict is invisible",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            Ok(())
+        })
+        .expect("seed a problem");
+    let before = std::fs::read_to_string(facty_store::strategy::StrategyStore::open(&dir).path()).expect("read");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.post("/strategy/statements")
+        .form(serde_json::json!({ "node": "OPP-1", "statement": "   " }))
+        .await
+        .assert_redirect();
+
+    let after = std::fs::read_to_string(facty_store::strategy::StrategyStore::open(&dir).path()).expect("read");
+    assert_eq!(before, after, "a refused correction leaves the tree as it was");
 }
