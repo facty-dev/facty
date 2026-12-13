@@ -1,0 +1,146 @@
+{% extends "layouts.app" %}
+
+{% block title %}The tree · {{ app_name }}{% endblock %}
+{% block nav_strategy %}current{% endblock %}
+
+{#
+    The tree as a picture: outcome at the top, then the problems in the way,
+    each bet under the problem it answers, each slice under the bet it tests.
+
+    Drawn with borders and nesting rather than a graph library: the shape is a
+    hierarchy, a hierarchy is a list, and a list needs no JavaScript to render,
+    collapse or print. Branches fold with native `details`, so a person can walk
+    into one part of the tree without the rest of it scrolling away.
+#}
+
+{# Only what is there. Absence is already stated by the badge, and a wall of
+   "no evidence" on every node hides the few that have some. #}
+{% macro citations(list) %}
+{% if list | length > 0 %}
+<span class="node-note">{{ list | length }} citation{% if list | length != 1 %}s{% endif %}</span>
+{% endif %}
+{% endmacro %}
+
+{% macro slice_node(slice) %}
+<li class="node slice">
+    <div class="node-head">
+        <a class="node-statement" href="/strategy/slices/{{ slice.id }}">{{ slice.statement }}</a>
+        <span class="tag {{ slice.tone }}">{{ slice.status }}</span>
+        <span class="node-note">{{ slice.stage }} · {{ slice.mode }}</span>
+        {{ citations(slice.evidence) }}
+    </div>
+    <p class="node-note">
+        {{ slice.signal }}, read from <span class="mono">{{ slice.source }}</span>.
+        {% if slice.served_by | length > 0 %}
+            Served by
+            {% for pull in slice.served_by %}<span class="mono">{{ pull.repo }} #{{ pull.number }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
+        {% endif %}
+    </p>
+</li>
+{% endmacro %}
+
+{% macro bet(solution) %}
+<li class="node bet">
+    <div class="node-head">
+        <span class="node-statement">{{ solution.statement }}</span>
+        <span class="tag {{ solution.tone }}">{{ solution.status }}</span>
+        {{ citations(solution.evidence) }}
+    </div>
+    {% if solution.bet %}
+        <p class="node-note">{{ solution.bet }}</p>
+    {% endif %}
+    {% if solution.experiments | length > 0 %}
+        <p class="node-rail">
+            {% for rung in solution.stages %}
+                {% if rung.count > 0 %}
+                    <span class="rail-bit">{{ rung.count }} × {{ rung.wording }}</span>
+                {% endif %}
+            {% endfor %}
+        </p>
+        <ul class="branches">
+            {% for slice in solution.experiments %}{{ slice_node(slice) }}{% endfor %}
+        </ul>
+    {% else %}
+        <p class="node-note none">No slice tests this bet yet.</p>
+    {% endif %}
+</li>
+{% endmacro %}
+
+{% macro head(node) %}
+<span class="node-head">
+    <span class="node-statement">{{ node.statement }}</span>
+    <span class="tag {{ node.tone }}">{{ node.status }}</span>
+    {{ citations(node.evidence) }}
+</span>
+{% endmacro %}
+
+{% macro problem(node, depth) %}
+{% set branches = node.children | length + node.solutions | length %}
+<li class="node problem">
+    {% if branches == 0 %}
+        {{ head(node) }}
+    {% else %}
+    <details {% if depth == 0 and branches < 8 %}open{% endif %}>
+        <summary>
+            {{ head(node) }}
+            <span class="node-note">
+                {%- if node.solutions | length > 0 -%}
+                    {{ node.solutions | length }} bet{% if node.solutions | length != 1 %}s{% endif %}
+                {%- endif -%}
+                {%- if node.solutions | length > 0 and node.children | length > 0 -%}, {% endif -%}
+                {%- if node.children | length > 0 -%}
+                    {{ node.children | length }} sub-{% if node.children | length == 1 %}problem{% else %}problems{% endif %}
+                {%- endif -%}
+            </span>
+        </summary>
+        <ul class="branches">
+            {% for child in node.children %}{{ problem(child, depth + 1) }}{% endfor %}
+            {% for solution in node.solutions %}{{ bet(solution) }}{% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+</li>
+{% endmacro %}
+
+{% block content %}
+<h1>The tree</h1>
+<p class="lede">
+    The outcome at the top, the problems in the way, the bets that answer them,
+    and the slices that test each bet. A problem with no citation has no
+    evidence behind it, whatever its status says.
+</p>
+
+<p class="where">
+    <a href="/strategy">The working tree</a> ·
+    <a href="/strategy/brief">Read-only text, to send on</a>
+</p>
+
+{% if not present %}
+    <p class="note bad">{{ problem }}</p>
+{% else %}
+
+{% if goal %}
+<div class="map-root">
+    <span class="eyebrow">The outcome</span>
+    <p class="goal-statement">{{ goal.statement }}</p>
+    <p class="node-note">
+        {% if goal.measure %}How we will know: {{ goal.measure }}.{% endif %}
+        {% if goal.horizon %} By {{ goal.horizon }}.{% endif %}
+        {{ citations(goal.evidence) }}
+    </p>
+</div>
+{% endif %}
+
+{% if opportunities | length == 0 %}
+    <p class="empty">
+        The tree has an outcome and nothing under it. A problem is the next
+        thing to state.
+    </p>
+{% else %}
+<ul class="branches map">
+    {% for node in opportunities %}{{ problem(node, 0) }}{% endfor %}
+</ul>
+{% endif %}
+
+{% endif %}
+{% endblock %}

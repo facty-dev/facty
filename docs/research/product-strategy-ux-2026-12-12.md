@@ -114,26 +114,32 @@ template and a column, no schema change.
    statements, signals and evidence and hides forms, proposals and internal
    counts gives us that without a second artifact. Read-only by construction,
    since the dashboard never writes outside a form anyway.
-3. **One list view beside the tree** (medium). JPD's matrix and airfocus's
+3. **The tree drawn as a tree** (cheap, built at `/strategy/map`). Aha! ships the
+   OST as a whiteboard template and CraftUp's builder draws it, because nested
+   cards show the statements and hide the shape. Ours is a nested list with
+   connectors and native folding: no canvas, so it prints, collapses, and
+   renders in a browser with no JavaScript. Absence of evidence is left to the
+   status badge rather than repeated on every node.
+4. **One list view beside the tree** (medium). JPD's matrix and airfocus's
    modular views exist because a tree is good for reasoning and bad for
    scanning: "which slices are on which rung, with what signal, serving which
    problem" is a table. The data is already in `Strategy`; the view is new.
-4. **The ladder on the tree page** (cheap, built). Aha! and ProdPad both put the
+5. **The ladder on the tree page** (cheap, built). Aha! and ProdPad both put the
    outcome above the roadmap as navigation, and our own stage ladder
    (spike → PoP → PoC → MVP, each diverging then converging) is currently
    visible only inside a slice. A rail per bet, with counts per rung, shows
    where the product has actually got to.
-5. **A slice brief worth sending** (medium). Maze's reports and Dovetail's
+6. **A slice brief worth sending** (medium). Maze's reports and Dovetail's
    highlight reels are the same idea: the synthesis becomes a shareable
    artifact. Our slice page is close — hypothesis, signal, spec, runs, reviews
    — and a print stylesheet plus a permalink would make it the thing you send a
    stakeholder instead of a screenshot.
-6. **Capture that meets the evidence** (medium). JPD's Slack app, Zendesk
+7. **Capture that meets the evidence** (medium). JPD's Slack app, Zendesk
    links and Chrome extension all exist so that capturing a quote costs one
    gesture in the place the quote already is. Our form asks for a kind and a
    reference. Accepting a URL and resolving the kind would remove the only
    decision a person has to make.
-7. **Arithmetic over vibes, if we ever score** (expensive, and refused for now).
+8. **Arithmetic over vibes, if we ever score** (expensive, and refused for now).
    A score has to be a formula over committed facts — evidence count, verdicts
    on the PRs that served it, signal readings — never a field somebody typed.
    Our rule is stronger than the category's: the number must replay.

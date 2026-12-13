@@ -24,6 +24,11 @@ pub async fn show() -> View {
     view("strategy", data())
 }
 
+/// The tree as a picture: one hierarchy, drawn with nesting and borders.
+pub async fn map() -> View {
+    view("map", data())
+}
+
 /// The same tree with every form and draft hidden: what a person sends on
 /// rather than the screen they steer with. One template, so the two cannot
 /// disagree about what the tree says.

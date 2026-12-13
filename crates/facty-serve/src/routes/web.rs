@@ -9,6 +9,7 @@ pub fn routes(route: &mut Router) {
     route.get("/reviews/{key}/{number}", reviews::show);
     route.get("/strategy", strategy::show);
     route.get("/strategy/brief", strategy::brief);
+    route.get("/strategy/map", strategy::map);
     route.get("/ontology", ontology::show);
     route.get("/strategy/slices/{id}", strategy::slice);
     route.post("/strategy/problems", strategy::create_problem);

@@ -273,10 +273,14 @@
 {% if brief %}
 <p class="note">
     Read-only view. Forms and the model's drafts are hidden, and nothing on this
-    page can be edited. <a href="/strategy">Back to the working tree</a>
+    page can be edited. <a href="/strategy">Back to the working tree</a> ·
+    <a href="/strategy/map">See it as a picture</a>
 </p>
 {% else %}
-<p class="where"><a href="/strategy/brief">Read-only view to send on</a></p>
+<p class="where">
+    <a href="/strategy/map">The tree as a picture</a> ·
+    <a href="/strategy/brief">Read-only view to send on</a>
+</p>
 {% endif %}
 
 {% if not brief %}

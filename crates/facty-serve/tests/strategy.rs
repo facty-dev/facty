@@ -45,6 +45,26 @@ async fn the_strategy_page_renders(app: Application) {
         .assert_see("The outcome");
 }
 
+/// The picture is the same tree with no forms. It is drawn from a nested list,
+/// so a browser with no JavaScript still shows the hierarchy.
+#[laravel::test]
+async fn the_tree_is_drawn_without_any_form(app: Application) {
+    app.get("/strategy/map")
+        .await
+        .assert_ok()
+        .assert_see("The outcome")
+        .assert_see("The tree")
+        .assert_see("map-root")
+        .assert_dont_see("Add a problem")
+        .assert_dont_see("Attach evidence");
+
+    // and the working page points at it
+    app.get("/strategy")
+        .await
+        .assert_ok()
+        .assert_see("The tree as a picture");
+}
+
 /// The read-only view is the same tree with every write removed: a person sends
 /// it on, and nothing in it can change the artifact.
 #[laravel::test]

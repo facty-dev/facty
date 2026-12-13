@@ -808,6 +808,181 @@ a.cite-link:hover {
     flex-wrap: wrap;
 }
 
+/* --- the tree as a picture ---------------------------------------------- */
+
+/* A hierarchy is a nested list, and a nested list draws itself: one rule down
+   the left of each level, one elbow into each node. No canvas, no library, and
+   it prints and collapses with the browser's own details element. */
+.map {
+    margin: var(--s-5) 0 0;
+}
+
+.map-root {
+    padding: var(--s-4) var(--s-5);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+}
+
+.map-root .goal-statement {
+    margin: var(--s-1) 0 var(--s-2);
+}
+
+.branches {
+    list-style: none;
+    margin: var(--s-2) 0 0;
+    padding: 0 0 0 var(--s-5);
+}
+
+.map-root + .branches {
+    margin-top: var(--s-3);
+}
+
+/* The rule reaches up to the card it descends from, so the levels read as one
+   drawing rather than as a list that happens to start below a box. */
+.map > .node:first-child::before {
+    top: calc(-1 * var(--s-3));
+}
+
+.branches > .node {
+    position: relative;
+    padding: var(--s-1) 0;
+}
+
+/* The rule down the level, stopping at the last child's elbow. */
+.branches > .node::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * var(--s-4));
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--line);
+}
+
+.branches > .node:last-child::before {
+    bottom: auto;
+    height: 14px;
+}
+
+/* The elbow into the node. */
+.branches > .node::after {
+    content: "";
+    position: absolute;
+    left: calc(-1 * var(--s-4));
+    top: 14px;
+    width: var(--s-3);
+    border-top: 1px solid var(--line);
+}
+
+.node-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s-1) var(--s-3);
+}
+
+.node-statement {
+    font-size: var(--t-body);
+    line-height: 1.4;
+    color: var(--ink);
+    max-width: 62ch;
+}
+
+a.node-statement {
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+}
+
+a.node-statement:hover {
+    border-bottom-color: var(--ink);
+}
+
+.node-note {
+    margin: var(--s-1) 0 0;
+    font-size: var(--t-meta);
+    color: var(--ink-mute);
+    max-width: 68ch;
+}
+
+.node-note.none {
+    color: var(--warn);
+}
+
+.node-rail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    margin: var(--s-1) 0 0;
+}
+
+.rail-bit {
+    font-family: var(--font-mono);
+    font-size: var(--t-meta);
+    color: var(--ink-soft);
+    background: var(--sunken);
+    border-radius: 4px;
+    padding: 0 6px;
+}
+
+/* A problem folds, so one branch can be read without the rest scrolling away.
+   The generic `details` rule dresses a standalone disclosure; a branch is not
+   one, so it is stripped back to nothing but its caret. */
+.branches details {
+    border: 0;
+    background: none;
+    padding: 0;
+}
+
+/* Every problem reads at the same weight: the hierarchy is the indent and the
+   connector, not a bold that only appears when a node happens to have children. */
+.branches summary {
+    font-weight: 400;
+}
+
+.branches > .node > details > summary {
+    cursor: pointer;
+    list-style: none;
+    padding-left: var(--s-4);
+    position: relative;
+}
+
+.branches > .node > details > summary:hover .node-statement {
+    text-decoration: underline;
+    text-decoration-color: var(--ink-mute);
+}
+
+.branches > .node > details > summary::-webkit-details-marker {
+    display: none;
+}
+
+/* A drawn triangle rather than a glyph: "▸" renders as a speck in the default
+   UI font on some systems, and a marker nobody can see is not a marker. */
+.branches > .node > details > summary::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 6px;
+    width: 0;
+    height: 0;
+    border-left: 5px solid var(--ink-mute);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+}
+
+.branches > .node > details[open] > summary::before {
+    left: 1px;
+    top: 7px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--ink-mute);
+    border-bottom: 0;
+}
+
+.branches > .node > details[open] > summary .node-note {
+    margin-bottom: var(--s-1);
+}
+
 /* --- forms and disclosures --------------------------------------------- */
 
 details {
