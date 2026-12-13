@@ -18,6 +18,56 @@ use crate::StoreError;
 /// Where run records live, relative to the repository they belong to.
 pub const RUNS: &str = ".facty/runs";
 
+/// Where a run says it is alive: `<RUNS>/<experiment>.pid`.
+///
+/// The worktree is not a lock. It outlives the run that made it, so "a worktree
+/// exists" says a run happened, not that one is happening. A pid file says
+/// which, and `kill -0` says whether the process behind it still is.
+pub fn pid_path(repo_root: impl AsRef<Path>, experiment: &str) -> PathBuf {
+    repo_root
+        .as_ref()
+        .join(RUNS)
+        .join(format!("{experiment}.pid"))
+}
+
+/// The pid of a live run of this experiment, when one is going.
+pub fn running(repo_root: impl AsRef<Path>, experiment: &str) -> Option<u32> {
+    let text = std::fs::read_to_string(pid_path(repo_root, experiment)).ok()?;
+    let pid: u32 = text.trim().parse().ok()?;
+    let alive = std::process::Command::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    alive.then_some(pid)
+}
+
+/// Announce this process as the run of one experiment, and withdraw it when the
+/// process ends however it ends.
+pub struct RunClaim {
+    path: PathBuf,
+}
+
+impl RunClaim {
+    pub fn take(repo_root: impl AsRef<Path>, experiment: &str) -> Result<RunClaim, StoreError> {
+        let path = pid_path(repo_root.as_ref(), experiment);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|source| StoreError::Io(parent.to_path_buf(), source))?;
+        }
+        std::fs::write(&path, std::process::id().to_string())
+            .map_err(|source| StoreError::Io(path.clone(), source))?;
+        Ok(RunClaim { path })
+    }
+}
+
+impl Drop for RunClaim {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRecord {

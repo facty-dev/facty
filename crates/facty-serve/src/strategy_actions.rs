@@ -440,11 +440,12 @@ pub fn start_run(
     if proposer.trim().is_empty() {
         return Err("a run needs a command to do the work: paste the harness you would run yourself".into());
     }
-    let worktree = root.join(".facty/worktrees").join(format!("run-{experiment}"));
-    if worktree.exists() {
+    // A worktree left by a finished run is not a run that is going. The pid
+    // file is what says so, and it is what decides whether this is a fresh run
+    // or the re-run that continues a broken loop.
+    if let Some(pid) = facty_store::run::running(root, experiment) {
         return Err(format!(
-            "a run of {experiment} is already going at {}; wait for it or remove it",
-            worktree.display()
+            "a run of {experiment} is going (pid {pid}); wait for it, or stop it"
         ));
     }
 
@@ -517,13 +518,21 @@ mod start_tests {
     }
 
     #[test]
-    fn a_second_run_over_the_same_worktree_is_refused() {
+    /// A worktree left behind by a finished run is not a run that is going, so
+    /// it must not block the re-run that continues a broken loop. A live pid
+    /// still does block it.
+    fn a_finished_run_does_not_block_a_re_run_and_a_live_one_does() {
         let dir = root("running");
         std::fs::create_dir_all(dir.join(".facty/worktrees/run-EXP-1")).unwrap();
+        std::fs::create_dir_all(dir.join(".facty/runs")).unwrap();
 
-        let refused = start_run(&dir, "EXP-1", "harness", None, None).unwrap_err();
+        // a dead pid is a run that ended
+        std::fs::write(dir.join(".facty/runs/EXP-1.pid"), "999999999").unwrap();
+        assert_eq!(facty_store::run::running(&dir, "EXP-1"), None);
 
-        assert!(refused.contains("already going"), "{refused}");
+        // a live one is a run that is going
+        std::fs::write(dir.join(".facty/runs/EXP-1.pid"), std::process::id().to_string()).unwrap();
+        assert!(facty_store::run::running(&dir, "EXP-1").is_some());
     }
 
     #[test]

@@ -87,25 +87,41 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     let repo = TargetRepo::open(root).map_err(|e| e.to_string())?;
     let branch = format!("facty/{}", options.experiment);
     let name = format!("run-{}", options.experiment);
-    if repo.state_dir().join("worktrees").join(&name).exists() {
+    // A worktree says a run happened here; a pid file says whether one is
+    // happening. The distinction is what makes a re-run possible at all: the
+    // first run leaves its worktree behind, and refusing on that alone turns
+    // every stopped loop into manual cleanup.
+    if let Some(pid) = facty_store::run::running(root, &options.experiment) {
         return Err(format!(
-            "a run of {} is already in progress at {}; finish or remove it first",
-            options.experiment,
-            repo.state_dir().join("worktrees").join(&name).display()
+            "a run of {} is going (pid {pid}); wait for it, or stop it",
+            options.experiment
         ));
     }
-    // A branch that already exists is a run that was resumed; one that does
-    // not is a run starting from the current head.
-    let _ = repo.branch_from(&branch, "HEAD");
-    let worktree = repo
-        .worktree_branch(&name, &branch)
-        .map_err(|e| e.to_string())?;
+    let _claim =
+        facty_store::run::RunClaim::take(root, &options.experiment).map_err(|e| e.to_string())?;
+
+    let path = repo.state_dir().join("worktrees").join(&name);
+    let worktree = match path.exists() {
+        // A resumed run continues the branch the worktree holds. Nothing is
+        // committed there yet, so the attempt syncs it to the base and starts.
+        true => path,
+        false => {
+            // A branch that already exists is a run that was resumed; one that
+            // does not is a run starting from the current head.
+            let _ = repo.branch_from(&branch, "HEAD");
+            repo.worktree_branch(&name, &branch)
+                .map_err(|e| e.to_string())?
+        }
+    };
 
     let base = facty_git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .map(|name| name.trim().to_string())
         .unwrap_or_else(|_| "HEAD".to_string());
     let at = jiff::Timestamp::now().to_string();
-    let mut failures: Vec<String> = Vec::new();
+    // Where the last run stopped, when the gate is what stopped it. A re-run
+    // that begins with the gate's complaint is continuing a loop; one that
+    // begins blank is starting over and will walk into the same refusal.
+    let mut failures: Vec<String> = prior_failures(root, &options.experiment);
     let mut previous: Vec<String> = Vec::new();
     let mut stalled_for = 0usize;
     let mut attempts = 0usize;
@@ -566,6 +582,36 @@ fn judge_attempt(
     }
 }
 
+/// What the gate said about this slice last time, when it said anything other
+/// than ready.
+pub fn prior_failures(root: &Path, experiment: &str) -> Vec<String> {
+    let Ok(records) = facty_store::review::ReviewStore::open(root).list() else {
+        return Vec::new();
+    };
+    let newest = records
+        .iter()
+        .filter(|record| record.experiment.as_deref() == Some(experiment))
+        .max_by_key(|record| (&record.at, record.number));
+    let Some(record) = newest else {
+        return Vec::new();
+    };
+    if record.decision.verdict == "ready" {
+        return Vec::new();
+    }
+    let mut said = vec![format!(
+        "the gate last judged {} #{} as {}: {}",
+        record.repo, record.number, record.decision.verdict, record.decision.summary
+    )];
+    for reason in &record.decision.reasons {
+        said.push(format!(
+            "- {}: {}",
+            facty_gate::reasons::title(reason),
+            facty_gate::reasons::remedy(reason)
+        ));
+    }
+    said
+}
+
 /// The ref a changeset is judged against: the remote's base when there is one,
 /// because that is what a pull request shows, and the local name otherwise.
 fn diff_base(worktree: &Path, base: &str) -> String {
@@ -770,6 +816,100 @@ mod tests {
             facty_git::run(&root, &["show", "facty/EXP-1:LANDED.md"]).is_ok(),
             "the branch carries what main has now, not only what it had at the start"
         );
+    }
+
+    /// A finished run leaves its worktree behind. A second run over it resumes
+    /// the branch instead of refusing, which is what makes a broken loop
+    /// re-runnable rather than manual cleanup.
+    #[test]
+    fn a_finished_run_is_re_runnable() {
+        let root = prepared("resume");
+        let proposer = harness(
+            &root,
+            "first",
+            "touch done\nprintf '// one\\n' >> src/lib.rs\nmkdir -p tests\nprintf '#[test]\\nfn it_works() { assert!(true); }\\n' > tests/it.rs",
+        );
+        let first = run(
+            &root,
+            &root.join(".facty/ontology.json"),
+            &options(&proposer),
+        )
+        .expect("first run");
+        assert!(first.green, "{first:?}");
+
+        let again = run(
+            &root,
+            &root.join(".facty/ontology.json"),
+            &options(&proposer),
+        )
+        .expect("a finished run can be run again");
+
+        assert!(again.green, "{again:?}");
+        assert_eq!(
+            facty_store::run::running(&root, "EXP-1"),
+            None,
+            "the claim is withdrawn when the process that took it ends"
+        );
+    }
+
+    /// A re-run begins with the gate's complaint, so it continues the loop
+    /// instead of walking into the same refusal blind.
+    #[test]
+    fn a_re_run_starts_from_what_the_gate_said() {
+        let root = prepared("prior");
+        facty_store::review::ReviewStore::open(&root)
+            .save(
+                &facty_store::review::ReviewRecord {
+                    repo: "facty-dev/facty".into(),
+                    number: 38,
+                    head: None,
+                    experiment: Some("EXP-1".into()),
+                    at: "2026-12-13T14:45:16Z".into(),
+                    decision: facty_gate::Decision {
+                        verdict: "blocked".into(),
+                        reasons: vec!["hollow-test".into()],
+                        summary: "Blocked: the tests assert nothing.".into(),
+                        checks: Vec::new(),
+                        trace: Vec::new(),
+                        calls: 0,
+                        tokens: 0,
+                        explanations: Vec::new(),
+                    },
+                },
+                None,
+            )
+            .expect("seed a verdict");
+
+        let said = prior_failures(&root, "EXP-1");
+
+        assert!(said[0].contains("blocked"), "{said:?}");
+        assert!(
+            said.iter().any(|line| line.contains("assert nothing")),
+            "{said:?}"
+        );
+        assert!(
+            said.iter().any(|line| line.contains("assertions")),
+            "the remedy travels with the reason: {said:?}"
+        );
+        assert!(
+            prior_failures(&root, "EXP-2").is_empty(),
+            "another slice starts blank"
+        );
+    }
+
+    /// A pid that is alive means a run is really going, and a second one would
+    /// fight it over the same worktree.
+    #[test]
+    fn a_run_that_is_going_is_refused() {
+        let root = prepared("live");
+        let pid = facty_store::run::pid_path(&root, "EXP-1");
+        std::fs::create_dir_all(pid.parent().unwrap()).unwrap();
+        std::fs::write(&pid, std::process::id().to_string()).unwrap();
+
+        let refused = run(&root, &root.join(".facty/ontology.json"), &options("true"))
+            .expect_err("a live run is not started twice");
+
+        assert!(refused.contains("is going"), "{refused}");
     }
 
     #[test]

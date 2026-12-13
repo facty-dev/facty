@@ -107,7 +107,7 @@
 
     {% if not running %}
     <details class="add">
-        <summary>start that run here</summary>
+        <summary>{% if runs | length > 0 %}run it again, from where the last one stopped{% else %}start that run here{% endif %}</summary>
         <form method="post" action="/strategy/slices/{{ id }}/run">
             {{ csrf_field() }}
             <label>The harness that does the work — pasted, as you would type it
