@@ -33,6 +33,7 @@
         }
       },
       "solution": "SOL-1",
+      "spec": "strategy/specs/EXP-2.md",
       "stage": "spike",
       "statement": "a statement typed wrong can be corrected where it is shown",
       "status": "planned"

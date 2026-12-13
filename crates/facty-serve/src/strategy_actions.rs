@@ -75,6 +75,16 @@ pub fn derive_spec(root: &Path, experiment: &str) -> Result<String, String> {
     Ok(format!("Derived {path} from the slice and this repository's ontology."))
 }
 
+/// Correct the wording of a node the page is already showing.
+///
+/// The id travels with the form, so a person who mistyped a problem does not
+/// have to know it was `OPP-6`. What the correction may change is decided by the
+/// model: the sentence, and nothing that other nodes or review records hang off.
+pub fn restate(root: &Path, node: &str, statement: &str) -> Result<String, String> {
+    store(root).edit(|tree| tree.restate(node, statement))?;
+    Ok(format!("Restated {node}: {}", statement.trim()))
+}
+
 pub fn attach_evidence(
     root: &Path,
     node: &str,
