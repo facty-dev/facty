@@ -32,8 +32,8 @@ pub(crate) use diff::balance;
 pub use facts::facts_from_diff;
 pub(crate) use ontology::*;
 pub use ontology::{
-    Build, ConfigTree, Exemption, Issue, Ontology, Prior, Scope, TestTree, glob_match,
-    induce_ontology,
+    Build, ConfigTree, Exemption, Issue, Ontology, OntologyClaim, Prior, Scope, TestTree,
+    claims_missing, glob_match, induce_ontology,
 };
 
 use std::path::Path;

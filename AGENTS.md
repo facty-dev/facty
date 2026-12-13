@@ -666,6 +666,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 | [docs/CLEANROOM-METHOD.md](docs/CLEANROOM-METHOD.md) | methodology → cleanroom mapping + triage of not-yet-native reasoning patterns (T1–T10) |
 | [docs/research/stack-survey.md](docs/research/stack-survey.md) | backend survey + cleanroom proposal |
 | [docs/research/ui-ux-review-2026-12-12.md](docs/research/ui-ux-review-2026-12-12.md) | the dashboard's screens read against the projects they compete with: what we borrow, what we refuse |
+| [docs/research/ontology-extension-2026-12-13.md](docs/research/ontology-extension-2026-12-13.md) | when a block is the document's fault rather than the change's, and why the run may propose an extension but never accept one |
 | [docs/research/decision-artifacts-2026-12-13.md](docs/research/decision-artifacts-2026-12-13.md) | what the comment carries, what stays local, and why a judgement belongs on the commit (a git note) rather than in the tree |
 | [docs/research/pack-evidence-2026-12-13.md](docs/research/pack-evidence-2026-12-13.md) | what "evidence" means for each pack kind, and why a catalogue count needs a question |
 | [docs/research/product-strategy-ux-2026-12-12.md](docs/research/product-strategy-ux-2026-12-12.md) | the strategy half: how Aha!, Jira Product Discovery, Productboard, ProdPad, Maze and Dovetail treat an opportunity, and which patterns the tree should borrow |

@@ -724,6 +724,72 @@ fn explain(decision: &serde_json::Value) -> String {
     out.join("\n") + "\n"
 }
 
+/// What the induction sees that the committed ontology does not claim.
+///
+/// A proposal, never an edit. A document that changes what judges every change
+/// is not something a run may rewrite to get itself through the gate; it is a
+/// claim a person accepts, and accepting it is its own signed change.
+fn extend_ontology(repo: &Path, ontology: &Path, changeset: Option<PathBuf>) -> Result<()> {
+    let current: facty_gate::Ontology = serde_json::from_str(
+        &std::fs::read_to_string(ontology)
+            .with_context(|| format!("read {}", ontology.display()))?,
+    )
+    .with_context(|| format!("parse {}", ontology.display()))?;
+    let induced = facty_gate::induce_ontology(repo)
+        .with_context(|| format!("induce an ontology from {}", repo.display()))?;
+    let mut claims = facty_gate::claims_missing(&current, &induced);
+
+    if let Some(path) = changeset {
+        let text =
+            std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let touched = facty_gate::diff_paths(&text);
+        claims.retain(|claim| {
+            claim.covers.is_empty()
+                || touched.iter().any(|path| {
+                    claim
+                        .covers
+                        .iter()
+                        .any(|pattern| facty_gate::glob_match(pattern, path))
+                })
+        });
+    }
+
+    // Only claims with evidence. The induction carries a canned list of common
+    // config patterns, so without this a repository with no Dockerfile is
+    // offered a claim about one — and a proposal nobody can check is worse than
+    // no proposal.
+    let tracked: Vec<String> = facty_git::run(repo, &["ls-files"])
+        .map(|said| said.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    if !tracked.is_empty() {
+        claims.retain(|claim| {
+            claim.covers.is_empty()
+                || claim.covers.iter().any(|pattern| {
+                    tracked
+                        .iter()
+                        .any(|path| facty_gate::glob_match(pattern, path))
+                })
+        });
+    }
+
+    if claims.is_empty() {
+        println!("the ontology states what the repository holds");
+        return Ok(());
+    }
+    println!(
+        "the repository holds {} thing(s) the ontology does not claim:\n",
+        claims.len()
+    );
+    for claim in &claims {
+        println!("- [{}] {}", claim.field, claim.says);
+    }
+    println!(
+        "\nNothing was written. Accepting a claim is an edit to {} and its own signed change.",
+        ontology.display()
+    );
+    Ok(())
+}
+
 fn render_review(verdict: &serde_json::Value, recorded: Option<&std::path::Path>) -> String {
     let mut lines = vec![
         verdict["summary"].as_str().unwrap_or("").to_string(),
@@ -942,6 +1008,17 @@ enum OntologyCmd {
         ontology: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Propose the claims the repository holds and the document does not make
+    /// (deterministic induction, nothing written)
+    Extend {
+        #[arg(long)]
+        repo: PathBuf,
+        #[arg(long)]
+        ontology: PathBuf,
+        /// Only the claims that touch these paths (a diff, a list, one per line)
+        #[arg(long)]
+        changeset: Option<PathBuf>,
     },
     /// Propose what a written exemption covers, as path globs (one typed question; nothing written)
     Scope {
@@ -2029,6 +2106,11 @@ fn cmd_author(cmd: AuthorCmd) -> Result<()> {
 
 fn cmd_ontology(cmd: OntologyCmd) -> Result<()> {
     match cmd {
+        OntologyCmd::Extend {
+            repo,
+            ontology,
+            changeset,
+        } => extend_ontology(&repo, &ontology, changeset),
         OntologyCmd::Induce { repo, out } => {
             let ontology = induce_ontology(&repo)?;
             let text = serde_json::to_string_pretty(&ontology)?;
