@@ -283,6 +283,27 @@ impl Forge {
         Ok(())
     }
 
+    /// The open pull request whose head is this branch, when there is one.
+    ///
+    /// A run pushes a branch and opens a pull request; the branch name is the
+    /// only handle the dashboard has afterwards. Asking by head is one request
+    /// and spares the operator copying a number out of a log.
+    pub fn pull_for_branch(
+        &self,
+        repo: &str,
+        head: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        let owner = repo.split('/').next().unwrap_or_default();
+        let path = format!("/repos/{repo}/pulls?state=open&head={owner}:{head}");
+        let text = self.get(&path, "application/vnd.github+json")?;
+        let pulls: Vec<PullRequest> =
+            serde_json::from_str(&text).map_err(|source| ForgeError::Json {
+                url: self.url(&path),
+                source,
+            })?;
+        Ok(pulls.into_iter().next())
+    }
+
     pub fn pull(&self, repo: &str, number: u64) -> Result<PullRequest, ForgeError> {
         let path = format!("/repos/{repo}/pulls/{number}");
         let text = self.get(&path, "application/vnd.github+json")?;

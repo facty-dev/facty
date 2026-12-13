@@ -250,6 +250,10 @@ pub async fn propose_slices(Params(id): Params<String>, request: Request) -> lar
 struct RunForm {
     proposer: Option<String>,
     test: Option<String>,
+    /// The destination, when the operator asked the run to ship. Present means
+    /// push the branch and open a pull request once the tests pass.
+    remote: Option<String>,
+    ship: Option<String>,
 }
 
 /// Start a run from the slice page.
@@ -260,13 +264,24 @@ struct RunForm {
 pub async fn start_run(Params(id): Params<String>, request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<RunForm>()?;
     let outcome = checkout().and_then(|dir| {
+        let ship = match form.ship.as_deref() {
+            Some("1") => Some(form.remote.clone().unwrap_or_default()),
+            _ => None,
+        };
         actions::start_run(
             &dir,
             &id,
             form.proposer.as_deref().unwrap_or_default(),
             given(form.test).as_deref(),
+            ship.as_deref(),
         )
     });
+    Ok(tell(outcome))
+}
+
+/// Judge the slice's pull request and merge it when the gate says ready.
+pub async fn merge_slice(Params(id): Params<String>) -> laravel::Result<Redirect> {
+    let outcome = checkout().and_then(|dir| actions::merge_slice(&dir, &id));
     Ok(tell(outcome))
 }
 
