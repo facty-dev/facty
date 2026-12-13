@@ -566,7 +566,7 @@ pub fn coverage_prompt(
 Here are the SOURCE changes from the diff (hunks for source files only):\n{src_hunks}\n\n\
 Here are the TEST changes from the diff (hunks for test files only):\n{test_hunks}\n\n\
 For EACH changed source file listed below, decide separately: is THIS file's change accounted for?\n\
-Accounted for means EITHER the changed TEST files in this diff exercise or verify it, OR it is an implementation detail of the change the PR's description says it makes (a file the description's fix necessarily touches).\n\
+Accounted for means EITHER the changed TEST files in this diff exercise or verify it, OR the changed file's own added lines carry tests or assertions (many repositories keep unit tests beside the code — Rust's `#[cfg(test)] mod tests`, assertions under a test attribute — and such a file is its own covering test), OR it is an implementation detail of the change the PR's description says it makes (a file the description's fix necessarily touches).\n\
 A source file whose change is NOT exercised by any changed test AND is NOT part of the change the PR describes — an unrelated change the description does not mention — gets false.\n\n\
 Changed source files:\n{src}\n\n\
 PR title: {title}\n\n\
