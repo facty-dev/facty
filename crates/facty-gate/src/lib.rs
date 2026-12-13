@@ -779,36 +779,57 @@ fn finish_sensed(
                 .filter(|p| onto.tests.touches(std::slice::from_ref(*p)))
                 .cloned()
                 .collect();
-            let prompt =
-                sense::coverage_prompt(case_dir, diff, &src_files, &test_files, &behavioral)?;
-            let covered = sense::coverage_all(
-                &pinned!(cache, prompt, ledger.checks, ledger.trace, ledger.calls),
-                &behavioral,
-            );
-            ledger.check(
-                claim("uncovered-source-change").reason,
-                !covered,
-                format!(
-                    "{} source file(s) with behavior changes, {}",
-                    behavioral.len(),
-                    if covered {
-                        "accounted for"
-                    } else {
-                        "not accounted for"
-                    }
-                ),
-            );
-            if !covered {
-                ledger.survives(claim("uncovered-source-change"));
-                ledger.note(format!(
+            // A file that carries its own tests covers itself, and that is
+            // decidable from the diff: an assertion added inside the file. The
+            // model is asked about what is left, so a large changeset does not
+            // lose its inline tests to a prompt's context window.
+            let covered_here = sense::self_covered(diff, &behavioral, &onto.tests.assertion_tokens);
+            let remaining: Vec<String> = behavioral
+                .iter()
+                .filter(|path| !covered_here.contains(path))
+                .cloned()
+                .collect();
+            if remaining.is_empty() {
+                ledger.check(
+                    claim("uncovered-source-change").reason,
+                    false,
+                    format!(
+                        "{} source file(s) with behaviour changes, each adding its own assertion",
+                        behavioral.len()
+                    ),
+                );
+            } else {
+                let prompt =
+                    sense::coverage_prompt(case_dir, diff, &src_files, &test_files, &remaining)?;
+                let covered = sense::coverage_all(
+                    &pinned!(cache, prompt, ledger.checks, ledger.trace, ledger.calls),
+                    &remaining,
+                );
+                ledger.check(
+                    claim("uncovered-source-change").reason,
+                    !covered,
+                    format!(
+                        "{} source file(s) with behavior changes, {}",
+                        behavioral.len(),
+                        if covered {
+                            "accounted for"
+                        } else {
+                            "not accounted for"
+                        }
+                    ),
+                );
+                if !covered {
+                    ledger.survives(claim("uncovered-source-change"));
+                    ledger.note(format!(
                     "R5 fires (coverage): source changes not accounted for by changed tests or the described change (src: {})",
-                    behavioral
+                    remaining
                         .iter()
                         .take(3)
                         .cloned()
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
+                }
             }
         }
     }
