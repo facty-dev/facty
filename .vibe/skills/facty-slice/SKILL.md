@@ -163,6 +163,24 @@ Done means three things, in this order:
 Do not report a slice as ready on the strength of a passing test alone. Tests
 pass over an empty test function; that is why the gate exists.
 
+## When you are asked to fill in the tree
+
+`facty strategy interview --next` prints the next unanswered layer as JSON —
+`stage`, `question`, and the ids involved. It is deterministic and read-only: it
+tells you what to ask, never what the answer is.
+
+- Ask the person the question it printed, in their words, one question at a time.
+  Do not answer it for them and do not batch the questions into a form.
+- Hand the answer to the operation that fits: `ost_solution_create` for a bet,
+  `ost_experiment_create` for a slice (it needs the measure, the threshold and
+  the source), `ost_evidence_attach` for a citation. A problem and the outcome
+  are intent, and those two enter from a person — point them at
+  `/strategy/interview` or `facty strategy interview` rather than creating them
+  yourself.
+- After each answer, call `--next` again. The spiral is widen-then-choose at each
+  layer, so a list is never a single question: ask for another problem, another
+  bet, another slice, and let the person stop when they have nothing to add.
+
 ## Keeping the loop going
 
 An unattended run has two loops, and it helps to know which one you are in.

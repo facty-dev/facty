@@ -284,7 +284,11 @@ enum Cmd {
 #[derive(Subcommand)]
 enum StrategyCmd {
     /// Walk the tree as an interview: widen, then choose, at each layer
-    Interview,
+    Interview {
+        /// Print the next question as JSON and stop, for a harness to conduct
+        #[arg(long)]
+        next: bool,
+    },
     /// The tree: ids and statements, indented by depth
     Tree {
         /// The committed document rather than a reading of it
@@ -527,8 +531,12 @@ fn render_run(run: &facty_store::run::RunRecord) -> String {
 /// `facty strategy` — every branch prints the one line the caller needs.
 fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
     let said = match cmd {
-        StrategyCmd::Interview => {
-            println!("{}", interview::run(root).map_err(|e| anyhow::anyhow!(e))?);
+        StrategyCmd::Interview { next } => {
+            let said = match next {
+                true => interview::next(root),
+                false => interview::run(root),
+            };
+            println!("{}", said.map_err(|e| anyhow::anyhow!(e))?);
             return Ok(());
         }
         StrategyCmd::Tree { json } => strategy::tree(root, json).map_err(|e| anyhow::anyhow!(e))?,

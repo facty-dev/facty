@@ -189,3 +189,89 @@ pub fn run(root: &Path) -> Result<String, String> {
         "The tree is stated: {problem_id}, {solution_id}, and {slices} slice(s). `facty strategy tree` reads it back."
     ))
 }
+
+/// The next thing to ask, as one line of JSON, for a harness to conduct the
+/// interview with.
+///
+/// The command is deterministic and read-only: it says which layer is unstated
+/// and what exists, and the person supplies the words. A model may ask the
+/// question and hand the answer to the create operation that fits; it never
+/// decides what the answer is.
+pub fn next(root: &Path) -> Result<String, String> {
+    let tree = StrategyStore::open(root)
+        .load()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let asked = |stage: &str, question: String, extra: serde_json::Value| {
+        let mut said = serde_json::json!({
+            "@type": "InterviewQuestion",
+            "stage": stage,
+            "question": question,
+        });
+        if let Some(map) = extra.as_object() {
+            for (key, value) in map {
+                said[key] = value.clone();
+            }
+        }
+        serde_json::to_string_pretty(&said).map_err(|e| e.to_string())
+    };
+
+    if tree.goal.statement.trim().is_empty() {
+        return asked(
+            "outcome",
+            "What outcome does this project serve, in one sentence?".into(),
+            serde_json::json!({ "fields": ["statement", "measure", "horizon"] }),
+        );
+    }
+    if tree.opportunities.is_empty() {
+        return asked(
+            "problems",
+            "What is in the way, in the words of whoever has it?".into(),
+            serde_json::json!({ "have": 0 }),
+        );
+    }
+    let without_bet: Vec<&str> = tree
+        .opportunities
+        .iter()
+        .filter(|opportunity| {
+            !tree
+                .solutions
+                .iter()
+                .any(|solution| solution.opportunity == opportunity.id)
+        })
+        .map(|opportunity| opportunity.id.as_str())
+        .collect();
+    if let Some(problem) = without_bet.first() {
+        return asked(
+            "bets",
+            format!("What could you do about {problem}?"),
+            serde_json::json!({ "problem": problem }),
+        );
+    }
+    let without_slice: Vec<&str> = tree
+        .solutions
+        .iter()
+        .filter(|solution| {
+            !tree
+                .experiments
+                .iter()
+                .any(|experiment| experiment.solution == solution.id)
+        })
+        .map(|solution| solution.id.as_str())
+        .collect();
+    if let Some(solution) = without_slice.first() {
+        return asked(
+            "slices",
+            format!("What would you test first for {solution}?"),
+            serde_json::json!({
+                "solution": solution,
+                "fields": ["statement", "journey", "measure", "threshold", "source"]
+            }),
+        );
+    }
+    asked(
+        "done",
+        "Every layer is stated: read the tree back with `facty strategy tree`.".into(),
+        serde_json::json!({ "problems": tree.opportunities.len(), "bets": tree.solutions.len(), "slices": tree.experiments.len() }),
+    )
+}
