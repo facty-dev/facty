@@ -246,6 +246,15 @@ every write), and the relational projection of it in the dashboard
       negation), so the caller states it as an `open:` fact. That is the
       pattern: state the negative as data rather than reaching for control
       flow.
+    - *What the engine still cannot say, and what that costs.* Conditions
+      compare one subject, predicate and value; they have no `matches` for a
+      glob, no `in` for set membership, and no negation. That is the whole
+      reason two judgements stay hand-written, and both say so beside their
+      code: `facty_gate::decide` judges claims about *sets of changed paths*,
+      and `facty_bundle::trust` is the floor a symbolic chain stands on — a
+      rule pack is itself a bundle, so bundle trust cannot be decided by one.
+      Adding those operators is engine work, and the way to do it is a test
+      that expresses an existing claim as a rule and proves the same verdict.
 
 ## Common commands
 
