@@ -232,3 +232,49 @@ fn the_next_question_follows_the_tree() {
     // Every slot the tree needs is answered: the chain has nothing left to ask.
     assert_eq!(ask(&dir)["stage"], "done");
 }
+
+/// The ontology interview asks for what a document does not state, and stops
+/// when it states everything it can be asked for.
+#[test]
+fn the_ontology_question_follows_the_document() {
+    let dir = scratch("ontology");
+    let ask = |dir: &std::path::Path| -> serde_json::Value {
+        let binary = env!("CARGO_BIN_EXE_facty");
+        let out = std::process::Command::new(binary)
+            .args(["interview", "--kind", "ontology", "--next", "--repo-dir"])
+            .arg(dir)
+            .output()
+            .expect("ask the ontology interview");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("a JSON question")
+    };
+    let write = |dir: &std::path::Path, doc: &str| {
+        std::fs::write(dir.join(".facty/ontology.json"), doc).expect("write the document");
+    };
+
+    // Nothing stated: the first slot is the source tree.
+    write(&dir, r#"{"repo":"scratch"}"#);
+    assert_eq!(ask(&dir)["slot"], "source.paths");
+
+    // The trees are stated but nothing says what an assertion looks like here,
+    // which is the mistake that reads real tests as hollow.
+    write(
+        &dir,
+        r#"{"repo":"scratch","source":{"path_pattern":"src/**","language":"rust"},
+            "tests":{"path_pattern":"tests/**","framework":"cargo test","assertion_tokens":[]}}"#,
+    );
+    assert_eq!(ask(&dir)["slot"], "tests.assertions");
+
+    // Everything a person is asked for is stated: the chain has nothing left.
+    write(
+        &dir,
+        r#"{"repo":"scratch","source":{"path_pattern":"src/**","language":"rust"},
+            "tests":{"path_pattern":"tests/**","framework":"cargo test",
+                     "assertion_tokens":["assert!"]}}"#,
+    );
+    assert_eq!(ask(&dir)["stage"], "done");
+}

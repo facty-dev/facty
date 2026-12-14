@@ -368,3 +368,165 @@ pub fn next(root: &Path) -> Result<String, String> {
     }
     serde_json::to_string_pretty(&said).map_err(|e| e.to_string())
 }
+
+/// The interviews a harness may run. Each is a table of slots over a different
+/// source: the tree, the ontology, a review, a slice. The chain is the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// State the tree: outcome, problems, bets, slices.
+    Ost,
+    /// State the shape of a repository: source, tests, runner, assertions, what is exempt.
+    Ontology,
+}
+
+impl Kind {
+    pub fn parse(name: &str) -> Option<Kind> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "ost" | "tree" | "strategy" => Some(Kind::Ost),
+            "ontology" | "shape" => Some(Kind::Ontology),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Ost => "ost",
+            Kind::Ontology => "ontology",
+        }
+    }
+}
+
+/// The ontology interview: the claims a document needs before it can judge
+/// anything. Induction fills most of them; this asks the ones only a person can
+/// state, and names what an unstated slot costs.
+pub const ONTOLOGY_QUESTIONS: &[Question] = &[
+    Question {
+        stage: "source",
+        slot: "source.paths",
+        asks: "Which paths hold the code?",
+        why: "A change outside every source claim is never judged for coverage, and one inside it is.",
+        requires: &[],
+    },
+    Question {
+        stage: "source",
+        slot: "source.language",
+        asks: "What language is that code written in?",
+        why: "The assertion spellings and the test runner are derived from it, and a wrong guess reads a real test as silence.",
+        requires: &["source.paths"],
+    },
+    Question {
+        stage: "tests",
+        slot: "tests.paths",
+        asks: "Where do the tests live?",
+        why: "Coverage is decided by the tests a change touches; a test tree nobody names is a test nobody counts.",
+        requires: &["source.paths"],
+    },
+    Question {
+        stage: "tests",
+        slot: "tests.runner",
+        asks: "What command runs them?",
+        why: "The loop's own check runs the repository's command, not one of ours.",
+        requires: &["tests.paths"],
+    },
+    Question {
+        stage: "tests",
+        slot: "tests.assertions",
+        asks: "What does an assertion look like in this repository?",
+        why: "A test with no spelling the document knows reads as hollow, which is the most expensive false block there is.",
+        requires: &["tests.paths"],
+    },
+];
+
+/// Which ontology slots the document already fills.
+pub fn known_ontology(onto: &facty_gate::Ontology) -> Vec<&'static str> {
+    let mut known = Vec::new();
+    if !onto.source.path_pattern.trim().is_empty() {
+        known.push("source.paths");
+    }
+    if !onto.source.language.trim().is_empty() {
+        known.push("source.language");
+    }
+    if !onto.tests.path_pattern.trim().is_empty() {
+        known.push("tests.paths");
+    }
+    if !onto.tests.framework.trim().is_empty() {
+        known.push("tests.runner");
+    }
+    if !onto
+        .tests
+        .assertion_tokens
+        .iter()
+        .all(|token| token.trim().is_empty())
+    {
+        known.push("tests.assertions");
+    }
+    // Exemptions are not a slot here on purpose: a repository may have none,
+    // and "none" is indistinguishable from "not asked" in the document. The
+    // proposal flow (`facty ontology scope`, then an edit) is where an exemption
+    // is stated, with the pull request that shows it in use.
+    let _ = &onto.exemptions;
+    known
+}
+
+/// Read the ontology a checkout is judged by, for the ontology interview.
+pub fn ontology_of(root: &Path) -> Result<facty_gate::Ontology, String> {
+    let path = root.join(".facty/ontology.json");
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "{} is not readable: {e}. Run `facty adopt` first.",
+            path.display()
+        )
+    })?;
+    serde_json::from_str(&text).map_err(|e| format!("{} is not an ontology: {e}", path.display()))
+}
+
+/// The first unstated slot of one interview.
+pub fn first_unasked(kind: Kind, root: &Path) -> Result<Option<Question>, String> {
+    let (table, answered): (&[Question], Vec<&'static str>) = match kind {
+        Kind::Ost => {
+            let tree = StrategyStore::open(root)
+                .load()
+                .map_err(|e| e.to_string())?
+                .unwrap_or_default();
+            let answered = known(&tree);
+            (QUESTIONS, answered)
+        }
+        Kind::Ontology => {
+            let onto = ontology_of(root)?;
+            let answered = known_ontology(&onto);
+            (ONTOLOGY_QUESTIONS, answered)
+        }
+    };
+    Ok(table
+        .iter()
+        .find(|question| {
+            !answered.contains(&question.slot)
+                && question
+                    .requires
+                    .iter()
+                    .all(|required| answered.contains(required))
+        })
+        .copied())
+}
+
+/// The next question of one interview, as JSON for a harness.
+pub fn next_of(kind: Kind, root: &Path) -> Result<String, String> {
+    let Some(question) = first_unasked(kind, root)? else {
+        return serde_json::to_string_pretty(&serde_json::json!({
+            "@type": "InterviewQuestion",
+            "kind": kind.name(),
+            "stage": "done",
+            "question": "Every slot this interview asks for is answered.",
+        }))
+        .map_err(|e| e.to_string());
+    };
+    serde_json::to_string_pretty(&serde_json::json!({
+        "@type": "InterviewQuestion",
+        "kind": kind.name(),
+        "stage": question.stage,
+        "slot": question.slot,
+        "question": question.asks,
+        "why": question.why,
+    }))
+    .map_err(|e| e.to_string())
+}

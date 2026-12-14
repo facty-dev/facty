@@ -82,3 +82,30 @@ Two behaviours fall out of this that a script could not have:
 - **Conditional questions on answers.** Nothing yet asks a different question
   because of what the previous answer *said* — only because a slot is empty. That
   is where the engine comes in, and where docassemble is genuinely ahead of us.
+
+## One primitive, four tables
+
+The chain is the same for every interview; only the table and the thing it reads
+change. `facty interview --kind <kind> --next` prints the next unstated slot of
+one of them.
+
+| Kind | `known` reads | The slots | Status |
+|---|---|---|---|
+| `ost` | `strategy/tree.json` | outcome and measure, problems, the chosen problem, bets, the chosen bet, a slice and its signal | built |
+| `ontology` | `.facty/ontology.json` | source paths and language, test paths, runner, assertion spellings | built |
+| `slice` | the experiment and its spec | the journey, what "done" looks like, which files it touches, what the test command is | next |
+| `review` | the review record for a blocked pull request | what the change does, which of the gate's complaints the person accepts, and the remedy: fix, exempt with a scope, or close | next |
+
+Two of the four are data today. The other two need one thing the first two do
+not: an answer that is not already a field on an artifact. "Which of these
+complaints do you accept" and "what does this change actually do" are decisions,
+and a decision has to be *written* somewhere before it can be `known` — the draft
+file, exactly as the model's slice proposals are drafts until a person accepts
+one. That is the next build: a draft per interview under `.facty/interviews/`,
+one answer per slot, and an accept step that turns the draft into an edit.
+
+The exemption slot left the ontology table for the same reason: a repository may
+have none, and "none" is indistinguishable from "not asked" in the document, so
+it would be a slot that never closes the interview. Exemptions stay with
+`facty ontology scope` and a person's edit, which is where the pull request that
+shows one in use belongs.

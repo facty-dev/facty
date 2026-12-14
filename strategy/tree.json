@@ -145,6 +145,24 @@
       "stage": "spike",
       "statement": "a harness can ask which layer is unstated and what to ask",
       "status": "met"
+    },
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-8",
+      "journey": "call facty interview --kind ontology --next on a checkout whose document omits a runner, and see the runner asked for",
+      "mode": "diverge",
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-1",
+      "stage": "spike",
+      "statement": "the interview is one primitive, with a table per layer",
+      "status": "planned"
     }
   ],
   "goal": {
