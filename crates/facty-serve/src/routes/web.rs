@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{bundles, needs, ontology, reviews, strategy};
+use crate::http::handlers::{bundles, interview, needs, ontology, reviews, strategy};
 
 pub fn routes(route: &mut Router) {
     route.get("/", needs::show);
@@ -10,6 +10,19 @@ pub fn routes(route: &mut Router) {
     route.get("/strategy", strategy::show);
     route.get("/strategy/brief", strategy::brief);
     route.get("/strategy/map", strategy::map);
+    route.get("/strategy/interview", interview::start);
+    route.get("/strategy/interview/problems", interview::problems);
+    route.get("/strategy/interview/pick-problem", interview::pick_problem);
+    route.get("/strategy/interview/bets/{problem}", interview::bets);
+    route.get("/strategy/interview/pick-bet/{problem}", interview::pick_bet);
+    route.get("/strategy/interview/slices/{solution}", interview::slices);
+    route.get("/strategy/interview/done", interview::done);
+    route.post("/strategy/interview/outcome", interview::post_outcome);
+    route.post("/strategy/interview/problem", interview::post_problem);
+    route.post("/strategy/interview/bet", interview::post_bet);
+    route.post("/strategy/interview/slice", interview::post_slice);
+    route.post("/strategy/interview/pick-problem", interview::post_pick_problem);
+    route.post("/strategy/interview/pick-bet", interview::post_pick_bet);
     route.get("/ontology", ontology::show);
     route.get("/strategy/slices/{id}", strategy::slice);
     route.post("/strategy/goal", strategy::create_goal);
