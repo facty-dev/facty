@@ -104,6 +104,12 @@
       "id": "EXP-6",
       "journey": "open /strategy/interview on an empty checkout, answer one question per screen, read the tree back",
       "mode": "diverge",
+      "outcome": {
+        "artifact": "reviews:blocked",
+        "at": "2026-12-14T22:58:45.090768Z",
+        "measured": "0",
+        "status": "met"
+      },
       "passSignal": {
         "measure": "blocked verdicts on the pull request that lands it",
         "source": "reviews:blocked",
@@ -114,6 +120,24 @@
       "solution": "SOL-1",
       "stage": "spike",
       "statement": "a newcomer is walked through the tree by the interview in the app",
+      "status": "met"
+    },
+    {
+      "@type": "Experiment",
+      "evidence": [],
+      "id": "EXP-7",
+      "journey": "call facty strategy interview --next on an empty checkout, then after each answer, and read the stage it names",
+      "mode": "diverge",
+      "passSignal": {
+        "measure": "blocked verdicts on the pull request that lands it",
+        "source": "reviews:blocked",
+        "threshold": {
+          "atMost": 0.0
+        }
+      },
+      "solution": "SOL-1",
+      "stage": "spike",
+      "statement": "a harness can ask which layer is unstated and what to ask",
       "status": "planned"
     }
   ],

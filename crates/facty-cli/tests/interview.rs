@@ -137,3 +137,62 @@ fn stopping_halfway_leaves_a_tree_that_reads_back() {
     assert_eq!(tree.opportunities.len(), 1);
     assert!(tree.solutions.is_empty());
 }
+
+/// The harness asks what to ask next. The answer is the unstated layer, not a
+/// conversation: read-only, deterministic, and the person supplies the words.
+#[test]
+fn the_next_question_follows_the_tree() {
+    let dir = scratch("next");
+    let ask = |dir: &std::path::Path| -> serde_json::Value {
+        let binary = env!("CARGO_BIN_EXE_facty");
+        let out = std::process::Command::new(binary)
+            .args(["strategy", "--repo-dir"])
+            .arg(dir)
+            .args(["interview", "--next"])
+            .output()
+            .expect("run the interview's next question");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("a JSON question")
+    };
+
+    assert_eq!(ask(&dir)["stage"], "outcome");
+
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal(
+                "a maintainer trusts the merges they did not read",
+                None,
+                None,
+            )
+        })
+        .expect("state the outcome");
+    assert_eq!(ask(&dir)["stage"], "problems");
+
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.add_opportunity(
+                "stating the tree is data entry",
+                None,
+                facty_model::ost::OpportunityStatus::Unproven,
+            )?;
+            Ok(())
+        })
+        .expect("state a problem");
+    let question = ask(&dir);
+    assert_eq!(question["stage"], "bets");
+    assert_eq!(question["problem"], "OPP-1");
+
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.add_solution("OPP-1", "the app states the tree one node at a time", None)?;
+            Ok(())
+        })
+        .expect("state a bet");
+    let question = ask(&dir);
+    assert_eq!(question["stage"], "slices");
+    assert_eq!(question["solution"], "SOL-1");
+}
