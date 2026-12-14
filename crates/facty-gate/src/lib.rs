@@ -14,6 +14,7 @@
 //! Python's quirks on purpose (the delimiter scanner's triple-quote handling
 //! included).
 
+pub mod interview;
 pub mod observe;
 pub mod pmat;
 pub mod propose;

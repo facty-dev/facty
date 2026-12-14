@@ -13,6 +13,9 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+pub use facty_gate::interview::{
+    Kind, QUESTIONS, Question, first_unanswered, known, next_ontology, next_ost,
+};
 use facty_model::ost::{OpportunityStatus, OstTree, PassSignal};
 use facty_store::strategy::StrategyStore;
 
@@ -190,146 +193,6 @@ pub fn run(root: &Path) -> Result<String, String> {
     ))
 }
 
-/// One question in the interview: the slot it fills, what must be known first,
-/// and why it is asked.
-///
-/// This is docassemble's shape, borrowed: a question is not a step in a script,
-/// it is a dependency on a slot. The order is derived — ask the first question
-/// whose prerequisites are answered and whose slot is still empty — so nothing
-/// asks for something the tree already states, and a completed interview is a
-/// set of slots rather than a finished form.
-#[derive(Debug, Clone, Copy)]
-pub struct Question {
-    /// The stage, in the words the surfaces use.
-    pub stage: &'static str,
-    /// The slot the answer fills, as in `goal.measure`.
-    pub slot: &'static str,
-    /// What the question says.
-    pub asks: &'static str,
-    /// Why it is asked, for the person who wonders.
-    pub why: &'static str,
-    /// Slots that must already be answered.
-    pub requires: &'static [&'static str],
-}
-
-/// The interview, as questions rather than a script.
-///
-/// Order matters only for ties; the dependency is what decides. `problem`, `bet`
-/// and `slice` repeat until the person stops, which is why the table names a
-/// slot rather than a count.
-pub const QUESTIONS: &[Question] = &[
-    Question {
-        stage: "outcome",
-        slot: "goal.statement",
-        asks: "What outcome does this project serve, in one sentence?",
-        why: "Everything else in the tree is there because it moves this.",
-        requires: &[],
-    },
-    Question {
-        stage: "outcome",
-        slot: "goal.measure",
-        asks: "How would you recognise that outcome?",
-        why: "A goal with no measure cannot be missed, and an engine cannot say whether you got there.",
-        requires: &["goal.statement"],
-    },
-    Question {
-        stage: "problems",
-        slot: "problem",
-        asks: "What is in the way, in the words of whoever has it?",
-        why: "A solution with no problem behind it is a feature nobody asked for. Name as many as you can; you choose one next.",
-        requires: &["goal.statement"],
-    },
-    Question {
-        stage: "pick-problem",
-        slot: "chosen.problem",
-        asks: "Which problem will you work on first?",
-        why: "You cannot work on all of them at once. Pick the one that costs the most, or the one you can learn the most from.",
-        requires: &["problem"],
-    },
-    Question {
-        stage: "bets",
-        slot: "bet",
-        asks: "What could you do about it?",
-        why: "More than one, so the first idea is not the only one. A bet says what you would do and what you expect it to change.",
-        requires: &["chosen.problem"],
-    },
-    Question {
-        stage: "pick-bet",
-        slot: "chosen.bet",
-        asks: "Which bet will you try?",
-        why: "The one you would defend in a review: cheap enough to run, and wrong in a way you would notice.",
-        requires: &["bet"],
-    },
-    Question {
-        stage: "slices",
-        slot: "slice.statement",
-        asks: "What would you test first?",
-        why: "The smallest thing a person can walk through and judge.",
-        requires: &["chosen.bet"],
-    },
-    Question {
-        stage: "slices",
-        slot: "slice.signal",
-        asks: "What would let that slice fail? Measure, threshold and where the value is read from.",
-        why: "A slice whose signal cannot fail is a demo. `reviews:blocked` or `json:<path>#/<pointer>`.",
-        requires: &["slice.statement"],
-    },
-];
-
-/// The slots the tree already fills, by the same names the table uses.
-pub fn known(tree: &facty_model::ost::OstTree) -> Vec<&'static str> {
-    let mut known = Vec::new();
-    if !tree.goal.statement.trim().is_empty() {
-        known.push("goal.statement");
-    }
-    if tree
-        .goal
-        .measure
-        .as_deref()
-        .is_some_and(|measure| !measure.trim().is_empty())
-    {
-        known.push("goal.measure");
-    }
-    if !tree.opportunities.is_empty() {
-        known.push("problem");
-    }
-    if !tree.solutions.is_empty() {
-        known.push("chosen.problem");
-        known.push("bet");
-    }
-    if !tree.experiments.is_empty() {
-        known.push("chosen.bet");
-        known.push("slice.statement");
-    }
-    if tree
-        .experiments
-        .iter()
-        .any(|experiment| !experiment.pass_signal.source.trim().is_empty())
-    {
-        known.push("slice.signal");
-    }
-    known
-}
-
-/// The first question whose prerequisites are answered and whose slot is empty.
-///
-/// Forward chaining over slots: one pass in table order is enough because a
-/// question may only depend on slots that sit above it. The interview is over
-/// when no question qualifies, which is what "the goal is satisfied" means here.
-pub fn first_unanswered(tree: &facty_model::ost::OstTree) -> Option<Question> {
-    let answered = known(tree);
-    QUESTIONS
-        .iter()
-        .find(|question| {
-            !answered.contains(&question.slot)
-                && question
-                    .requires
-                    .iter()
-                    .all(|required| answered.contains(required))
-        })
-        .copied()
-}
-
 /// The next thing to ask, as one line of JSON, for a harness to conduct the
 /// interview with.
 ///
@@ -342,7 +205,8 @@ pub fn next(root: &Path) -> Result<String, String> {
         .load()
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let Some(question) = first_unanswered(&tree) else {
+    let answered = known(&tree);
+    let Some(question) = first_unanswered(QUESTIONS, &answered) else {
         return serde_json::to_string_pretty(&serde_json::json!({
             "@type": "InterviewQuestion",
             "stage": "done",
@@ -404,105 +268,6 @@ pub fn next(root: &Path) -> Result<String, String> {
     serde_json::to_string_pretty(&said).map_err(|e| e.to_string())
 }
 
-/// The interviews a harness may run. Each is a table of slots over a different
-/// source: the tree, the ontology, a review, a slice. The chain is the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// State the tree: outcome, problems, bets, slices.
-    Ost,
-    /// State the shape of a repository: source, tests, runner, assertions, what is exempt.
-    Ontology,
-}
-
-impl Kind {
-    pub fn parse(name: &str) -> Option<Kind> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "ost" | "tree" | "strategy" => Some(Kind::Ost),
-            "ontology" | "shape" => Some(Kind::Ontology),
-            _ => None,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Ost => "ost",
-            Kind::Ontology => "ontology",
-        }
-    }
-}
-
-/// The ontology interview: the claims a document needs before it can judge
-/// anything. Induction fills most of them; this asks the ones only a person can
-/// state, and names what an unstated slot costs.
-pub const ONTOLOGY_QUESTIONS: &[Question] = &[
-    Question {
-        stage: "source",
-        slot: "source.paths",
-        asks: "Which paths hold the code?",
-        why: "A change outside every source claim is never judged for coverage, and one inside it is.",
-        requires: &[],
-    },
-    Question {
-        stage: "source",
-        slot: "source.language",
-        asks: "What language is that code written in?",
-        why: "The assertion spellings and the test runner are derived from it, and a wrong guess reads a real test as silence.",
-        requires: &["source.paths"],
-    },
-    Question {
-        stage: "tests",
-        slot: "tests.paths",
-        asks: "Where do the tests live?",
-        why: "Coverage is decided by the tests a change touches; a test tree nobody names is a test nobody counts.",
-        requires: &["source.paths"],
-    },
-    Question {
-        stage: "tests",
-        slot: "tests.runner",
-        asks: "What command runs them?",
-        why: "The loop's own check runs the repository's command, not one of ours.",
-        requires: &["tests.paths"],
-    },
-    Question {
-        stage: "tests",
-        slot: "tests.assertions",
-        asks: "What does an assertion look like in this repository?",
-        why: "A test with no spelling the document knows reads as hollow, which is the most expensive false block there is.",
-        requires: &["tests.paths"],
-    },
-];
-
-/// Which ontology slots the document already fills.
-pub fn known_ontology(onto: &facty_gate::Ontology) -> Vec<&'static str> {
-    let mut known = Vec::new();
-    if !onto.source.path_pattern.trim().is_empty() {
-        known.push("source.paths");
-    }
-    if !onto.source.language.trim().is_empty() {
-        known.push("source.language");
-    }
-    if !onto.tests.path_pattern.trim().is_empty() {
-        known.push("tests.paths");
-    }
-    if !onto.tests.framework.trim().is_empty() {
-        known.push("tests.runner");
-    }
-    if !onto
-        .tests
-        .assertion_tokens
-        .iter()
-        .all(|token| token.trim().is_empty())
-    {
-        known.push("tests.assertions");
-    }
-    // Exemptions are not a slot here on purpose: a repository may have none,
-    // and "none" is indistinguishable from "not asked" in the document. The
-    // proposal flow (`facty ontology scope`, then an edit) is where an exemption
-    // is stated, with the pull request that shows it in use.
-    let _ = &onto.exemptions;
-    known
-}
-
 /// Read the ontology a checkout is judged by, for the ontology interview.
 pub fn ontology_of(root: &Path) -> Result<facty_gate::Ontology, String> {
     let path = root.join(".facty/ontology.json");
@@ -516,32 +281,24 @@ pub fn ontology_of(root: &Path) -> Result<facty_gate::Ontology, String> {
 }
 
 /// The first unstated slot of one interview.
+///
+/// The table and the chain live in `facty_gate::interview` so the dashboard
+/// asks the same next question this does; this only decides which artifact to
+/// read.
 pub fn first_unasked(kind: Kind, root: &Path) -> Result<Option<Question>, String> {
-    let (table, answered): (&[Question], Vec<&'static str>) = match kind {
+    match kind {
         Kind::Ost => {
             let tree = StrategyStore::open(root)
                 .load()
                 .map_err(|e| e.to_string())?
                 .unwrap_or_default();
-            let answered = known(&tree);
-            (QUESTIONS, answered)
+            Ok(next_ost(&tree))
         }
         Kind::Ontology => {
             let onto = ontology_of(root)?;
-            let answered = known_ontology(&onto);
-            (ONTOLOGY_QUESTIONS, answered)
+            Ok(next_ontology(&onto))
         }
-    };
-    Ok(table
-        .iter()
-        .find(|question| {
-            !answered.contains(&question.slot)
-                && question
-                    .requires
-                    .iter()
-                    .all(|required| answered.contains(required))
-        })
-        .copied())
+    }
 }
 
 /// The next question of one interview, as JSON for a harness.

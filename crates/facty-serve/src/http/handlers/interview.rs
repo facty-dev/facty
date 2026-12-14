@@ -103,8 +103,10 @@ pub async fn post_outcome(request: Request) -> laravel::Result<Redirect> {
             given(form.horizon),
         )
     });
+    // Back to the entry point, which asks the chain what is next: an outcome
+    // that arrived without a measure must be asked for it before the problems.
     Ok(match outcome {
-        Ok(_) => Redirect::to("/strategy/interview/problems"),
+        Ok(_) => Redirect::to("/strategy/interview"),
         Err(error) => Redirect::to("/strategy/interview").with("error", error),
     })
 }

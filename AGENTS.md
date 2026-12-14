@@ -222,6 +222,30 @@ every write), and the relational projection of it in the dashboard
     and measures the alternatives as persistence layers: the
     auto-ontology element model, TrustGraph, LadybugDB. Substrate
     claims are empirical, the same rule the model layer follows.
+13. **Symbolic logic wherever it can apply.** Any ordering, selection or
+    judgement that is expressible over typed facts and rules goes through
+    `facty-engine`; a hand-written chain is an exception, and the code says
+    in one sentence why it cannot be a rule. The engine is the deterministic
+    half of everything this project claims, so a decision that bypasses it
+    is a decision that cannot be replayed or explained.
+    - *First application: the interview.* `crates/facty-gate/src/interview.rs`
+      holds the questions as a table and compiles them into a pack per ask:
+      one fact per slot (`open:<slot>` / `answered:<slot>`) and one rule per
+      question, so "which question next" is forward chaining rather than a
+      scan. A question that branches on an answer is a condition on that
+      answer's fact, not an `if` around the table. The CLI, the dashboard and
+      a harness's question tool all read that one answer, so no surface can
+      ask for a problem while the outcome's measure is still missing.
+    - *What stays outside the engine, and why:* the pack a case carries (a
+      rule cannot be evaluated before it is loaded), the vocabulary itself
+      (a table is data, and the engine reads data), and the model's reading
+      of evidence — sensing is induction, and the engine is where an induced
+      fact is judged.
+    - *When the engine lacks an expression, extend the engine.* The interview
+      needed "this slot is empty", which conditions cannot say (there is no
+      negation), so the caller states it as an `open:` fact. That is the
+      pattern: state the negative as data rather than reaching for control
+      flow.
 
 ## Common commands
 

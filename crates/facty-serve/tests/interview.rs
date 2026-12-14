@@ -15,8 +15,48 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// The order of the screens is not the dashboard's to choose. An outcome stated
+/// without a measure is the next thing the chain asks for, so that is the screen
+/// — a fixed "goal, then problems" order would have asked for a problem and let
+/// the outcome stand unmeasurable.
 #[laravel::test]
-async fn the_interview_walks_from_an_empty_checkout_to_a_slice(app: Application) {
+async fn an_outcome_with_no_measure_is_asked_for_before_any_problem(_injected: Application) {
+    let dir = scratch("measure");
+    let mut tree = facty_model::ost::OstTree::default();
+    tree.set_goal("a maintainer trusts the merges they did not read", None, None)
+        .expect("state the outcome");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .save(&tree)
+        .expect("save the tree");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.get("/strategy/interview")
+        .await
+        .assert_ok()
+        .assert_see("How would you recognise that outcome?")
+        .assert_see("Add the measure")
+        .assert_dont_see("What is in the way?");
+
+    // Answering it leaves the problems as the next question, which is the same
+    // sequence `facty interview --next` prints.
+    app.post("/strategy/interview/outcome")
+        .form(serde_json::json!({
+            "statement": "a maintainer trusts the merges they did not read",
+            "measure": "human attention per merged pull request"
+        }))
+        .await
+        .assert_redirect();
+    app.get("/strategy/interview")
+        .await
+        .assert_ok()
+        .assert_see("What is in the way?");
+}
+
+#[laravel::test]
+async fn the_interview_walks_from_an_empty_checkout_to_a_slice(_injected: Application) {
     let dir = scratch("whole");
     let app = app::testing::configure()
         .with_env("FACTY_ROOT", dir.to_str().unwrap())
