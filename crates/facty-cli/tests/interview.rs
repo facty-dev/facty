@@ -159,7 +159,9 @@ fn the_next_question_follows_the_tree() {
         serde_json::from_slice(&out.stdout).expect("a JSON question")
     };
 
-    assert_eq!(ask(&dir)["stage"], "outcome");
+    let first = ask(&dir);
+    assert_eq!(first["stage"], "outcome");
+    assert_eq!(first["slot"], "goal.statement");
 
     facty_store::strategy::StrategyStore::open(&dir)
         .edit(|tree| {
@@ -170,6 +172,22 @@ fn the_next_question_follows_the_tree() {
             )
         })
         .expect("state the outcome");
+
+    // An outcome with no measure leaves a slot empty, so the chain asks for it
+    // rather than moving on. That is the point of slot filling: the order is
+    // derived from what is known, not fixed by a script.
+    let measure = ask(&dir);
+    assert_eq!(measure["slot"], "goal.measure", "{measure}");
+
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal(
+                "a maintainer trusts the merges they did not read",
+                Some("human attention per merge".into()),
+                None,
+            )
+        })
+        .expect("complete the same outcome");
     assert_eq!(ask(&dir)["stage"], "problems");
 
     facty_store::strategy::StrategyStore::open(&dir)
@@ -182,9 +200,8 @@ fn the_next_question_follows_the_tree() {
             Ok(())
         })
         .expect("state a problem");
-    let question = ask(&dir);
-    assert_eq!(question["stage"], "bets");
-    assert_eq!(question["problem"], "OPP-1");
+    // A problem is stated, so the next thing is the choice of which one.
+    assert_eq!(ask(&dir)["stage"], "pick-problem");
 
     facty_store::strategy::StrategyStore::open(&dir)
         .edit(|tree| {
@@ -192,7 +209,26 @@ fn the_next_question_follows_the_tree() {
             Ok(())
         })
         .expect("state a bet");
-    let question = ask(&dir);
-    assert_eq!(question["stage"], "slices");
-    assert_eq!(question["solution"], "SOL-1");
+
+    // A bet exists, so the choice moves down a layer.
+    assert_eq!(ask(&dir)["stage"], "pick-bet");
+
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.add_experiment(
+                "SOL-1",
+                "a statement can be corrected where it is shown",
+                None,
+                facty_model::ost::PassSignal {
+                    measure: "blocked verdicts".into(),
+                    threshold: facty_model::ost::Threshold::AtMost(0.0),
+                    source: "reviews:blocked".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("state a slice");
+
+    // Every slot the tree needs is answered: the chain has nothing left to ask.
+    assert_eq!(ask(&dir)["stage"], "done");
 }

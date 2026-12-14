@@ -190,6 +190,146 @@ pub fn run(root: &Path) -> Result<String, String> {
     ))
 }
 
+/// One question in the interview: the slot it fills, what must be known first,
+/// and why it is asked.
+///
+/// This is docassemble's shape, borrowed: a question is not a step in a script,
+/// it is a dependency on a slot. The order is derived — ask the first question
+/// whose prerequisites are answered and whose slot is still empty — so nothing
+/// asks for something the tree already states, and a completed interview is a
+/// set of slots rather than a finished form.
+#[derive(Debug, Clone, Copy)]
+pub struct Question {
+    /// The stage, in the words the surfaces use.
+    pub stage: &'static str,
+    /// The slot the answer fills, as in `goal.measure`.
+    pub slot: &'static str,
+    /// What the question says.
+    pub asks: &'static str,
+    /// Why it is asked, for the person who wonders.
+    pub why: &'static str,
+    /// Slots that must already be answered.
+    pub requires: &'static [&'static str],
+}
+
+/// The interview, as questions rather than a script.
+///
+/// Order matters only for ties; the dependency is what decides. `problem`, `bet`
+/// and `slice` repeat until the person stops, which is why the table names a
+/// slot rather than a count.
+pub const QUESTIONS: &[Question] = &[
+    Question {
+        stage: "outcome",
+        slot: "goal.statement",
+        asks: "What outcome does this project serve, in one sentence?",
+        why: "Everything else in the tree is there because it moves this.",
+        requires: &[],
+    },
+    Question {
+        stage: "outcome",
+        slot: "goal.measure",
+        asks: "How would you recognise that outcome?",
+        why: "A goal with no measure cannot be missed, and an engine cannot say whether you got there.",
+        requires: &["goal.statement"],
+    },
+    Question {
+        stage: "problems",
+        slot: "problem",
+        asks: "What is in the way, in the words of whoever has it?",
+        why: "A solution with no problem behind it is a feature nobody asked for. Name as many as you can; you choose one next.",
+        requires: &["goal.statement"],
+    },
+    Question {
+        stage: "pick-problem",
+        slot: "chosen.problem",
+        asks: "Which problem will you work on first?",
+        why: "You cannot work on all of them at once. Pick the one that costs the most, or the one you can learn the most from.",
+        requires: &["problem"],
+    },
+    Question {
+        stage: "bets",
+        slot: "bet",
+        asks: "What could you do about it?",
+        why: "More than one, so the first idea is not the only one. A bet says what you would do and what you expect it to change.",
+        requires: &["chosen.problem"],
+    },
+    Question {
+        stage: "pick-bet",
+        slot: "chosen.bet",
+        asks: "Which bet will you try?",
+        why: "The one you would defend in a review: cheap enough to run, and wrong in a way you would notice.",
+        requires: &["bet"],
+    },
+    Question {
+        stage: "slices",
+        slot: "slice.statement",
+        asks: "What would you test first?",
+        why: "The smallest thing a person can walk through and judge.",
+        requires: &["chosen.bet"],
+    },
+    Question {
+        stage: "slices",
+        slot: "slice.signal",
+        asks: "What would let that slice fail? Measure, threshold and where the value is read from.",
+        why: "A slice whose signal cannot fail is a demo. `reviews:blocked` or `json:<path>#/<pointer>`.",
+        requires: &["slice.statement"],
+    },
+];
+
+/// The slots the tree already fills, by the same names the table uses.
+pub fn known(tree: &facty_model::ost::OstTree) -> Vec<&'static str> {
+    let mut known = Vec::new();
+    if !tree.goal.statement.trim().is_empty() {
+        known.push("goal.statement");
+    }
+    if tree
+        .goal
+        .measure
+        .as_deref()
+        .is_some_and(|measure| !measure.trim().is_empty())
+    {
+        known.push("goal.measure");
+    }
+    if !tree.opportunities.is_empty() {
+        known.push("problem");
+    }
+    if !tree.solutions.is_empty() {
+        known.push("chosen.problem");
+        known.push("bet");
+    }
+    if !tree.experiments.is_empty() {
+        known.push("chosen.bet");
+        known.push("slice.statement");
+    }
+    if tree
+        .experiments
+        .iter()
+        .any(|experiment| !experiment.pass_signal.source.trim().is_empty())
+    {
+        known.push("slice.signal");
+    }
+    known
+}
+
+/// The first question whose prerequisites are answered and whose slot is empty.
+///
+/// Forward chaining over slots: one pass in table order is enough because a
+/// question may only depend on slots that sit above it. The interview is over
+/// when no question qualifies, which is what "the goal is satisfied" means here.
+pub fn first_unanswered(tree: &facty_model::ost::OstTree) -> Option<Question> {
+    let answered = known(tree);
+    QUESTIONS
+        .iter()
+        .find(|question| {
+            !answered.contains(&question.slot)
+                && question
+                    .requires
+                    .iter()
+                    .all(|required| answered.contains(required))
+        })
+        .copied()
+}
+
 /// The next thing to ask, as one line of JSON, for a harness to conduct the
 /// interview with.
 ///
@@ -202,76 +342,29 @@ pub fn next(root: &Path) -> Result<String, String> {
         .load()
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let asked = |stage: &str, question: String, extra: serde_json::Value| {
-        let mut said = serde_json::json!({
+    let Some(question) = first_unanswered(&tree) else {
+        return serde_json::to_string_pretty(&serde_json::json!({
             "@type": "InterviewQuestion",
-            "stage": stage,
-            "question": question,
-        });
-        if let Some(map) = extra.as_object() {
-            for (key, value) in map {
-                said[key] = value.clone();
-            }
-        }
-        serde_json::to_string_pretty(&said).map_err(|e| e.to_string())
+            "stage": "done",
+            "question": "Every slot the tree needs is answered: read it back with `facty strategy tree`.",
+            "slots": known(&tree),
+        }))
+        .map_err(|e| e.to_string());
     };
-
-    if tree.goal.statement.trim().is_empty() {
-        return asked(
-            "outcome",
-            "What outcome does this project serve, in one sentence?".into(),
-            serde_json::json!({ "fields": ["statement", "measure", "horizon"] }),
-        );
+    let mut said = serde_json::json!({
+        "@type": "InterviewQuestion",
+        "stage": question.stage,
+        "slot": question.slot,
+        "question": question.asks,
+        "why": question.why,
+        "answered": known(&tree),
+    });
+    // The two layers that repeat say which list they extend.
+    if question.slot == "bet" {
+        said["problem"] = serde_json::json!(tree.opportunities.first().map(|o| o.id.clone()));
     }
-    if tree.opportunities.is_empty() {
-        return asked(
-            "problems",
-            "What is in the way, in the words of whoever has it?".into(),
-            serde_json::json!({ "have": 0 }),
-        );
+    if question.slot == "slice.statement" {
+        said["solution"] = serde_json::json!(tree.solutions.last().map(|s| s.id.clone()));
     }
-    let without_bet: Vec<&str> = tree
-        .opportunities
-        .iter()
-        .filter(|opportunity| {
-            !tree
-                .solutions
-                .iter()
-                .any(|solution| solution.opportunity == opportunity.id)
-        })
-        .map(|opportunity| opportunity.id.as_str())
-        .collect();
-    if let Some(problem) = without_bet.first() {
-        return asked(
-            "bets",
-            format!("What could you do about {problem}?"),
-            serde_json::json!({ "problem": problem }),
-        );
-    }
-    let without_slice: Vec<&str> = tree
-        .solutions
-        .iter()
-        .filter(|solution| {
-            !tree
-                .experiments
-                .iter()
-                .any(|experiment| experiment.solution == solution.id)
-        })
-        .map(|solution| solution.id.as_str())
-        .collect();
-    if let Some(solution) = without_slice.first() {
-        return asked(
-            "slices",
-            format!("What would you test first for {solution}?"),
-            serde_json::json!({
-                "solution": solution,
-                "fields": ["statement", "journey", "measure", "threshold", "source"]
-            }),
-        );
-    }
-    asked(
-        "done",
-        "Every layer is stated: read the tree back with `facty strategy tree`.".into(),
-        serde_json::json!({ "problems": tree.opportunities.len(), "bets": tree.solutions.len(), "slices": tree.experiments.len() }),
-    )
+    serde_json::to_string_pretty(&said).map_err(|e| e.to_string())
 }

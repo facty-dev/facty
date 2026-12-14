@@ -698,12 +698,27 @@ impl OstTree {
         measure: Option<String>,
         horizon: Option<String>,
     ) -> Result<String, String> {
+        // Stating a different outcome is refused: an outcome is not a comment,
+        // and rewriting it silently would move every problem's ground. Filling
+        // in what the same outcome left blank is not a rewrite — the interview
+        // asks for a measure as its own question, and without this the question
+        // could be asked and never answered.
         if !self.goal.statement.trim().is_empty() {
-            return Err(format!(
-                "the tree already states an outcome ({}); edit {} to change it",
-                self.goal.id,
-                crate::ost::TREE_PATH
-            ));
+            let same = self.goal.statement.trim() == statement.trim();
+            if !same {
+                return Err(format!(
+                    "the tree already states an outcome ({}); edit {} to change it",
+                    self.goal.id,
+                    crate::ost::TREE_PATH
+                ));
+            }
+            if measure.is_some() {
+                self.goal.measure = measure;
+            }
+            if horizon.is_some() {
+                self.goal.horizon = horizon;
+            }
+            return Ok(self.goal.id.clone());
         }
         if statement.trim().is_empty() {
             return Err("an outcome needs a statement".into());
