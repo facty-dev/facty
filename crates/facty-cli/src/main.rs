@@ -229,6 +229,17 @@ enum Cmd {
         #[arg(long, default_value = ".", global = true)]
         repo_dir: PathBuf,
     },
+    /// Run one interview as a chain of slots: ask what is unstated, then stop
+    Interview {
+        /// Which interview: `ost` or `ontology`
+        #[arg(long, default_value = "ost")]
+        kind: String,
+        /// Print the next question as JSON and stop (the only mode for a kind other than `ost`)
+        #[arg(long)]
+        next: bool,
+        #[arg(long, default_value = ".")]
+        repo_dir: PathBuf,
+    },
     /// The operation registry: every operation, its CLI path, and whether a model may call it
     Ops {
         /// Machine-readable table
@@ -1176,7 +1187,6 @@ const LEGACY_COMMANDS: &[&str] = &[
     "feedback",
     "ingest",
     "init-db",
-    "interview",
     "load-facts",
     "log",
     "metrics",
@@ -1353,6 +1363,28 @@ fn main() -> Result<()> {
             repo_dir,
         }),
         Cmd::Strategy { cmd, repo_dir } => cmd_strategy(cmd, &repo_dir),
+        Cmd::Interview {
+            kind,
+            next,
+            repo_dir,
+        } => {
+            let Some(kind) = interview::Kind::parse(&kind) else {
+                anyhow::bail!("no interview called `{kind}`; try `ost` or `ontology`");
+            };
+            match (kind, next) {
+                (interview::Kind::Ost, false) => {
+                    println!(
+                        "{}",
+                        interview::run(&repo_dir).map_err(|e| anyhow::anyhow!(e))?
+                    );
+                }
+                _ => println!(
+                    "{}",
+                    interview::next_of(kind, &repo_dir).map_err(|e| anyhow::anyhow!(e))?
+                ),
+            }
+            Ok(())
+        }
         Cmd::Ops { json } => {
             if json {
                 println!("{}", serde_json::to_string_pretty(&ops::index())?);

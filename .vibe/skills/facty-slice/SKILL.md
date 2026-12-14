@@ -169,8 +169,12 @@ pass over an empty test function; that is why the gate exists.
 `stage`, `question`, and the ids involved. It is deterministic and read-only: it
 tells you what to ask, never what the answer is.
 
-- Ask the person the question it printed, in their words, one question at a time.
-  Do not answer it for them and do not batch the questions into a form.
+- Ask the person the question it printed with your **question tool** — the one
+  built into this session — passing its `question`, its `header`, its `context`
+  and, when it carries `options`, those options. One question at a time; do not
+  answer it for them and do not batch the questions into a form. When there are
+  no options the answer is free text, which is exactly what the tool's free-text
+  path is for.
 - Hand the answer to the operation that fits: `ost_solution_create` for a bet,
   `ost_experiment_create` for a slice (it needs the measure, the threshold and
   the source), `ost_evidence_attach` for a citation. A problem and the outcome
