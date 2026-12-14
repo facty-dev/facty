@@ -1,0 +1,175 @@
+{% extends "layouts.app" %}
+
+{% block title %}{{ heading }} · {{ app_name }}{% endblock %}
+{% block nav_strategy %}current{% endblock %}
+
+{#
+    One question at a time, and what is already stated beside it. The stage is
+    the path, so every screen can be bookmarked, sent to somebody, or reloaded
+    without losing the work: nothing here depends on a session.
+#}
+
+{% macro rail(steps) %}
+<ol class="steps" aria-label="Where the interview is">
+    {% for step in steps %}
+    <li class="step {{ step.state }}">
+        <span class="step-name">{{ step.label }}</span>
+    </li>
+    {% endfor %}
+</ol>
+{% endmacro %}
+
+{% macro rows(rows, note_label) %}
+{% if rows | length > 0 %}
+<ul class="rows">
+    {% for row in rows %}
+    <li class="row">
+        <span class="row-title">{{ row.statement }}</span>
+        <p class="row-meta">
+            <span class="mono">{{ row.id }}</span>
+            {% if row.note %}<span>{{ note_label }}: {{ row.note }}</span>{% endif %}
+        </p>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+<p class="crumb"><a href="/strategy">Strategy</a></p>
+
+{{ rail(steps) }}
+
+<h1>{{ heading }}</h1>
+<p class="lede">{{ lede }}</p>
+
+{% if unreadable %}<p class="note bad">{{ unreadable }}</p>{% endif %}
+{% if wait %}<p class="empty">{{ wait }}</p>{% endif %}
+{% if session("status") %}<p class="note ok">{{ session("status") }}</p>{% endif %}
+{% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
+
+{% if stage == "outcome" %}
+<div class="goal-form">
+    <form method="post" action="/strategy/interview/outcome">
+        {{ csrf_field() }}
+        <label>The outcome, in one sentence
+            <input name="statement" required placeholder="a maintainer trusts the merges they did not read">
+        </label>
+        <label>How we would recognise it (optional)
+            <input name="measure" placeholder="human attention per merged pull request">
+        </label>
+        <label>By when (optional)
+            <input name="horizon" placeholder="2027-01-31">
+        </label>
+        <button type="submit">State it</button>
+    </form>
+</div>
+{% endif %}
+
+{% if stage == "problems" %}
+{{ rows(problems, "status") }}
+<div class="goal-form">
+    <form method="post" action="/strategy/interview/problem">
+        {{ csrf_field() }}
+        <label>One problem in the way, in the words of whoever has it
+            <input name="statement" required placeholder="stating the tree is data entry">
+        </label>
+        <button type="submit">Add this problem</button>
+    </form>
+</div>
+{% if problems | length > 0 %}
+<p class="where"><a href="/strategy/interview/pick-problem">I have named them all — choose one</a></p>
+{% endif %}
+{% endif %}
+
+{% if stage == "pick-problem" and problems | length > 0 %}
+<div class="goal-form">
+    <form method="post" action="/strategy/interview/pick-problem">
+        {{ csrf_field() }}
+        {% for row in problems %}
+        <label class="check">
+            <input type="radio" name="problem" value="{{ row.id }}"{% if loop.first %} checked{% endif %}>
+            {{ row.statement }} <span class="mono muted">{{ row.id }}</span>
+        </label>
+        {% endfor %}
+        <button type="submit">Work on this one</button>
+    </form>
+</div>
+<p class="where"><a href="/strategy/interview/problems">Name another problem</a></p>
+{% endif %}
+
+{% if stage == "bets" and problem %}
+{{ rows(bets, "the bet") }}
+<div class="goal-form">
+    <form method="post" action="/strategy/interview/bet">
+        {{ csrf_field() }}
+        <input type="hidden" name="problem" value="{{ problem }}">
+        <label>What could you do about it
+            <input name="statement" required placeholder="the app states the tree one node at a time">
+        </label>
+        <label>What it bets will change (optional)
+            <input name="bet" placeholder="typing fewer ids means stating more of the tree">
+        </label>
+        <button type="submit">Add this bet</button>
+    </form>
+</div>
+{% if bets | length > 0 %}
+<p class="where"><a href="/strategy/interview/pick-bet/{{ problem }}">I have enough bets — choose one</a></p>
+{% endif %}
+{% endif %}
+
+{% if stage == "pick-bet" and bets | length > 0 %}
+<div class="goal-form">
+    <form method="post" action="/strategy/interview/pick-bet">
+        {{ csrf_field() }}
+        <input type="hidden" name="problem" value="{{ problem }}">
+        {% for row in bets %}
+        <label class="check">
+            <input type="radio" name="solution" value="{{ row.id }}"{% if loop.first %} checked{% endif %}>
+            {{ row.statement }} <span class="mono muted">{{ row.id }}</span>
+        </label>
+        {% endfor %}
+        <button type="submit">Try this bet</button>
+    </form>
+</div>
+<p class="where"><a href="/strategy/interview/bets/{{ problem }}">Name another bet</a></p>
+{% endif %}
+
+{% if stage == "slices" and solution %}
+{{ rows(slices, "passes when") }}
+<div class="goal-form">
+    <form method="post" action="/strategy/interview/slice">
+        {{ csrf_field() }}
+        <input type="hidden" name="solution" value="{{ solution }}">
+        <label>What would you test first
+            <input name="statement" required placeholder="a statement can be corrected where it is shown">
+        </label>
+        <label>The path a person walks (optional)
+            <input name="journey" placeholder="open a problem, fix the wording, see the tree agree">
+        </label>
+        <label>What is being measured
+            <input name="measure" required placeholder="blocked verdicts on the pull request that lands it">
+        </label>
+        <label>Passes when
+            <input name="threshold" required placeholder="at most 0">
+        </label>
+        <label>Read from
+            <input name="source" required placeholder="reviews:blocked or json:report.json#/misses">
+        </label>
+        <button type="submit">Add this slice</button>
+    </form>
+</div>
+<p class="where"><a href="/strategy/interview/done">I am done — read the tree back</a></p>
+{% endif %}
+
+{% if stage == "done" %}
+{{ rows(problems, "status") }}
+{{ rows(bets, "the bet") }}
+{{ rows(slices, "passes when") }}
+<p class="where">
+    <a href="/strategy">The working tree</a> ·
+    <a href="/strategy/map">The tree as a picture</a> ·
+    <a href="/strategy/brief">Read-only, to send on</a>
+</p>
+{% endif %}
+{% endblock %}

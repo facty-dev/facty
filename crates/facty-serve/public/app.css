@@ -1044,6 +1044,19 @@ details.add[open] > summary::before {
     content: "";
 }
 
+/* A choice is a row, not a checkbox with a label bolted on. */
+form label.check {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s-2);
+    font-size: var(--t-body);
+    color: var(--ink);
+}
+
+form label.check input {
+    margin: 0;
+}
+
 /* The outcome form, which is always open because there is nothing to lose. */
 .goal-form .eyebrow {
     margin-top: var(--s-3);
