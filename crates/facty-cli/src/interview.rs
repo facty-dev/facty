@@ -353,12 +353,47 @@ pub fn next(root: &Path) -> Result<String, String> {
     };
     let mut said = serde_json::json!({
         "@type": "InterviewQuestion",
+        "kind": "ost",
+        "header": question.stage,
         "stage": question.stage,
         "slot": question.slot,
         "question": question.asks,
+        // What a session's question tool shows under the prompt: the reason,
+        // and what the artifact already states.
+        "context": format!("{} Already answered: {}.", question.why, known(&tree).join(", ")),
         "why": question.why,
         "answered": known(&tree),
     });
+    // A choice is a list of options, so the question tool can offer them as
+    // options rather than asking a person to type an id from memory.
+    if question.slot == "chosen.problem" {
+        let options: Vec<serde_json::Value> = tree
+            .opportunities
+            .iter()
+            .map(|opportunity| {
+                serde_json::json!({
+                    "label": opportunity.statement,
+                    "description": opportunity.id,
+                    "recommended": false,
+                    "recommended_unset": true,
+                })
+            })
+            .collect();
+        said["options"] = serde_json::Value::Array(options);
+    }
+    if question.slot == "chosen.bet" {
+        let options: Vec<serde_json::Value> = tree
+            .solutions
+            .iter()
+            .map(|solution| {
+                serde_json::json!({
+                    "label": solution.statement,
+                    "description": solution.id,
+                })
+            })
+            .collect();
+        said["options"] = serde_json::Value::Array(options);
+    }
     // The two layers that repeat say which list they extend.
     if question.slot == "bet" {
         said["problem"] = serde_json::json!(tree.opportunities.first().map(|o| o.id.clone()));
@@ -511,6 +546,11 @@ pub fn first_unasked(kind: Kind, root: &Path) -> Result<Option<Question>, String
 
 /// The next question of one interview, as JSON for a harness.
 pub fn next_of(kind: Kind, root: &Path) -> Result<String, String> {
+    // The tree's feed carries options for the two choices, so it has one
+    // builder rather than two that could drift.
+    if kind == Kind::Ost {
+        return next(root);
+    }
     let Some(question) = first_unasked(kind, root)? else {
         return serde_json::to_string_pretty(&serde_json::json!({
             "@type": "InterviewQuestion",
