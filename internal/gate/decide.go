@@ -226,7 +226,7 @@ func Decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 	if err != nil {
 		return nil, err
 	}
-	answer, ok := cache.Get(prompt)
+	answer, ok := cache.Answer(prompt)
 	if !ok {
 		ledger.Unevaluated("description-mismatch", "the description prompt is not pinned, and nothing was fetched")
 	} else {
@@ -243,7 +243,7 @@ func Decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 			if err != nil {
 				return nil, err
 			}
-			corroboration, ok := cache.Get(confirmPrompt)
+			corroboration, ok := cache.Answer(confirmPrompt)
 			confirmed := ok && sense.Corroborated(corroboration)
 			if !ok {
 				ledger.Unevaluated("description-mismatch", "the corroboration prompt is not pinned")
@@ -287,7 +287,7 @@ func Decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 			if err != nil {
 				return nil, err
 			}
-			answer, ok := cache.Get(prompt)
+			answer, ok := cache.Answer(prompt)
 			if !ok {
 				ledger.Unevaluated("uncovered-source-change", "the coverage prompt is not pinned, and nothing was fetched")
 				break

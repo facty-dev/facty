@@ -59,9 +59,10 @@ func run(args []string) error {
 func usage() error {
 	fmt.Println(`facty — the review gate
 
-  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>]
+  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live]
       Judge one changeset and print the judgment document. With --cache the
-      claims that need a reading are answered from pinned answers.
+      claims that need a reading are answered from pinned answers; --live (or
+      FACTY_SENSE=live) lets a miss be paid for instead of refused.
 
   facty selftest [--bundles <dir>]
       Replay every signed bundle to its expected verdict. This is the
@@ -129,6 +130,7 @@ func gateCommand(args []string) error {
 	caseDir := ""
 	ontologyPath := ""
 	cacheDir := ""
+	live := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--ontology":
@@ -143,6 +145,8 @@ func gateCommand(args []string) error {
 			}
 			cacheDir = args[i+1]
 			i++
+		case "--live":
+			live = true
 		default:
 			if strings.HasPrefix(args[i], "-") {
 				return fmt.Errorf("unknown flag %q", args[i])
@@ -167,7 +171,12 @@ func gateCommand(args []string) error {
 	// that need a reading stay unevaluated rather than being guessed.
 	var cache *sense.Cache
 	if cacheDir != "" {
-		cache = &sense.Cache{Dir: cacheDir, Backend: "pydantic"}
+		cache = &sense.Cache{
+			Dir: cacheDir, Backend: "pydantic",
+			Live:     live || os.Getenv("FACTY_SENSE") == "live",
+			Endpoint: os.Getenv("FACTY_PROVIDER_BASE_URL"),
+			APIKey:   os.Getenv("MISTRAL_API_KEY"),
+		}
 	}
 	decision, err := gate.Decide(caseDir, onto, judgment.DefaultPolicy(), cache)
 	if err != nil {

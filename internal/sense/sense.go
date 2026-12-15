@@ -23,6 +23,23 @@ type Cache struct {
 	Backend  string // namespaces the cache keys; default "pydantic"
 	Provider string // the host that answered, so a different provider is a miss
 	Model    string // the model asked, so a different model is a miss
+
+	// Live says a miss may be paid for. Without it a miss is Unpinned and
+	// nothing is spent: an unpinned answer is a refusal, never a guess.
+	Live     bool
+	Endpoint string // where a live call goes; DefaultEndpoint when empty
+	APIKey   string
+}
+
+// Answer is what the gate asks for: an answer if there is one, from the cache
+// or a live call, and none otherwise. The caller cannot tell which, because a
+// replay and a payment give the same answer to the same question.
+func (c *Cache) Answer(prompt string) (string, bool) {
+	text, err := c.Ask(prompt, c.Live, c.Endpoint, c.APIKey)
+	if err != nil {
+		return "", false
+	}
+	return text, true
 }
 
 // Key is what an answer is filed under: the backend, the provider, the model,
