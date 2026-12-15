@@ -496,6 +496,42 @@ type exists because something reads it. And every type needs three things before
 a sensor that produces it, a rule that consumes it, and a projection that shows it. A type
 with two of the three is a draft.
 
+### 4.7 Richness rules: whether the evidence can carry a claim at all
+
+The rules in §4.6 judge a change. These judge the *measurement* — and they are the most
+portable rules in the pack, because they speak only in counts and ratios over the fact
+families, never in syntax. Every fact they read exists for any language whose parser we
+have, which is the whole set we claim to support.
+
+The principle they enforce: **a rule that concludes from absence must first check that the
+index could see what it is missing.** Silence is not innocence, and a suite that never
+asserted is not a suite.
+
+| Rule | Reads | Says | Consequence |
+|---|---|---|---|
+| **partial index** | census coverage | fewer than the required share of files parsed | absence claims are `unproven`, not satisfied |
+| **no suite** | `test`, `asserts` | no test file parsed at all | "tested" is `unproven` for every change: not false, unknown |
+| **thin suite** | `asserts`, `test` | assertions per test below the declared floor | "the tests pass" is weak evidence, and the credibility section says so |
+| **narrow suite** | `exercises` | tests exist but reach few modules | passing tests say little about the parts they do not reach |
+| **reachless test** | `exercises*` | a test reaches no production symbol | it is a placeholder, and a change "covered" by it is untested |
+| **measure-blind** | measure families | no measure exists for the symbols in question | a risk claim may not rest on complexity; it must say it has none |
+| **stale measure** | `source`, index key | the measure predates the change | the number is discounted by age, like any precedent |
+
+Two of these are load-bearing in a way the others are not. **Partial index** is the guard
+against the single most dangerous inference in the system — concluding "nothing untested
+here" from a file the parser skipped — and it belongs at the top of the pack because every
+other absence claim inherits it. **No suite** distinguishes a repository that fails a test
+from one that has none, which is the difference between `block` and `unproven`.
+
+They also give the evidence classes somewhere to descend from. A claim resting on a thin
+suite is still `direct` evidence in kind, but it is weak in weight, and the credibility
+section says which of the two it was. That is the difference between an honest verdict and a
+confident one.
+
+Because these rules decide whether other rules may fire, they run first, and their outcome is
+a fact like any other — `usable(exercises, weak, reason)` — so a later rule can be conditioned
+on it rather than being written twice.
+
 ## 5. The engine
 
 One matcher, three modes, one semantics:
@@ -735,6 +771,7 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| An absence claim requires coverage | a rule concluding from what is missing must first read the census, or the claim is `unproven` |
 | No rule, no type | a declared entity type names the rules that consume it, and a type no rule reads is a draft |
 | Every verdict carries an order | `pass` never coexists with a fired falsifier, and `unproven` never renders as a pass |
 | An empty section says it is empty | sections render as explicit sentences; an absent key is a validation error |
