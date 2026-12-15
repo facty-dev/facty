@@ -260,6 +260,18 @@ a decision with no authorities renders "none cited".
 
 **Retires.** The risk that similarity creeps back in as evidence without a class.
 
+**Built (2026-12-15).** `Class` carries the five ADR-0034 classes with declared weights, and
+only `direct` may eliminate. Settled work reaches the gate as facts from the review store, so
+a precedent is cited with its class and its age; a precedent that re-touches a refused path
+raises `contradicts-settled`, which is `soft` because the earlier refusal may have been about
+a different defect.
+
+Both halves of the exit are asserted: a cited neighbour appears in the authorities section with
+`custom` and its age and is absent from `reasons`, and a decision with none renders the
+sentence "none cited" in the comment. Two faults were found by running it on this repository's
+own records: every `touches` fact shared one id, so each pull request kept only its first path;
+and a finding sourced from history was weighed as `direct` in the credibility section.
+
 ## Stage 8 — the inbox (proof of concept)
 
 **What.** Questions become visible and answerable: `open → asked → answered | declined |

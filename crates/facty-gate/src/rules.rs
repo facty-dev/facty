@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use facty_model::Fact;
 
-use crate::judgment::{Finding, Kind};
+use crate::judgment::{Authority, Class, Finding, Kind};
 use crate::{Ontology, Touched, touched_lines};
 
 /// What a symbol is, for the purposes of a blast radius: a `mod` is a file, not a
@@ -35,10 +35,13 @@ const REACHED_BY_MANY: usize = 3;
 /// empty slice means no index was built, and then nothing here fires: "we did not
 /// look" is not "there is nothing there".
 pub fn findings(diff: &str, facts: &[Fact], onto: &Ontology) -> Vec<Finding> {
+    // History needs no index: a settled verdict is a fact about the repository whether
+    // or not this run looked at the tree.
+    let mut findings = history_findings(diff, facts);
     if !ran(facts) {
-        return Vec::new();
+        return findings;
     }
-    let mut findings = coverage_findings(facts);
+    findings.extend(coverage_findings(facts));
     // An absence claim over a partial index is `unproven`, so it is not made at all:
     // the richness finding says why, and the verdict follows from it.
     if unread(facts) > 0 {
@@ -49,6 +52,118 @@ pub fn findings(diff: &str, facts: &[Fact], onto: &Ontology) -> Vec<Finding> {
     findings.extend(blast_radius(&touched, facts));
     findings.extend(unmoored(diff, facts, onto));
     findings
+}
+
+/// The settled work this change re-touches, with the age it is being read against.
+///
+/// Settled work arrives as facts (`settled`, `verdict`, `touches`, `age_days`) so this
+/// needs no store and no clock: the caller that has both states them. A precedent is
+/// `custom`, the weakest class admitted, and it is cited rather than woven into the
+/// reasoning — a reader has to be able to see that a merge went against one.
+pub fn authorities(diff: &str, facts: &[Fact]) -> Vec<Authority> {
+    let changed = changed_paths(diff);
+    let mut out: Vec<Authority> = settled(facts)
+        .into_iter()
+        .filter(|work| work.paths.iter().any(|path| changed.contains(path)))
+        .map(|work| Authority {
+            work: work.id.clone(),
+            settled: work.verdict.clone(),
+            class: Class::Custom.name().into(),
+            // Age is stated, not hidden: a precedent that decided a verdict a year ago
+            // is a different thing from one that decided it last week.
+            age_days: work.age_days,
+            discount: match work.age_days {
+                Some(days) if days > Authority::STALE_AFTER_DAYS => "age".into(),
+                _ => String::new(),
+            },
+        })
+        .collect();
+    out.sort_by(|a, b| a.work.cmp(&b.work));
+    out.dedup_by(|a, b| a.work == b.work);
+    out
+}
+
+/// A change that re-touches code an earlier verdict refused.
+///
+/// The finding is a claim about the repository, not about this patch: the earlier
+/// refusal may have been about a different defect entirely. So it is `soft`, it names
+/// the precedent, and it asks the person to say what changed.
+fn history_findings(diff: &str, facts: &[Fact]) -> Vec<Finding> {
+    let changed = changed_paths(diff);
+    let mut out = Vec::new();
+    for work in settled(facts) {
+        if work.verdict != "blocked" {
+            continue;
+        }
+        let Some(path) = work.paths.iter().find(|path| changed.contains(path)) else {
+            continue;
+        };
+        out.push(Finding {
+            claim: "contradicts-settled".into(),
+            kind: Kind::Soft,
+            statement: format!(
+                "{} was refused on {path}, and this change touches it again: say what is different, or align with that decision",
+                work.id
+            ),
+            source: "history".into(),
+            ..Default::default()
+        });
+    }
+    out.sort_by(|a, b| a.statement.cmp(&b.statement));
+    out
+}
+
+/// One settled work product, as the history facts describe it.
+struct Settled {
+    id: String,
+    verdict: String,
+    paths: Vec<String>,
+    age_days: Option<u32>,
+}
+
+/// The settled work the facts describe, grouped by the work product.
+fn settled(facts: &[Fact]) -> Vec<Settled> {
+    let mut out: Vec<Settled> = Vec::new();
+    for fact in facts {
+        if !matches!(
+            fact.predicate.as_str(),
+            "settled" | "verdict" | "touches" | "age_days"
+        ) {
+            continue;
+        }
+        let index = match out.iter().position(|work| work.id == fact.subject) {
+            Some(index) => index,
+            None => {
+                out.push(Settled {
+                    id: fact.subject.clone(),
+                    verdict: "settled".into(),
+                    paths: Vec::new(),
+                    age_days: None,
+                });
+                out.len() - 1
+            }
+        };
+        match fact.predicate.as_str() {
+            "settled" | "verdict" => {
+                out[index].verdict = value(fact).unwrap_or("settled").to_string();
+            }
+            "touches" => {
+                if let Some(path) = value(fact) {
+                    out[index].paths.push(path.to_string());
+                }
+            }
+            _ => out[index].age_days = fact.values.value_num.map(|days| days as u32),
+        }
+    }
+    out
+}
+
+/// The paths a patch changes, by name.
+fn changed_paths(diff: &str) -> Vec<String> {
+    touched_lines(diff)
+        .into_iter()
+        .map(|file| file.path)
+        .collect()
 }
 
 /// Whether an index was built at all.

@@ -161,3 +161,48 @@ fn an_unreviewed_repository_is_empty_rather_than_absent() {
     assert!(store.list().unwrap().is_empty());
     assert!(!store.root().exists());
 }
+
+/// The review records as history facts: what was judged, how it came out, which paths,
+/// and how old it is. The age is what a precedent is discounted for, so it travels.
+#[test]
+fn settled_facts_carry_paths_and_age() {
+    let root = scratch("settled-facts");
+    ReviewStore::open(&root)
+        .save(
+            &record("facty-dev/facty", 1, "blocked"),
+            Some("diff --git a/src/lib.rs b/src/lib.rs\n"),
+        )
+        .expect("seed");
+    let facts = facty_store::review::settled_facts(&root, "2027-01-20T00:00:00Z");
+    let of = |predicate: &str| {
+        facts
+            .iter()
+            .filter(|fact| fact.predicate == predicate)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of("settled").len(), 1);
+    assert_eq!(
+        of("verdict")[0].values.value_string.as_deref(),
+        Some("blocked")
+    );
+    assert!(
+        !of("touches").is_empty(),
+        "the paths it was about: {facts:?}"
+    );
+    let age = of("age_days");
+    assert_eq!(age.len(), 1, "the age is a fact: {facts:?}");
+    assert!(age[0].values.value_num.unwrap_or(0.0) > 30.0);
+
+    // The realistic case: a record a couple of days old, read today.
+    let soon = facty_store::review::settled_facts(&root, "2026-12-15T06:35:00Z");
+    let days = soon
+        .iter()
+        .find(|fact| fact.predicate == "age_days")
+        .and_then(|fact| fact.values.value_num);
+    assert_eq!(
+        days,
+        Some(4.0),
+        "2026-12-11 to 2026-12-15 is four days: {soon:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

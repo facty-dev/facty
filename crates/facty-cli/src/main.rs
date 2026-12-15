@@ -106,6 +106,9 @@ enum Cmd {
         /// The checkout to index, so the rules can see what the tests reach
         #[arg(long)]
         repo_dir: Option<PathBuf>,
+        /// A review store to cite as settled work (default: none)
+        #[arg(long)]
+        history: Option<PathBuf>,
     },
     /// Gate one pull request: fetch its evidence, decide, comment, label, merge
     GatePr {
@@ -1516,6 +1519,7 @@ fn main() -> Result<()> {
             print_prompts,
             live,
             repo_dir,
+            history,
         } => gate(GateArgs {
             case,
             ontology,
@@ -1524,6 +1528,7 @@ fn main() -> Result<()> {
             print_prompts,
             live,
             repo_dir,
+            history,
         }),
         Cmd::Store { cmd } => cmd_store(cmd),
         Cmd::Case { cmd } => cmd_case(cmd),
@@ -2346,6 +2351,7 @@ struct GateArgs {
     print_prompts: bool,
     live: bool,
     repo_dir: Option<PathBuf>,
+    history: Option<PathBuf>,
 }
 
 /// The index, when a checkout is available.
@@ -2381,6 +2387,7 @@ fn gate(args: GateArgs) -> Result<()> {
         print_prompts,
         live,
         repo_dir,
+        history,
     } = args;
 
     let onto = Ontology::load(&ontology)?;
@@ -2414,6 +2421,7 @@ fn gate(args: GateArgs) -> Result<()> {
         live,
         mechanical_only,
         repo_dir.as_deref(),
+        history.as_deref(),
     )
     .map_err(anyhow::Error::msg)?;
     println!("{decision}");
@@ -2432,6 +2440,7 @@ pub(crate) fn gate_decision(
     live: bool,
     mechanical_only: bool,
     repo_dir: Option<&std::path::Path>,
+    history: Option<&std::path::Path>,
 ) -> Result<String, String> {
     let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
     let sensed = if mechanical_only {
@@ -2445,7 +2454,15 @@ pub(crate) fn gate_decision(
         cache.op = "gate".into();
         Some(cache)
     };
-    let measured = index_facts(repo_dir, &onto);
+    let mut measured = index_facts(repo_dir, &onto);
+    // Settled work the caller pointed at, as facts: the gate judges from facts, so a
+    // precedent reaches it the same way a measurement does.
+    if let Some(store) = history {
+        measured.extend(facty_store::review::settled_facts(
+            store,
+            &jiff::Timestamp::now().to_string(),
+        ));
+    }
     let decision = decide(case, &onto, sensed.as_ref(), &measured).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())
 }
@@ -2535,8 +2552,7 @@ mod render_tests {
         };
         decision.fill_sections(
             &facty_gate::judgment::DispositionPolicy::default(),
-            &[],
-            &[],
+            facty_gate::judgment::Derived::default(),
         );
         decision
     }

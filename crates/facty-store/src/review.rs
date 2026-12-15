@@ -19,6 +19,8 @@
 
 use std::path::{Path, PathBuf};
 
+use facty_model::{Fact, Values};
+
 use facty_gate::Decision;
 use serde::{Deserialize, Serialize};
 
@@ -212,4 +214,69 @@ fn read_record(path: &Path) -> Result<ReviewRecord, StoreError> {
         path: path.into(),
         source,
     })
+}
+
+/// The review records as facts about settled work: what was judged, how it came out,
+/// which paths it touched, and how old it is.
+///
+/// Facts and not a join, because the gate judges from facts (ADR-0027) and because the
+/// store is downstream of the gate: a judgement that read this module directly would
+/// invert the dependency. The caller that has both states the history and the clock.
+pub fn settled_facts(root: &Path, now: &str) -> Vec<Fact> {
+    let store = ReviewStore::open(root);
+    let Ok(records) = store.list() else {
+        return Vec::new();
+    };
+    let now = now.parse::<jiff::Timestamp>().ok();
+    let mut facts = Vec::new();
+    for record in records {
+        let id = format!("{}#{}", record.repo, record.number);
+        let mut push = |predicate: &str, value: &str| {
+            facts.push(Fact {
+                // The value is in the id: one pull request touches many paths, and an
+                // id that ignored the path would keep whichever came first.
+                id: format!("history:{predicate}:{id}->{value}"),
+                kind: Some("history".into()),
+                subject: id.clone(),
+                predicate: predicate.into(),
+                values: Values {
+                    value_string: Some(value.to_string()),
+                    ..Default::default()
+                },
+                confidence: Some(1.0),
+                source: Some("review store".into()),
+                observed_at: None,
+            })
+        };
+        push("settled", "judged");
+        push("verdict", &record.decision.verdict);
+        // The diff the record kept is what says which paths it was about. A record
+        // without one names no paths, and an empty set never matches a change.
+        if let Ok(diff) = store.diff(&record.repo, record.number) {
+            for path in facty_gate::diff_paths(&diff) {
+                push("touches", &path);
+            }
+        }
+        if let (Some(now), Ok(at)) = (now, record.at.parse::<jiff::Timestamp>()) {
+            let days = now.duration_since(at).as_secs().max(0) / 86_400;
+            if days > 0 {
+                facts.push(Fact {
+                    id: format!("history:age_days:{id}"),
+                    kind: Some("history".into()),
+                    subject: id.clone(),
+                    predicate: "age_days".into(),
+                    values: Values {
+                        value_num: Some(days as f64),
+                        ..Default::default()
+                    },
+                    confidence: Some(1.0),
+                    source: Some("review store".into()),
+                    observed_at: None,
+                });
+            }
+        }
+    }
+    facts.sort_by(|a, b| a.id.cmp(&b.id));
+    facts.dedup_by(|a, b| a.id == b.id);
+    facts
 }

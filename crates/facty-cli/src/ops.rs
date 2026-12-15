@@ -837,6 +837,9 @@ fn gate_decision(args: &Value) -> Result<String, String> {
         live,
         mechanical_only,
         repo_dir.as_deref(),
+        optional_arg(args, "history")
+            .map(std::path::PathBuf::from)
+            .as_deref(),
     )
 }
 

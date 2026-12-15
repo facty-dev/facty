@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# The age of a precedent is a fact about it, and dates are what jiff is for.
+jiff = { workspace = true }
 facty-model = { path = "../facty-model" }
 facty-engine = { path = "../facty-engine" }
 facty-bundle = { path = "../facty-bundle" }

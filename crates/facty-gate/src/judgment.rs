@@ -200,14 +200,97 @@ pub struct Credibility {
     pub discount: String,
 }
 
+/// What kind of evidence a source is, from the strongest to the weakest admitted.
+///
+/// The classes exist because a similarity score and a compiler's output are not the
+/// same kind of thing, and a document that prints both as a number invites a reader to
+/// add them (ADR-0034). The weights are *ordering*: they rank survivors, and they may
+/// never eliminate one — only a fired falsifier does that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Class {
+    /// The thing itself: a counted fact, a compiler's answer, a test that ran.
+    Direct,
+    /// Independently confirmed by a second source.
+    Corroborated,
+    /// A reading by a competent reader — a model's or a person's — of the thing.
+    Expert,
+    /// What this repository has already settled on the same code path.
+    Custom,
+    /// Something someone said about the work, which may open a question and nothing else.
+    Hearsay,
+}
+
+impl Class {
+    pub fn name(self) -> &'static str {
+        match self {
+            Class::Direct => "direct",
+            Class::Corroborated => "corroborated",
+            Class::Expert => "expert",
+            Class::Custom => "custom",
+            Class::Hearsay => "hearsay",
+        }
+    }
+
+    /// What the class is worth when survivors are ordered. A weight is never an
+    /// argument that a claim held: it decides which true thing is said first, and a
+    /// rule that compares one is rejected.
+    pub fn weight(self) -> f64 {
+        match self {
+            Class::Direct => 1.0,
+            Class::Corroborated => 0.85,
+            Class::Expert => 0.7,
+            Class::Custom => 0.6,
+            Class::Hearsay => 0.2,
+        }
+    }
+
+    /// Whether this class may eliminate a hypothesis. Only the strongest one may:
+    /// everything else orders, prompts a question, or is ignored.
+    pub fn may_eliminate(self) -> bool {
+        self == Class::Direct
+    }
+}
+
+/// What a caller brings to the document.
+///
+/// The document composes one view of the evidence; it does not gather it. Whatever a
+/// caller established — the patch's own counts, what a rule concluded over the index,
+/// the settled work the change touches — arrives here, and nothing else does.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Derived<'a> {
+    /// The patch's own counts, for the findings a reader wants as context.
+    pub facts: &'a [facty_model::Fact],
+    /// Findings a rule established over the index.
+    pub cited: &'a [Finding],
+    /// Settled work products the decision cites, with the weight it gave them.
+    pub authorities: &'a [Authority],
+}
+
 /// A settled work product cited with the weight it was given.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Authority {
     pub work: String,
-    /// How it was settled — `merged`, `rejected`, `superseded`.
+    /// How it was settled — `merged`, `blocked`, `superseded`.
     pub settled: String,
     pub class: String,
+    /// How old the precedent is, in days, when the caller could tell. Age is what a
+    /// precedent is discounted for, so it is stated rather than folded into prose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_days: Option<u32>,
+    /// Why it was discounted, if it was: `age`, or whatever the caller weighed.
     pub discount: String,
+}
+
+impl Authority {
+    /// Whether this precedent is old enough to be read as history rather than as
+    /// current practice. Thirty days is a declared number, not a hidden one.
+    pub const STALE_AFTER_DAYS: u32 = 30;
+
+    pub fn is_stale(&self) -> bool {
+        self.age_days
+            .is_some_and(|days| days > Self::STALE_AFTER_DAYS)
+    }
 }
 
 /// One element of the order: a licensed action, derived and not performed.
@@ -379,12 +462,12 @@ impl Decision {
     /// what the findings oblige, through the policy, which is the separation §4.8
     /// asks for. `facts` are the mechanical facts the decision was formed over; an
     /// abstention passes none.
-    pub fn fill_sections(
-        &mut self,
-        policy: &DispositionPolicy,
-        facts: &[facty_model::Fact],
-        cited: &[Finding],
-    ) {
+    pub fn fill_sections(&mut self, policy: &DispositionPolicy, derived: Derived<'_>) {
+        let Derived {
+            facts,
+            cited,
+            authorities,
+        } = derived;
         self.findings = findings_from(&self.checks, facts);
         // Findings a rule established over the index, cited as they stand: this
         // function composes the document, and it does not second-guess evidence it
@@ -412,8 +495,11 @@ impl Decision {
                 evidence: check.detail.clone(),
             })
             .collect();
-        self.credibility = credibility(facts, cited);
-        self.authorities = Vec::new();
+        self.credibility = credibility(facts, cited, authorities);
+        // A settled work product is cited with the weight it was given, never woven
+        // into the reasoning: that is what keeps "custom is the weakest admitted class"
+        // visible to a reader instead of a hidden constant.
+        self.authorities = authorities.to_vec();
         // The verdict is what the findings oblige, and the reasons are the claims
         // that did not hold. Neither is a caller's opinion.
         self.verdict = verdict_of(&self.findings, policy).to_string();
@@ -446,7 +532,7 @@ impl Decision {
         );
         // No facts: a record that predates the sections never carried them, and
         // inventing findings would be inventing evidence.
-        self.fill_sections(policy, &[], &[]);
+        self.fill_sections(policy, Derived::default());
         self.verdict = recorded.0;
         self.reasons = recorded.1;
         self.summary = recorded.2;
@@ -558,14 +644,18 @@ impl Decision {
                     .authorities
                     .iter()
                     .map(|a| {
+                        let age = match a.age_days {
+                            Some(days) => format!(", {days} days old"),
+                            None => String::new(),
+                        };
                         let discount = if a.discount.is_empty() {
                             String::new()
                         } else {
                             format!(", discounted for {}", a.discount)
                         };
                         Line::plain(format!(
-                            "{} ({}, {}{})",
-                            a.work, a.settled, a.class, discount
+                            "{} ({}, {}{age}{discount})",
+                            a.work, a.settled, a.class
                         ))
                     })
                     .collect(),
@@ -896,7 +986,11 @@ fn issue(check: &Check) -> Option<Issue> {
 /// Every source is `direct` here: a mechanical fact is the thing itself, and the
 /// evidence classes that discriminate between sources arrive with the credibility
 /// work, not before it. A decision that read nothing weighs nothing.
-fn credibility(facts: &[facty_model::Fact], cited: &[Finding]) -> Vec<Credibility> {
+fn credibility(
+    facts: &[facty_model::Fact],
+    cited: &[Finding],
+    authorities: &[Authority],
+) -> Vec<Credibility> {
     let mut seen: Vec<String> = Vec::new();
     let sources = facts
         .iter()
@@ -905,18 +999,44 @@ fn credibility(facts: &[facty_model::Fact], cited: &[Finding]) -> Vec<Credibilit
         // weighed like any other.
         .chain(cited.iter().map(|finding| finding.source.as_str()));
     for source in sources {
+        // The two rows above speak for these, with their own class.
+        if matches!(source, "index" | "history") {
+            continue;
+        }
         if !source.is_empty() && !seen.iter().any(|seen| seen == source) {
             seen.push(source.to_string());
         }
     }
-    seen.into_iter()
-        .map(|source| Credibility {
-            source,
-            class: "direct".into(),
+    // The index and history are sources of their own, and they are not the same kind:
+    // a parsed structure is the thing itself, and a settled verdict is custom. Weighing
+    // them both as `direct` would be the flattening the classes exist to prevent.
+    let mut rows: Vec<Credibility> = Vec::new();
+    if cited.iter().any(|finding| finding.source == "index") {
+        rows.push(Credibility {
+            source: "index".into(),
+            class: Class::Direct.name().into(),
             corroborated: false,
             discount: String::new(),
-        })
-        .collect()
+        });
+    }
+    if !authorities.is_empty() {
+        rows.push(Credibility {
+            source: "settled history".into(),
+            class: Class::Custom.name().into(),
+            corroborated: authorities.len() > 1,
+            discount: match authorities.iter().any(Authority::is_stale) {
+                true => "age".into(),
+                false => String::new(),
+            },
+        });
+    }
+    rows.extend(seen.into_iter().map(|source| Credibility {
+        source,
+        class: "direct".into(),
+        corroborated: false,
+        discount: String::new(),
+    }));
+    rows
 }
 
 /// What follows from the verdict, as licensed actions.
@@ -1110,7 +1230,14 @@ mod tests {
             ..Default::default()
         };
         let facts = vec![fact("assertion_calls", 2.0)];
-        decision.fill_sections(&DispositionPolicy::default(), &facts, &[]);
+        decision.fill_sections(
+            &DispositionPolicy::default(),
+            Derived {
+                facts: &facts,
+                cited: &[],
+                authorities: &[],
+            },
+        );
         decision
     }
 
@@ -1213,7 +1340,14 @@ mod tests {
             checks: vec![hollow],
             ..Default::default()
         };
-        with.fill_sections(&DispositionPolicy::default(), &[], &[]);
+        with.fill_sections(
+            &DispositionPolicy::default(),
+            Derived {
+                facts: &[],
+                cited: &[],
+                authorities: &[],
+            },
+        );
         assert_eq!(with.verdict, "blocked");
         assert_eq!(with.reasons, vec!["hollow-test"]);
 
@@ -1221,7 +1355,14 @@ mod tests {
             checks: vec![clean],
             ..Default::default()
         };
-        without.fill_sections(&DispositionPolicy::default(), &[], &[]);
+        without.fill_sections(
+            &DispositionPolicy::default(),
+            Derived {
+                facts: &[],
+                cited: &[],
+                authorities: &[],
+            },
+        );
         assert_eq!(
             without.verdict, "ready",
             "the same decision without the finding passes"
@@ -1243,7 +1384,14 @@ mod tests {
             checks: vec![check("hollow-test", true, true, "0 assertion call(s)")],
             ..Default::default()
         };
-        decision.fill_sections(&policy, &[], &[]);
+        decision.fill_sections(
+            &policy,
+            Derived {
+                facts: &[],
+                cited: &[],
+                authorities: &[],
+            },
+        );
         assert_eq!(decision.verdict, "blocked");
     }
 
@@ -1286,7 +1434,14 @@ mod tests {
     fn a_note_is_rendered_and_decides_nothing() {
         let mut decision = Decision::default();
         let facts = vec![fact("assertion_calls", 2.0)];
-        decision.fill_sections(&DispositionPolicy::default(), &facts, &[]);
+        decision.fill_sections(
+            &DispositionPolicy::default(),
+            Derived {
+                facts: &facts,
+                cited: &[],
+                authorities: &[],
+            },
+        );
         assert_eq!(decision.verdict, "ready");
         assert_eq!(decision.findings.len(), 1);
         assert_eq!(decision.findings[0].kind, Kind::Note);

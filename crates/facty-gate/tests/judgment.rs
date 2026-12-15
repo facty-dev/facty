@@ -7,7 +7,9 @@
 //! sections are what a person is asked to read.
 
 use facty_gate::Decision;
-use facty_gate::judgment::{DispositionPolicy, Kind, SECTIONS, render_comment, render_plain};
+use facty_gate::judgment::{
+    Derived, DispositionPolicy, Kind, SECTIONS, render_comment, render_plain,
+};
 
 /// A decision built the way the gate builds one: from checks it settled, with the
 /// verdict left to follow. Nothing here states a verdict, because nothing gets to.
@@ -36,7 +38,14 @@ fn decision(hollow: bool, described: bool) -> Decision {
         trace: vec!["R1 examined the test files".into()],
         ..Default::default()
     };
-    decision.fill_sections(&DispositionPolicy::default(), &[], &[]);
+    decision.fill_sections(
+        &DispositionPolicy::default(),
+        Derived {
+            facts: &[],
+            cited: &[],
+            authorities: &[],
+        },
+    );
     decision
 }
 

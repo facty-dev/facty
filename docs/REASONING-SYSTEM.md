@@ -362,6 +362,24 @@ An `adopt` that produces a proposed layer is a real workflow change, and it is t
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
 
+**Credibility and authorities (stage 7).** Five classes from ADR-0034 — `direct`,
+`corroborated`, `expert`, `custom`, `hearsay` — each with a declared weight. A weight
+*orders survivors* and never eliminates one: `may_eliminate` is true for `direct` alone, and
+that is the whole guard against a similarity score becoming a verdict.
+
+Settled work reaches the gate as facts (`settled`, `verdict`, `touches`, `age_days`) from
+`facty_store::review::settled_facts`, so a precedent arrives the same way a measurement does
+and the gate still has no store and no clock. A precedent that touched a changed path becomes
+an `authority`: class `custom`, its age stated, discounted when older than thirty days, and
+named in the authorities section rather than folded into the reasoning. A prior *refusal* on a
+changed path is a `soft` finding — `contradicts-settled` — because the earlier refusal may have
+been about a different defect.
+
+The credibility section now distinguishes its sources by class: the index is `direct` because
+parsed structure is the thing itself; history is `custom`, and says so when discounted for age.
+Weighing both as `direct` would be exactly the flattening the classes exist to prevent, and it
+was the first thing this stage got wrong.
+
 **Hydration and the key (stage 6).** `index::key` hashes the tree's paths and contents and
 the *resolved* ontology — so two documents that judge the same way share an index — and the
 parser's name, which is why a key change is a full rebuild by construction rather than a rule

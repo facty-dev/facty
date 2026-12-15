@@ -17,6 +17,7 @@ pub fn condition(code_or_slug: &str) -> &str {
         "blast-radius" => "A change stays small enough to review on its own",
         "no-suite" => "The repository has a test suite",
         "partial-index" => "The index read every file",
+        "contradicts-settled" => "A change agrees with what this repository has already decided",
         "config-only-exemption" => "Genuine code changes (not just config)",
         other => other,
     }
@@ -50,6 +51,9 @@ pub fn remedy(code_or_slug: &str) -> &str {
         "partial-index" => {
             "Fix the file that would not parse, or the parser. An absence claim over a file nobody read is a guess."
         }
+        "contradicts-settled" => {
+            "Say in the description what is different from the earlier decision, or bring the change into line with it."
+        }
         other => other,
     }
 }
@@ -66,6 +70,7 @@ pub fn title(code_or_slug: &str) -> &str {
         "blast-radius" => "A change to a symbol many files import",
         "no-suite" => "No test file could be indexed",
         "partial-index" => "Some files could not be read",
+        "contradicts-settled" => "A change re-touches code an earlier verdict refused",
         other => other,
     }
 }
@@ -96,6 +101,7 @@ pub fn falsifier(code_or_slug: &str) -> &str {
         "blast-radius" => "nothing else importing the file",
         "no-suite" => "a test file the index can read",
         "partial-index" => "every file the walk finds parsing, so nothing is left unread",
+        "contradicts-settled" => "a settled verdict on that path that agreed with this change",
         other => other,
     }
 }
@@ -116,6 +122,7 @@ mod tests {
             "blast-radius",
             "no-suite",
             "partial-index",
+            "contradicts-settled",
         ] {
             assert!(!title(slug).is_empty());
             assert!(remedy(slug).len() > 20, "{slug}");

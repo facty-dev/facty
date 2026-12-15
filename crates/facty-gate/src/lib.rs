@@ -312,7 +312,10 @@ fn unpinned_decision(
         ..Default::default()
     };
     // An abstention has no facts: it is the decision not to form one.
-    decision.fill_sections(&judgment::DispositionPolicy::default(), &[], &[]);
+    decision.fill_sections(
+        &judgment::DispositionPolicy::default(),
+        judgment::Derived::default(),
+    );
     decision
 }
 
@@ -462,6 +465,8 @@ struct Ledger {
     /// Findings a rule established over the index, which the document composes as
     /// evidence it did not gather itself.
     cited: Vec<judgment::Finding>,
+    /// Settled work products the change re-touches, and the weight each is given.
+    authorities: Vec<judgment::Authority>,
     /// The facts a reader would want as notes: the patch's own counts, and never the
     /// index's thousands.
     notes: Vec<facty_model::Fact>,
@@ -515,7 +520,15 @@ impl Ledger {
         };
         let notes = std::mem::take(&mut self.notes);
         let cited = std::mem::take(&mut self.cited);
-        decision.fill_sections(policy, &notes, &cited);
+        let authorities = std::mem::take(&mut self.authorities);
+        decision.fill_sections(
+            policy,
+            judgment::Derived {
+                facts: &notes,
+                cited: &cited,
+                authorities: &authorities,
+            },
+        );
         decision
     }
 }
@@ -581,8 +594,10 @@ pub fn decide(
     // What a rule can establish over the index the caller built. No index means no
     // findings from this layer: "we did not look" is not "there is nothing there".
     let cited = rules::findings(&diff, sensed_elsewhere, onto);
+    let authorities = rules::authorities(&diff, sensed_elsewhere);
     let mut ledger = Ledger {
         cited,
+        authorities,
         notes: facts_from_diff(&diff, onto),
         ..Default::default()
     };
