@@ -20,6 +20,7 @@ pub mod judgment;
 pub mod observe;
 pub mod order;
 pub mod pmat;
+pub mod prior;
 pub mod propose;
 pub mod questions;
 pub mod reasons;
@@ -625,6 +626,12 @@ pub fn decide(
     facts.extend_from_slice(sensed_elsewhere);
     facts.sort_by(|a, b| a.predicate.cmp(&b.predicate));
     facts.dedup_by(|a, b| a.id == b.id);
+    // A resemblance may not be read as evidence (ADR-0033 §2). A prior-shaped fact is
+    // judged here, once, and one that offers a distance is dropped before any rule can
+    // compare it. Dropping it silently would be worse than refusing it, so the trace
+    // names it: a fact the gate would not read is a fact its sender needs to know about.
+    let (facts, refused) = prior::admit(facts);
+    let mut refused = refused;
     let policy = onto.disposition_policy();
     // What a rule can establish over the index the caller built. No index means no
     // findings from this layer: "we did not look" is not "there is nothing there".
@@ -642,6 +649,9 @@ pub fn decide(
         notes: facts_from_diff(&diff, onto),
         ..Default::default()
     };
+    for (id, refusal) in refused.drain(..) {
+        ledger.note(format!("{id}: {}", refusal.saying()));
+    }
 
     // What this repository already knows about a change like this one. An
     // exemption that covers every changed path explains the verdict; it does not
