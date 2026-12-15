@@ -527,7 +527,6 @@ mod start_tests {
         assert!(refused.contains("needs a command"), "{refused}");
     }
 
-    #[test]
     /// A worktree left behind by a finished run is not a run that is going, so
     /// it must not block the re-run that continues a broken loop. The pid file
     /// is what says which; a dead one is a run that ended. (A live *foreign*

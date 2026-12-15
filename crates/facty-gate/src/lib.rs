@@ -14,6 +14,7 @@
 //! Python's quirks on purpose (the delimiter scanner's triple-quote handling
 //! included).
 
+pub mod interview;
 pub mod observe;
 pub mod pmat;
 pub mod propose;
@@ -504,6 +505,15 @@ fn hollow_test_survives(facts: &[facty_model::Fact]) -> bool {
 /// falsify it is present, and stands when it is not. A claim whose falsifier
 /// could not be sensed stays unevaluated, which is what makes `unproven` a
 /// first-class verdict rather than a special case.
+///
+/// Rule 13 asks why this is not a pack the engine runs. Because the operator is
+/// missing, not because the judgement is different in kind: a claim here is about
+/// *sets of paths* — "no source change is explained by a test change", "every
+/// code file falls in a known tree" — and a condition can compare one value, not
+/// match a glob or say "none". So the facts are materialised first (`facts.rs`),
+/// each claim names its falsifier, one pass eliminates the falsified, and the
+/// survivors are the verdict. When conditions learn membership, this becomes a
+/// pack without changing what it means.
 pub fn decide(
     case_dir: &Path,
     onto: &Ontology,

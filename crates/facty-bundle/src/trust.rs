@@ -10,6 +10,13 @@
 //! a changeset. Loading still fails on the first falsified claim, in the order
 //! below, so callers see the same error they always did; `inspect` is for
 //! reporting the whole picture.
+//!
+//! This is one of the judgements that stays hand-written under rule 13, for a
+//! structural reason rather than a stylistic one: a rule pack *is* a bundle, so
+//! deciding whether a bundle is signed cannot run a pack that the bundle itself
+//! supplies. Trust is the floor a symbolic chain stands on. The rest of rule 13
+//! still applies — each claim names its falsifier, one pass eliminates them, and
+//! what survives is what the caller is told.
 
 use std::collections::BTreeMap;
 use std::path::Path;

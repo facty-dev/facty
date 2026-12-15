@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 facty-model = { path = "../facty-model" }
+# The interview chain is a symbolic judgement, so the engine decides it rather
+# than a loop (AGENTS.md rule 13). The engine depends only on the model, so
+# this is a rank above it, not a cycle.
+facty-engine = { path = "../facty-engine" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 regex = "1"

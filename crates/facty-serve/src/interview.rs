@@ -16,6 +16,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use facty_gate::interview as chain;
+use facty_model::ost::OstTree;
+
 use crate::strategy::{self, ExperimentView, OpportunityView, SolutionView, Strategy};
 
 /// One row in a list the interview shows: what exists, under its id.
@@ -53,6 +56,12 @@ pub struct Page {
     pub solution: Option<String>,
     /// Said in place of a form when there is nothing to choose from yet.
     pub wait: Option<String>,
+    /// Which slot this screen asks for, as `goal.measure`: the outcome screen
+    /// asks for a statement or a measure depending on what the chain said.
+    pub asking: &'static str,
+    /// The question itself, in the chain's words, so a screen cannot say one
+    /// thing while `facty interview --next` says another.
+    pub ask: Option<&'static str>,
     /// Why the tree could not be read, when it could not.
     pub unreadable: Option<String>,
 }
@@ -168,6 +177,8 @@ fn page(strategy: Strategy, stage: &'static str, heading: String, lede: &str) ->
         problem: None,
         solution: None,
         wait: None,
+        asking: "",
+        ask: None,
         unreadable: strategy.problem.clone(),
     }
 }
@@ -193,18 +204,60 @@ fn experiments_of(strategy: &Strategy, solution: &str) -> Vec<ExperimentView> {
         .unwrap_or_default()
 }
 
-/// The first screen: the outcome when none is stated, otherwise the problems.
+/// The first screen: whichever question the chain says is next.
+///
+/// The order is not this screen's to choose. `facty_gate::interview` holds the
+/// table and the engine decides, so the dashboard and `facty interview --next`
+/// cannot disagree about what is still unstated — in particular, an outcome
+/// with no measure is asked before any problem is.
 pub fn start(root: &Path) -> Page {
-    let strategy = tree(root);
-    match strategy.goal.is_some() {
-        true => problems_page(strategy),
-        false => page(
-            strategy,
-            "outcome",
-            "What outcome does this project serve?".into(),
-            "One sentence, in the words of the person it is for. Everything else in the tree is there because it moves this.",
-        ),
+    let stated = strategy::tree_of(root).unwrap_or_default();
+    let Some(question) = chain::next_ost(&stated) else {
+        return done(root);
+    };
+    match question.slot {
+        "goal.statement" | "goal.measure" => outcome(root, question),
+        "chosen.problem" => pick_problem(root),
+        "bet" => bets(root, &problem_in_play(&stated)),
+        "chosen.bet" => pick_bet(root, &problem_in_play(&stated)),
+        "slice.statement" | "slice.signal" => slices(root, &solution_in_play(&stated)),
+        _ => problems_page(tree(root)),
     }
+}
+
+/// The problem the bet screens speak for when the chain asks for a bet: the one
+/// that already carries bets, otherwise the first one named.
+fn problem_in_play(stated: &OstTree) -> String {
+    stated
+        .solutions
+        .first()
+        .map(|solution| solution.opportunity.clone())
+        .or_else(|| stated.opportunities.first().map(|problem| problem.id.clone()))
+        .unwrap_or_default()
+}
+
+/// The bet the slice screens speak for, by the same rule: the one the first
+/// slice tests, otherwise the last bet named.
+fn solution_in_play(stated: &OstTree) -> String {
+    stated
+        .experiments
+        .first()
+        .map(|slice| slice.solution.clone())
+        .or_else(|| stated.solutions.last().map(|solution| solution.id.clone()))
+        .unwrap_or_default()
+}
+
+/// The outcome screen, asking for the one slot the chain says is open.
+fn outcome(root: &Path, question: chain::Question) -> Page {
+    let mut page = page(
+        tree(root),
+        "outcome",
+        "What outcome does this project serve?".into(),
+        "One sentence, in the words of the person it is for. Everything else in the tree is there because it moves this.",
+    );
+    page.asking = question.slot;
+    page.ask = Some(question.asks);
+    page
 }
 
 fn problems_page(strategy: Strategy) -> Page {
@@ -334,6 +387,8 @@ pub fn unavailable(problem: String) -> Page {
         problem: None,
         solution: None,
         wait: None,
+        asking: "",
+        ask: None,
         unreadable: Some(problem),
     }
 }

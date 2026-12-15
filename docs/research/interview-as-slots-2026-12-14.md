@@ -62,26 +62,46 @@ Two behaviours fall out of this that a script could not have:
   same next question, same bytes. A model may ask the question and hand the
   answer to the operation that fits; it does not get to decide what is still
   unknown, because "what is unknown" is a fact about the artifact.
-- **The rules engine, for now.** The engine owns verdicts over evidence. These
-  chains are over intent — there is one tree, and the slots are its shape — so
-  they belong in the model. The moment a question depends on a *fact pattern*
-  rather than on a slot being empty ("ask for a source only when the threshold
-  is numeric"), that is a rule, and it should be written as one and evaluated by
-  the engine rather than growing an `if` here.
+- **A chain the engine does not run.** Our first cut scanned the table for the
+  first question whose prerequisites were answered. It gave the right answer and
+  was the wrong shape: "what is still unknown" is a judgement over facts, and a
+  judgement this project does not route through the engine is a judgement nobody
+  can replay. It now compiles: one fact per slot (`open:<slot>` /
+  `answered:<slot>`) and one rule per question, whose `when` is the slot being
+  open plus each prerequisite being answered. The engine forward-chains and
+  ranks; the first question it opens is the next one asked
+  (`crates/facty-cli/src/interview.rs`, `first_unanswered`). The table stayed —
+  a table is data, and it is now data the engine reads rather than data a loop
+  walks.
+  The engine's one limit surfaced here: conditions cannot express "this slot is
+  empty", because there is no negation. The caller states it instead, as an
+  `open:` fact. That is the general pattern — when the engine cannot say
+  something, put the statement in the facts rather than in control flow.
 
 ## What is not built
 
-- **The app reads the same table.** `/strategy/interview` still has its own stage
-  order, so it can ask for a problem while the outcome's measure is missing. The
-  fix is to render `first_unanswered` per screen; the stages already exist.
-- **One slot per screen in the app.** The outcome form asks three slots at once
-  (statement, measure, horizon). The CLI's interactive mode does too. Slot
-  filling says one question, one slot; the batches survive because they are the
-  same layer, but a missing measure should be its own screen, as it now is in the
-  chain.
+- **One slot per screen in the app.** The outcome form still offers statement,
+  measure and horizon together, which is the right shape for a first statement
+  and the wrong shape for a missing measure: the *screen* now branches on the
+  slot the chain says is open, so a missing measure is asked on its own with the
+  statement carried forward. The other layers batch in the same way, and the same
+  branch would split them.
+
 - **Conditional questions on answers.** Nothing yet asks a different question
-  because of what the previous answer *said* — only because a slot is empty. That
-  is where the engine comes in, and where docassemble is genuinely ahead of us.
+  because of what the previous answer *said* — only because a slot is empty. The
+  chain can already express it: a rule whose `when` reads `answer:<slot>` with a
+  value is a question that only exists for one kind of answer. What is missing is
+  a table row that carries such a condition, not machinery. That is where
+  docassemble is genuinely ahead of us, and the gap is now a row rather than a
+  design.
+
+The app used to keep its own stage order. It no longer does: `interview::start`
+asks `facty_gate::interview::next_ost` and dispatches on the slot it gets back,
+so the dashboard, `facty interview --next` and a harness asking through a
+session's question tool cannot disagree about what is still unstated. That is
+why the table and the chain moved out of the CLI crate: one implementation, three
+surfaces, and `crates/facty-serve/tests/interview.rs` proves the measure is asked
+before any problem is.
 
 ## One primitive, four tables
 

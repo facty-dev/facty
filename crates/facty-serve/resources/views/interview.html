@@ -49,19 +49,27 @@
 {% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
 
 {% if stage == "outcome" %}
+{% if asking == "goal.measure" %}
+<p class="note">{{ ask }} The outcome stands: {{ goal }}, and an outcome nobody can put
+    a number on cannot be missed.</p>
+{% endif %}
 <div class="goal-form">
     <form method="post" action="/strategy/interview/outcome">
         {{ csrf_field() }}
+        {% if asking == "goal.measure" %}
+        <input type="hidden" name="statement" value="{{ goal }}">
+        {% else %}
         <label>The outcome, in one sentence
             <input name="statement" required placeholder="a maintainer trusts the merges they did not read">
         </label>
-        <label>How we would recognise it (optional)
-            <input name="measure" placeholder="human attention per merged pull request">
+        {% endif %}
+        <label>{% if asking == "goal.measure" %}How we would recognise it{% else %}How we would recognise it (optional){% endif %}
+            <input name="measure"{% if asking == "goal.measure" %} required{% endif %} placeholder="human attention per merged pull request">
         </label>
         <label>By when (optional)
             <input name="horizon" placeholder="2027-01-31">
         </label>
-        <button type="submit">State it</button>
+        <button type="submit">{% if asking == "goal.measure" %}Add the measure{% else %}State it{% endif %}</button>
     </form>
 </div>
 {% endif %}

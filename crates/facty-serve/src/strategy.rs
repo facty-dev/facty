@@ -265,6 +265,17 @@ pub fn page(root: &Path) -> Strategy {
     page
 }
 
+/// The tree as the store holds it, for a caller that needs the artifact rather
+/// than the view: the interview's chain reads the tree itself. A missing tree
+/// is the empty one — "nobody has written one" is a state, not a failure.
+pub fn tree_of(root: &Path) -> Result<OstTree, String> {
+    match StrategyStore::open(root).load() {
+        Ok(Some(tree)) => Ok(tree),
+        Ok(None) => Ok(OstTree::default()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// The page when there is no repository to read at all: the root could not be
 /// resolved, so the reason is the whole story.
 pub fn unavailable(problem: String) -> Strategy {

@@ -994,6 +994,7 @@ dependencies = [
 name = "facty-gate"
 version = "0.1.0"
 dependencies = [
+ "facty-engine",
  "facty-model",
  "insta",
  "jiff 1.1.1",
