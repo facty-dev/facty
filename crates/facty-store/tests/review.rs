@@ -199,10 +199,12 @@ fn settled_facts_carry_paths_and_age() {
         .iter()
         .find(|fact| fact.predicate == "age_days")
         .and_then(|fact| fact.values.value_num);
+    // Whole days, floored: 2026-12-11T09:14 to 2026-12-15T06:35 is three days and
+    // change, and a precedent three days old is three days old.
     assert_eq!(
         days,
-        Some(4.0),
-        "2026-12-11 to 2026-12-15 is four days: {soon:?}"
+        Some(3.0),
+        "2026-12-11 to 2026-12-15 is three days: {soon:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
