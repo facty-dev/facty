@@ -691,6 +691,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 | [docs/discovery/detective-dss-poc.md](docs/discovery/detective-dss-poc.md) | The PoC plan (case vocabulary) |
 | [docs/vision.md](docs/vision.md) | The method's philosophical foundations |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Isolation model (SmolVM; ADR-0005) — gondolin model retired |
+| [docs/REASONING-SYSTEM.md](docs/REASONING-SYSTEM.md) | The target architecture: domain model, artifact and relational schemas, engine modes, index lifecycle, boundaries, invariants (ADR-0027, ADR-0028) |
 | [docs/SDLC.md](docs/SDLC.md) | Phase-by-phase gates, outputs, review roles (pack factory) |
 | [docs/AGENTIC-RUNTIME.md](docs/AGENTIC-RUNTIME.md) | Two-agent pattern, message protocol, state machine, CI mapping |
 | [docs/ASSET-MODEL.md](docs/ASSET-MODEL.md) | Asset DAG, rules engine, audit/reification stream |

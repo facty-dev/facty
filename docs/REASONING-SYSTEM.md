@@ -1,0 +1,326 @@
+# The reasoning system — architecture, domain model, schema
+
+**Status:** target design (2026-12-15). Language- and dependency-agnostic: this
+document names **roles**. [ADR-0027](adr/0027-datalog-facts-and-a-rete-shaped-orchestrator.md)
+and [ADR-0028](adr/0028-engine-internals-one-matcher-three-modes.md) bind those
+roles to decisions; which language implements them is a separate question and none
+of the structure below depends on the answer.
+
+**Companion reading:** [ONTOLOGY-LAYERS.md](ONTOLOGY-LAYERS.md) (why ontology is
+layered), [ASSET-MODEL.md](ASSET-MODEL.md) (the artifact types),
+[ADR-0024](adr/0024-a-judgement-is-claims-and-falsifiers.md) (how a judgement is
+written), [ADR-0023](adr/0023-web-stack-laravel-rust-templates.md) (the dashboard).
+
+## 1. What the system is
+
+Evidence arrives as documents, diffs, repository trees and operator statements. A
+sensor layer turns it into facts. A rule set derived from a signed ontology
+computes what those facts entail. An orchestrator generates candidate
+explanations, retires the falsified ones, and asks the cheapest question that
+separates the survivors. The output is a decision document that names every rule
+and fact it used, so it replays without a model and can be read by a person who
+does not read code.
+
+The system is a detective, not a compiler and not a chatbot: it does not produce
+the answer, it produces the argument for an answer and the price of the next piece
+of evidence.
+
+```
+                     ┌──────────────────────────────┐
+  evidence ─────────▶│ sensors      deterministic   │──┐
+  (files, diffs,     │   code, docs, repo, system   │  │  facts
+   cases, trees)     └──────────────────────────────┘  │
+                     ┌──────────────────────────────┐  │
+  ambiguity ────────▶│ sensing      probabilistic   │──┤
+  (messy documents)  │   one client, cached, ledger │  │
+                     └──────────────────────────────┘  ▼
+                                          ┌────────────────────────┐
+                     rules (data, signed) │ matcher  forward       │
+                     ontology (layered)   │          backward      │
+                     ────────────────────▶│          closure       │
+                                          └───────┬────────────────┘
+                                                  │ entailments + derivations
+                                          ┌───────▼────────────────┐
+                                          │ orchestrator (abduction)│
+                                          │ rank · prune · ask      │
+                                          └───────┬────────────────┘
+                                    decision.json │ (names its inputs)
+                        ┌─────────────────────────┴──────────┐
+                        ▼                                    ▼
+              artifacts in git                     projection in Postgres
+              (replay, audit)                      (operators, dashboards)
+```
+
+## 2. Four principles, each with a test
+
+| Principle | The test that fails if it is violated |
+|---|---|
+| **Reasoning is first; storage serves it** | can the store be replaced without editing a rule? |
+| **One matcher, two directions** | does a question ever ask for what forward evaluation cannot produce? |
+| **Documents first, rows second** | does every row the dashboard shows have a document it came from? |
+| **A judgement is claims and falsifiers** | can a claim that was never evaluated report as `unproven` rather than pass? |
+
+Two more govern how components are chosen rather than how they behave:
+
+- **Linkage by coupling times frequency** — per-activation work is in-process and
+  direct; coarse or hazardous work crosses a process boundary, where the boundary
+  is a feature.
+- **Nothing in the verdict path calls a model** — the LLM senses and proposes; the
+  engine decides.
+
+## 3. The domain model
+
+Nine things exist. Everything else is a view of these.
+
+| Entity | What it is | Identity | Lives in |
+|---|---|---|---|
+| **Bundle** | a signed pack: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
+| **Ontology** | the layered statement of what is known: shape, conventions, priors, exemptions | content hash | inside a bundle |
+| **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a bundle |
+| **Fact** | `subject, predicate, value`, with confidence and a source | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
+| **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, premises)` | decision trace, Postgres |
+| **Hypothesis** | a candidate explanation, with a prior and its claims | `id` within a case | case `pack/hypotheses.json` |
+| **Constraint** | an elimination or support rule aimed at one hypothesis | `id` within a case | case `pack/constraints.json` |
+| **Question** | a missing fact that would discriminate, with a slot and its cost | `id` within a case | opened by the engine |
+| **Decision** | the verdict, its reasons, checks, explanations, ranking and trace | `hash(inputs)` | `.facty/reviews/`, Postgres |
+
+Two more structures are compositions rather than entities:
+
+- **Case** — a branch plus a directory: a pack, accumulated facts, opened
+  questions, and the decisions reached. A case is a branch in git (ADR-0019).
+- **Tree** — goal → opportunities → solutions → experiments. Intent, stated by a
+  person, outliving any single case.
+
+The relations that matter:
+
+```
+Bundle ──contains──▶ Ontology, Rule
+Bundle ──loaded as──▶ Case ──accumulates──▶ Fact
+Fact, Rule ──evaluated by──▶ Derivation ──supports──▶ Hypothesis
+Constraint ──eliminates──▶ Hypothesis
+Rule ──raises──▶ Hypothesis ──needs──▶ Question ──answered by──▶ Fact
+Hypothesis, Derivation, Question ──summarised by──▶ Decision
+Experiment ──passes when──▶ Decision(verdict)   (the tree's pass signal)
+```
+
+## 4. The schemas
+
+### 4.1 Artifacts: JSON, canonical, signed or hashed
+
+A fact keeps absence honest: a field that is not there was not stated.
+
+```json
+{ "id": "f-8c1…", "type": "measure",
+  "subject": "crates/facty-gate/src/sense.rs#post",
+  "predicate": "cyclomatic", "value": 12,
+  "confidence": 1.0, "source": "codemetrics 0.13.0" }
+```
+
+A rule is an atom list on each side, with variables marked, and no function
+symbols — that is what makes closure terminate.
+
+```json
+{ "id": "r-complex-untested", "salience": 20,
+  "when": [ {"subject": "?f", "predicate": "cyclomatic", "op": "above", "var": "T"},
+            {"subject": "?f", "predicate": "tested", "value": false} ],
+  "then": [ {"subject": "?f", "predicate": "risk", "value": "high"} ] }
+```
+
+`op` and `T` are the two things the current vocabulary lacks: a comparison, and a
+threshold sourced from the ontology rather than a constant. See §10.
+
+A decision is the audit trail: it names the verdict, what it counted, what it
+excluded, and every derivation behind it.
+
+```json
+{ "verdict": "pass", "reasons": [], "checks": [ … ],
+  "ranking": [ {"hypothesis": "h-1", "status": "survived", "score": 0.82} ],
+  "explanations": [ {"claim": "c-3", "why": "exempt: docs/**"} ],
+  "trace": [ {"fact": "f-…", "rule": "r-…", "via": ["f-…"]} ],
+  "indexKey": "sha256:…", "head": "…" }
+```
+
+### 4.2 Relational: Postgres is the operator's view
+
+One rule governs the whole schema: **documents are written first, rows are
+projected, and a row that has no document is a bug.** The projection carries an
+`index_key` and a `source_digest` on every derived row so a screen can say how
+stale it is.
+
+| Table | Purpose | Native features that earn their keep |
+|---|---|---|
+| `tree_nodes` | goal / opportunity / solution / experiment | `ltree` path, so "everything under this problem" is one `<@` |
+| `judgement_frames` | one row per claim, slots per falsifier | `hstore` slots + GIN, so a new slot is not a migration |
+| `facts` | the index, queryable | `(subject, predicate)` btree, GIN on predicate, typed value columns |
+| `rules` | the rule AST | `jsonb` + GIN, so "which rules mention predicate X" is containment |
+| `derivations` | `fact, rule, via text[]` | GIN on `via`, so corroboration is one query |
+| `hypotheses`, `questions` | live abductive state | plain columns; slots are data |
+| `decisions` | verdicts, with `index_key` and `head` | `jsonb` for reasons and checks |
+| `sensors` | which analyser produced which numbers | `(name, version)`, keyed into `facts.source` |
+| `index_keys` | one row per built index: key, counts, census | the census makes "measured and clean" distinguishable from "not measured" |
+
+Recursive CTEs are the explainability device: a closure query over `facts` and
+`derivations` reads as a proof, and a reviewer can follow it without running the
+engine. The database computes *views* of reasoning; it never computes the verdict.
+
+## 5. The engine
+
+One matcher, three modes, one semantics:
+
+```rust
+trait Matcher {                       // names are roles; the interface is the contract
+    fn assert(&mut self, facts: &[Atom]) -> Result<()>;
+    fn retract(&mut self, facts: &[Atom]) -> Result<()>;
+    fn forward(&mut self, budget: Budget) -> Result<Vec<Activation>>;   // discovery
+    fn backward(&self, goal: &Atom) -> Result<Vec<Gap>>;                // grounding
+    fn closure(&mut self, relation: &Predicate) -> Result<Vec<Atom>>;   // recursion
+    fn derivations(&self) -> &[Derivation];
+}
+```
+
+Two indexes are built from one rule AST at load: forward, keyed by predicate
+appearing in a `when`; backward, keyed by predicate concluded in a `then`. The
+orchestrator drives; it is neither forward-first nor backward-first.
+
+The abduction cycle, which is the whole of the orchestrator:
+
+```
+1 propose    forward: which hypotheses do the current facts raise?
+2 prune      guard: which are eliminated by a constraint that matched?
+3 ground     backward: for each survivor, what is missing that would settle it?
+4 select     which cheapest set of questions separates the survivors?
+5 ask        a person, a sensor, or a model fills a slot
+6 repeat     the answers are asserted; return to 1 until no question is worth its cost
+7 verdict    survivors, ranked, with the derivation that put each one there
+```
+
+Every cycle appends derivations, so the trace is the history of the loop rather
+than a reconstruction after it, and `why` is a backward walk computed on demand.
+
+**Naive first.** No memories, no delta propagation, re-derivation per turn. If a
+measurement demands more, the order is predicate indexes, then semi-naive deltas
+in `closure`, then memories with retraction. The interface never changes, so a
+strategy change is never an interface change (ADR-0028).
+
+## 6. The index and its lifecycle
+
+The index is a **cache**, never a store:
+
+```
+key = sha256( tree ⊕ ontology ⊕ rules ⊕ pack identities )
+
+build(key):   sensors + artifacts + git metadata ──▶ facts
+              facts + rules ──▶ entailments + derivations
+              write a census fact: what was measured, by which sensor version
+
+read(key):    memory (session) → disk (.facty/index/<key>/) → rebuild
+write:        disk, plus the Postgres projection for operators
+invalidate:   the key changes, or nothing
+```
+
+The key is coarse on purpose. Tracking which row invalidates which entailment is
+the version of this that produces a stale verdict without saying so; a rebuild
+costs seconds and a wrong verdict costs trust.
+
+The **census fact** is load-bearing at scale. A missing relation must read as "not
+measured", never as "absent", or the engine will reason confidently from silence.
+
+## 7. Boundaries, and what crosses them
+
+| Component | Owns | Boundary | What crosses |
+|---|---|---|---|
+| **sensors** | measurement | in-process library | facts, with the tool and version named |
+| **sensing** | reading ambiguous text | HTTP to one provider | typed proposals, cached by prompt hash, logged per call |
+| **engine** | entailment and the verdict | in-process, no network, no clock | entailments and derivations |
+| **store** | artifacts | filesystem and `git` subprocess | documents |
+| **projection** | operator queries | Postgres | rows, always derived |
+| **surfaces** | CLI, MCP, dashboard | MCP over stdio; HTTP for the dashboard | the same ops table on every surface |
+| **harness** | the model's tool loop | process boundary, `MCP` plus hooks | operations in, structured results out |
+
+One declaration drives three surfaces: an operation is declared once and rendered
+as a CLI path, an MCP tool, and a dashboard action, so they cannot disagree about
+what an operation is.
+
+## 8. Flows
+
+**Gate a changeset.** Parse the diff → sensors measure it → load the pack and the
+index → forward to entailments → guard for eliminations and exemptions → rank →
+decision document, naming `head` and `indexKey` → project to Postgres → comment.
+
+**Run a slice.** Tree names the experiment and its pass signal → engine derives the
+spec → a harness works in a worktree → tests decide, then the gate does → the
+attempt records its verdict → a branch and a decision, never a merge.
+
+**Operate the dashboard.** A person reads rows → a person edits an intent node →
+the artifact is written first → `sync` projects it → the index key changes → the
+next decision reads the new ontology.
+
+**Index a repository.** Sensors measure every file and symbol → facts land with
+`path#symbol` subjects → rules derive closures (imports, call graphs, test
+reachability) → the census records coverage → the index is keyed and cached, and a
+second run is a rebuild or a hit, never a guess.
+
+## 9. Invariants and their enforcement
+
+| Invariant | Enforced by |
+|---|---|
+| A verdict is deterministic | no clock, no randomness, no network in the engine; one total order on the agenda; a purity test |
+| One matcher, so two directions cannot disagree | one rule AST, two indexes, one trait |
+| Termination | triples only; no function symbols; finite constants |
+| Absence is not zero | typed documents with optional fields; a decode test per artifact |
+| A row has a document | a reconciler test: every projected row resolves to an artifact |
+| Relevance is calibrated, not asserted | priors carry a rate, a sample and a source; `problems()` rejects a rate without a sample |
+| A model never decides | the engine has no HTTP client; a purity test proves it |
+| Spend is visible and bounded | every model call is logged; an operation declares whether it spends; a per-session cap |
+
+## 10. Why the whole is more than the sum
+
+Three compounds, each worth more than the parts used to make it:
+
+**Derivation rows × `ltree` × recursive CTEs = explainability you can read in a
+query.** The structure of the database and the structure of the argument are the
+same object. That is the hylomorphic property: a reviewer who can read SQL can read
+the reasoning, and the engine's correctness is checkable by inspection rather than
+by testimony.
+
+**An index key × documents = replay.** Because entailments are a function of
+inputs that are themselves documents, any verdict can be re-derived exactly, and
+the cost is a rebuild rather than a re-run of a model. Replay is not a feature added
+to the audit trail; it is a consequence of where the state lives.
+
+**One rule set × several sensors × one ops table = one semantics everywhere.** The
+same rules judge a pull request, index a repository and answer an operator's
+question, because there is one fact shape and one matcher. Adding a sensor adds a
+domain, not a subsystem.
+
+Two things this design deliberately does *not* add, because each would split the
+semantics: a second store that can answer without documents, and a second matcher
+for the backward direction.
+
+## 11. Deliberately deferred
+
+| Deferred | Why it is safe to defer | What would force it |
+|---|---|---|
+| Incremental matching (memories, retraction) | naive re-derivation is deterministic and adequate at case scale | a code index where a cycle exceeds the test loop's budget |
+| Semi-naive deltas in `closure` | recursion length is modest today | import or call-graph closure over a large tree |
+| Constraint solving for test selection | greedy selection is within a log factor | large hypothesis sets with expensive tests |
+| Thresholds as data, and an `above` operator | thresholds are two constants today; complexity reaches no rule | any domain adding a measured quantity (ADR-0028 note) |
+| Embeddings for retrieval | lexical matching covers current evidence | messy corpora where similarity beats keywords |
+| Aggregation inside recursion | reducers are staged outside the recursive term | rules that need a fixpoint over an aggregate |
+
+## 12. What "sound" means here
+
+A design is sound if each part fails in a way the system can name. The failure
+modes are enumerated rather than prevented:
+
+- a sensor is missing → the census says so, and rules see coverage rather than
+  silence;
+- a rule is wrong → the derivation names it, and a fixture can replay it;
+- a projection is stale → the row carries its key and digest, and the page says
+  which;
+- an index is stale → the key changed, so a rebuild is automatic;
+- a claim was never read → `unproven`, never a pass.
+
+That list is the actual claim of the architecture. Every one of them is a place
+where the system reports its own ignorance instead of closing the gap with a
+guess, which is the property that lets a person trust a verdict they did not read.
