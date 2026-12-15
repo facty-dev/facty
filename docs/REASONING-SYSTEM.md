@@ -455,6 +455,49 @@ and may never label a neighbour.
 comparing are the diff, the comment and the decision — many per case, each with its own
 outcome. The index is built over work products, and §4.3's spans are extracted from them.
 
+### 5.3 The tree is the same machinery, one level up
+
+The triple diamond's second half is convergence, and convergence is a selection among
+survivors. Read the intent tree through the operations this document already defines and
+it is not a separate system:
+
+| Diamond | Divergence | Convergence | The operation |
+|---|---|---|---|
+| discovery | problems, opportunities | which ones to pursue | preponderance over stated and measured evidence |
+| definition | solutions, bets | the bet | a claim with a pass signal that could fail |
+| delivery | candidate slices | which slices now | ordering by cost and information gained |
+
+An experiment is a falsifier for a bet. A slice is the cheapest test that separates the
+surviving bets. The pass signal is the decision a test produced — which is why it is
+measured on a verdict rather than asserted in prose. And prioritisation orders the queue
+and never decides the question, in exactly the sense of §5.1: a WSJF score says what to
+work on next, and the experiment says whether it was right.
+
+Two existing facts already encode the hierarchy. `goal-create` and `opportunity-create`
+are the only operations the model may not call, because intent enters from a person: the
+top of the thesis is *stated*, and what hangs below it is tested. And a problem with no
+evidence attached reads `unproven` on every surface, which is the same rule as ADR-0024,
+applied to a claim about a market instead of a claim about a diff.
+
+**Three things this needs before the analogy is sound.**
+
+*A failed experiment falsifies a bet only if the bet predicted the failure.* A bet recorded
+as "this will work" is falsified by a failed slice; one recorded as "this is worth trying"
+cannot be falsified at all and reads `unproven` forever. The pass signal has to be a
+statement that could fail, which is a requirement on the tree's artifact rather than on
+the engine.
+
+*Slices of one bet are not independent corroboration.* They share the ontology's
+assumptions, so three successes are one assumption tested three ways, not three sources
+agreeing. Deduplication at this level is by assumption overlap, not text similarity — the
+corroboration rule from ADR-0034 applied honestly, where the temptation to double-count is
+strongest.
+
+*The tree must record the roads not taken.* Priority ordering funds a node, and funding a
+node raises its evidence, so a tree that remembers only what it pursued will read its own
+choices back as confirmation. An abandoned branch with a reason, committed next to the one
+that survived, is what keeps the thesis from eating its tail.
+
 ## 6. The index and its lifecycle
 
 The index is a **cache**, never a store:
