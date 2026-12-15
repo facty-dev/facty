@@ -158,6 +158,16 @@ expression: value
     {
       "idempotencyKey": "",
       "licence": "pack:review-gate",
+      "params": {
+        "label": "facty:ready"
+      },
+      "reason": "so the review queue shows the verdict `ready` without opening the comment",
+      "target": "",
+      "verb": "add_label"
+    },
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
       "reason": "no claim fired, so the change is eligible to merge under the policy in force",
       "target": "",
       "verb": "recommend_merge"

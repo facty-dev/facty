@@ -17,6 +17,7 @@
 pub mod interview;
 pub mod judgment;
 pub mod observe;
+pub mod order;
 pub mod pmat;
 pub mod propose;
 pub mod reasons;

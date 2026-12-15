@@ -548,6 +548,23 @@ pub fn verdict_of(findings: &[Finding], policy: &DispositionPolicy) -> &'static 
     if ask { "unproven" } else { "ready" }
 }
 
+/// The one layer in force today.
+///
+/// A pack's licence travels with its rules, which is why the capability to comment
+/// on a pull request is in the pack rather than in a policy: speaking is how the gate
+/// speaks. The name is fixed until a signed bundle states its own (stage 3), and
+/// naming it here rather than at each call site is what keeps the string from
+/// drifting into three spellings.
+pub const PACK_LICENCE: &str = "pack:review-gate";
+
+/// Every layer whose licence an order may claim, for the executor to check against.
+///
+/// One, until layers carry provenance and status. A caller that holds more says so;
+/// the executor is written for the set, not for the one.
+pub fn licences() -> Vec<String> {
+    vec![PACK_LICENCE.to_string()]
+}
+
 /// Fill the target on every element of the order, and the key that makes the
 /// element idempotent for it.
 ///
@@ -695,7 +712,7 @@ fn credibility(facts: &[facty_model::Fact]) -> Vec<Credibility> {
 /// opinion. Nothing is performed here — an executor outside the engine does that
 /// (ADR-0036 §1).
 fn order_for(verdict: &str, reasons: &[String]) -> Vec<OrderElement> {
-    let licence = "pack:review-gate".to_string();
+    let licence = PACK_LICENCE.to_string();
     let comment_reason = match verdict {
         "blocked" => format!(
             "{} claim(s) did not hold; the comment names the evidence and the remedy",
@@ -712,6 +729,20 @@ fn order_for(verdict: &str, reasons: &[String]) -> Vec<OrderElement> {
         licence: licence.clone(),
         ..Default::default()
     }];
+    // The label is how the review queue says what a verdict was without a reader
+    // opening the comment. A pack may set one: speaking to the pull request is how
+    // the gate speaks.
+    order.push(OrderElement {
+        verb: "add_label".into(),
+        params: [("label".to_string(), format!("facty:{verdict}"))]
+            .into_iter()
+            .collect(),
+        reason: format!(
+            "so the review queue shows the verdict `{verdict}` without opening the comment"
+        ),
+        licence: licence.clone(),
+        ..Default::default()
+    });
     // A pack may always conclude that a merge is recommended; only a policy layer
     // may license the merge itself, and that is not a pack's to grant.
     if verdict != "blocked" && verdict != "unproven" {
@@ -855,10 +886,10 @@ mod tests {
         }
     }
 
-    fn decision(verdict: &str, checks: Vec<Check>, reasons: Vec<String>) -> Decision {
+    /// A decision with its sections filled the way the gate fills them. No verdict
+    /// and no reasons are passed: they are what the findings oblige, not an input.
+    fn decision(checks: Vec<Check>) -> Decision {
         let mut decision = Decision {
-            verdict: verdict.into(),
-            reasons,
             checks,
             ..Default::default()
         };
@@ -869,7 +900,7 @@ mod tests {
 
     #[test]
     fn a_decision_carries_all_ten_sections_even_when_they_are_empty() {
-        let decision = decision("ready", Vec::new(), Vec::new());
+        let decision = decision(Vec::new());
         let sections = decision.sections();
         assert_eq!(sections.len(), 10);
         let keys: Vec<&str> = sections.iter().map(|s| s.key).collect();
@@ -883,11 +914,7 @@ mod tests {
 
     #[test]
     fn a_held_claim_reads_as_a_positive_statement_and_names_its_falsifier() {
-        let decision = decision(
-            "ready",
-            vec![check("hollow-test", false, true, "1 test file(s)")],
-            Vec::new(),
-        );
+        let decision = decision(vec![check("hollow-test", false, true, "1 test file(s)")]);
         assert_eq!(decision.issues.len(), 1);
         assert_eq!(decision.issues[0].claim, "Tests have real assertions");
         assert_eq!(decision.issues[0].outcome, "held");
@@ -897,47 +924,54 @@ mod tests {
 
     #[test]
     fn an_unevaluated_claim_is_not_a_pass() {
-        let decision = decision(
-            "unproven",
-            vec![check("description-mismatch", false, false, "not evaluated")],
-            Vec::new(),
-        );
+        let decision = decision(vec![check(
+            "description-mismatch",
+            false,
+            false,
+            "not evaluated",
+        )]);
         assert_eq!(decision.issues[0].outcome, "not evaluated");
         assert_eq!(decision.analysis[0].result, "not evaluated");
         // and the order withholds the merge
-        let verbs: Vec<&str> = decision.order.iter().map(|o| o.verb.as_str()).collect();
-        assert_eq!(verbs, vec!["comment"]);
+        assert!(
+            !decision
+                .order
+                .iter()
+                .any(|element| element.verb == "recommend_merge"),
+            "an unevaluated claim recommends nothing"
+        );
     }
 
     #[test]
     fn a_pass_recommends_a_merge_and_a_block_does_not() {
-        let pass = decision("ready", Vec::new(), Vec::new());
+        let pass = decision(Vec::new());
+        // Comment first, then the label, then the statement: the record is on the
+        // pull request before anything else says it is, which is the ordering
+        // ADR-0036 §5 declares and the executor is handed in that order.
         assert_eq!(
             pass.order
                 .iter()
                 .map(|o| o.verb.as_str())
                 .collect::<Vec<_>>(),
-            vec!["comment", "recommend_merge"]
+            vec!["comment", "add_label", "recommend_merge"]
         );
-        let block = decision(
-            "blocked",
-            vec![check("hollow-test", true, true, "0 assertion call(s)")],
-            vec!["hollow-test".into()],
-        );
+        let block = decision(vec![check(
+            "hollow-test",
+            true,
+            true,
+            "0 assertion call(s)",
+        )]);
+        let verbs: Vec<&str> = block.order.iter().map(|o| o.verb.as_str()).collect();
         assert_eq!(
-            block
-                .order
-                .iter()
-                .map(|o| o.verb.as_str())
-                .collect::<Vec<_>>(),
-            vec!["comment"],
+            verbs,
+            vec!["comment", "add_label"],
             "a pack may recommend a merge, never conclude one, and never on a failed claim"
         );
     }
 
     #[test]
     fn a_finding_cites_its_fact_and_the_source_it_came_from() {
-        let decision = decision("ready", Vec::new(), Vec::new());
+        let decision = decision(Vec::new());
         assert_eq!(decision.findings[0].fact, "diff:changeset:assertion_calls");
         assert_eq!(decision.findings[0].source, "diff");
         assert!(
@@ -1049,7 +1083,7 @@ mod tests {
 
     #[test]
     fn binding_a_target_makes_an_element_idempotent_for_it() {
-        let mut decision = decision("ready", Vec::new(), Vec::new());
+        let mut decision = decision(Vec::new());
         bind_target(&mut decision, "facty-dev/facty#51");
         assert_eq!(decision.order[0].target, "facty-dev/facty#51");
         assert_eq!(decision.order[0].idempotency_key.len(), 64);

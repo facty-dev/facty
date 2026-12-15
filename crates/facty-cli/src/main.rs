@@ -4,6 +4,7 @@
 //! merged history, sign packs, replay any decision. The engine never calls a
 //! model; sensing is pinned to a cache so a verdict replays byte for byte.
 
+mod act;
 mod adopt;
 mod calibrate;
 mod hook;
@@ -1841,13 +1842,36 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
 
     println!("{}", render_review(&decision, Some(&record)));
 
-    if comment {
-        forge.comment(&repo, number, &render_review(&decision, Some(&record)))?;
-        eprintln!("commented on {repo}#{number}");
-    }
-    if label {
-        forge.label(&repo, number, &decision.verdict)?;
-        eprintln!("labelled {repo}#{number} facty:{}", decision.verdict);
+    if comment || label {
+        // What follows from the verdict is in `decision.order`; what this run was
+        // asked to do about it is the two flags. The executor checks the licence, the
+        // key and the log, so a second run over the same head reports `skipped`
+        // rather than posting again.
+        let body = render_review(&decision, Some(&record));
+        let records = act::carry_out(
+            &decision.order,
+            &facty_gate::judgment::licences(),
+            act::Asked { comment, label },
+            &forge,
+            &record,
+            &body,
+            &jiff::Timestamp::now().to_string(),
+        );
+        let said = act::render(&records);
+        if !said.is_empty() {
+            eprintln!("{said}");
+        }
+        if let Some(unperformed) = records.iter().find(|record| {
+            matches!(
+                record.outcome,
+                facty_gate::order::Outcome::Failed | facty_gate::order::Outcome::Blocked
+            )
+        }) {
+            // A blocked element is a licence the order does not hold, and a failed
+            // one is the forge's answer. Either way the run did not do what it said,
+            // so it exits non-zero rather than claiming success.
+            anyhow::bail!("the order could not be carried out: {}", unperformed.detail);
+        }
     }
     if merge {
         // Two gates, both mechanical: the repo has opted in, and the

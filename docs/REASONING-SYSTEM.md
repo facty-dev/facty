@@ -341,6 +341,26 @@ recorded rather than absorbed.
 | `order[].target`, `order[].idempotencyKey` | empty until `bind_target` names the pull request | the gate judges a changeset and does not know which forge asked |
 | an exemption has no section | rendered inside `verdict`, saying it explains and does not decide | ADR-0035 has no section for it, and inventing one would make it look like a ground |
 | three renderings | two: comment and CLI | the dashboard page is stage 11 |
+| `order` derived then performed | the executor is `facty-gate/src/order.rs`, reached through an `Actions` trait | the decision stays pure; the side effect lives at the edge, in `facty-cli/src/act.rs` |
+
+**The executor (stage 2).** `order::execute` takes the action set, the layers in force, an
+`Actions` implementor, a completion log and the body a comment speaks, and returns one
+record per element. It checks the licence against the *verb* before it touches anything, so
+a pack that concludes `merge` is refused rather than obeyed; it refuses an element with no
+idempotency key, because an action that cannot be repeated safely must not be repeated; and
+a failure carries a severity without retracting the other elements.
+
+The log is `order.jsonl` beside the review record, one line per element, keyed by
+`idempotencyKey`. That is what makes two CI runs over one head post one comment: the second
+run reads the log and reports `already done`. It is a log rather than a forge query on
+purpose — the executor's memory is a file it owns, and asking GitHub whether it has seen a
+body before would make idempotency depend on an API's paging.
+
+Two things the ADR declares are still only declared: **exclusions** (`merge` ⊕ `close`,
+`mark_draft` ⊕ `mark_ready`) are not yet checked, because no verb that could conflict is
+derived until a policy licenses a merge; and `merge` itself stays outside the executor, in
+`gate-pr --merge` behind `.facty/auto-merge.json`, until stage 12 turns that file into a
+policy layer.
 
 Two things about `analysis` were learned by reading a real verdict, and they are
 the reason stage 0 exists. It must name the condition, not the failure — *Tests

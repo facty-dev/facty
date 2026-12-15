@@ -109,6 +109,16 @@ expression: value
       "reason": "1 claim(s) did not hold; the comment names the evidence and the remedy",
       "target": "",
       "verb": "comment"
+    },
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
+      "params": {
+        "label": "facty:blocked"
+      },
+      "reason": "so the review queue shows the verdict `blocked` without opening the comment",
+      "target": "",
+      "verb": "add_label"
     }
   ],
   "reasons": [

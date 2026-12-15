@@ -124,6 +124,16 @@ not hold is refused rather than performed.
 
 **Retires.** The risk that actions cannot be derived without the engine acquiring side effects.
 
+**Built (2026-12-15).** `facty-gate/src/order.rs` is the executor: licence checked against
+the verb before anything is performed, no key means no action, one record per element with
+its severity. It reaches the forge through an `Actions` trait, so `facty-cli/src/act.rs` is
+the only thing that performs one. The order now derives `comment`, `add_label` and
+`recommend_merge`. Idempotency is a log (`order.jsonl` beside the review record) keyed by
+`idempotencyKey`; the exit was demonstrated across two `CompletionLog::open` calls, which is
+how two CI runs meet: the second reports `skipped: already done` and the forge sees one
+comment. Declared but not built: exclusions, and `merge` through the executor — no verb that
+could conflict is derived until a policy licenses a merge (stage 12).
+
 ## Stage 3 — layers with provenance and validation (proof of principle)
 
 **What.** ADR-0030 in code: layers carry provenance and status, resolve in authority order,
