@@ -1405,3 +1405,36 @@ blocked: the two guards that make the stage safe (`a rule that compares a simila
 rejected`, `a neighbour set containing the case under judgement is rejected`), which are
 validation over facts and need no extension. Installing the extension on the host is the
 step that unblocks the rest; the roadmap's stage 9 is where it resumes.
+
+## 2026-12-15 — `laravel-rust` 0.3.0: a test's rows are not a request's rows
+
+Read `docs/testing.md` in the crate (sections *Refreshing the database* and *Seeding the
+database*) after a feature test proved it the hard way: a `#[laravel::test]` body wrote a
+projection row, the same test then asked the running app for `/reviews`, and the page said the
+records had never been projected.
+
+What the doc says, and what we measured:
+
+```
+Each test borrows a numbered copy of that database (laravel_test_1, for example) …
+Each test runs in a transaction that's never committed, so its changes disappear when the
+test ends.
+```
+
+Measured divergence: the transaction is bound to the connection the test body resolves
+(`db::` outside a request), and a request dispatched by `app.get()` does not see its
+uncommitted rows. So **database-backed page content cannot be asserted through `app.get()` in
+this version.** What is assertable through a request is everything read from files or from the
+application's own state; what is not is anything a projection wrote.
+
+Consequences we adopted rather than worked around:
+
+- the projection is proved against real rows in `crates/facty-serve/tests/projection.rs`,
+  which calls the service functions directly — same database, same transaction, rows visible;
+- a page test asserts only the state a request *can* be in (`tests/reviews.rs`:
+  *an unprojected checkout says so instead of showing zeros*), which is also the state a page
+  is in before anyone runs `cargo xtask serve sync`;
+- no test asserts a count that a request would have to read from a table. A future version
+  that shares the connection between the test body and the request would make those
+  assertions possible; until then, writing one would be writing a test that fails for a
+  reason unrelated to the code.

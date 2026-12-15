@@ -365,8 +365,10 @@ executor's log, because an operator checks that rather than the recommendation.
 The ontology page shows the layer stack — who read what, where, and who accepted it — and the
 disposition policy, and reads its shape from `resolved()` rather than the raw fields.
 
-What this stage still owes: the Postgres projection of sections and findings, and the tree
-browser as a screen.
+The tree browser is the Strategy screen, which is where it always was: the tree with nesting,
+statuses, the stage rail and an `unproven` problem marked as such. What this stage still owed
+was the Postgres projection of sections and findings, and a watermark that makes a stale
+projection say so.
 
 **The inbox screen (2026-12-15).** `/inbox` lists the questions the gate could not answer, each
 with what would settle it, and two writes behind it: answer (`the claim holds` / `it does not`,
@@ -375,6 +377,21 @@ with what you saw and your name) and decline (with a reason). Both go through th
 question stays on the page as a record rather than a request. Reading the rendered page found two
 faults: the falsifier was printed twice — in the question and again beneath it — and a settled
 question still asked what it would take, in the present tense, months after the answer.
+
+**The projection, and a watermark that is a digest (2026-12-15).** `judgement_sections`,
+`judgement_lines` and `judgement_findings` hold the document as rows, which buys the two
+questions one record cannot answer: which *kind* of finding the gate keeps making — the ratio a
+disposition policy is argued from — and which of the ten sections ever comes out empty. Both are
+tables on `/reviews`, beside the claim ledger.
+
+`projection_syncs` holds a digest of the artifacts each projection was derived from, and the
+watermark compares it with what is on disk now. A digest rather than a clock: a hand-edited
+`strategy/tree.json` that parses to the same nodes is still a tree the projection has not seen,
+and a re-review that changed nothing is not behind. A projection that never ran and one that is
+behind are different sentences, and neither renders as a table of zeros: a page with records and
+no rows says they have never been projected. The report appears where the question is asked —
+`cargo xtask serve sync` prints both projections' state — and deliberately not on `/strategy`,
+which reads the artifact and never the rows.
 
 **The policy page (2026-12-15).** `/policy` states the four kinds of rule the gate enforces:
 what a finding becomes (the dispositions, each marked as stated by this document or in force by
