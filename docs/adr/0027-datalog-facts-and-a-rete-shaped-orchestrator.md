@@ -111,7 +111,9 @@ record; the view it named is replaced here),
 [ADR-0021](0021-orchestration-schema-postgres.md) (the relational projection),
 [ADR-0024](0024-a-judgement-is-claims-and-falsifiers.md) (claims and falsifiers),
 [ADR-0018](0018-harness-invoked-verification.md) (verification between turns),
-[ADR-0026](0026-facty-coordinates-the-model-is-a-client.md) (the model as a client).
+[ADR-0026](0026-facty-coordinates-the-model-is-a-client.md) (the model as a client),
+[ADR-0028](0028-engine-internals-one-matcher-three-modes.md) (the matcher interface
+and the three modes).
 
 ## Revision History
 
