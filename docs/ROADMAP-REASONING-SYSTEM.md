@@ -352,6 +352,10 @@ take 3 or 4 — not both. Finishing two stages with their exit criteria met beat
   `docs/research/deps-log.md`, and prefer the one already in the workspace;
 - a test fails for reasons that predate the stage — record it, do not paper over it.
 
+**Branch.** All of this lands on `feat/reasoning-system`, so the work can be reviewed as one
+change set. Do not merge it, do not push it, and do not branch per stage — a stage that needs
+its own branch has been cut wrong.
+
 **Guardrails.** Commit as you go, one commit per coherent step, message naming the stage. Do
 not merge anything; merging is a person's decision. Do not push. Do not edit `AGENTS.md`'s
 rules, `docs/adr/`, `docs/prd/` or `docs/discovery/` — those are decisions, and this plan is
