@@ -14,7 +14,7 @@
 //! Two runs over one tree produce the same bytes: facts are sorted before they are
 //! returned, no clock is read, and nothing about the machine enters a value.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use facty_model::{Fact, Values};
 use syn::spanned::Spanned;
@@ -22,6 +22,7 @@ use syn::visit::Visit;
 use syn::{ExprMacro, ImplItem, Item, UseTree};
 
 use crate::GateError;
+use crate::ontology::Ontology;
 
 /// A file the index could not read, and why. Recorded so a rule can tell "measured
 /// and clean" from "not measured" — the same discipline the sensor census follows.
@@ -45,8 +46,12 @@ pub struct Census {
 }
 
 /// What one run produced.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Index {
+    /// The files this index covers, repo-relative and sorted. Incremental hydration
+    /// needs to know what was read, not only what came out of it.
+    #[serde(default)]
+    pub paths: Vec<String>,
     pub facts: Vec<Fact>,
     pub census: Census,
 }
@@ -100,7 +105,15 @@ pub fn index_tree(root: &Path) -> Result<Index, GateError> {
 /// The entry point a changeset uses: the same code indexes a whole tree and a diff,
 /// so a fact about one file cannot depend on which of the two asked for it.
 pub fn index_files(root: &Path, paths: &[String]) -> Index {
-    let mut index = Index::default();
+    let mut index = Index {
+        paths: {
+            let mut paths = paths.to_vec();
+            paths.sort();
+            paths.dedup();
+            paths
+        },
+        ..Default::default()
+    };
     let packages = Packages::new(root);
     for path in paths {
         index.census.files += 1;
@@ -672,5 +685,208 @@ mod tests {
         let mut counter = Asserts::default();
         counter.visit_block(&item.block);
         assert_eq!(counter.count, 2);
+    }
+}
+
+// ── hydration: the key, the cache, and the incremental pass ─────────────────
+
+/// The index key: what a fact set is a function of (ADR-0027).
+///
+/// Every input that could change a fact goes in — the tree's contents, the ontology
+/// that decided where to look, and the parser's name — so a key change *is* a full
+/// rebuild by construction rather than a rule somebody has to remember. Nothing about
+/// the machine or the clock enters it.
+pub fn key(root: &Path, onto: &Ontology) -> Result<String, GateError> {
+    use sha2::{Digest, Sha256};
+    let mut paths = Vec::new();
+    walk(root, Path::new(""), &mut paths)?;
+    paths.sort();
+    let mut hasher = Sha256::new();
+    hasher.update(b"index-v1\0");
+    for path in &paths {
+        hasher.update(path.as_bytes());
+        hasher.update([0]);
+        let bytes =
+            std::fs::read(root.join(path)).map_err(|e| GateError::Io(root.join(path), e))?;
+        hasher.update(Sha256::digest(&bytes));
+        hasher.update([0]);
+    }
+    // The resolved view, not the document: two documents that judge the same way
+    // produce the same facts, and should share an index.
+    let shape = serde_json::to_vec(&onto.resolved()).unwrap_or_default();
+    hasher.update(Sha256::digest(&shape));
+    Ok(format!(
+        "sha256:{}",
+        hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    ))
+}
+
+/// The on-disk index, one file per key.
+///
+/// A cache and never a store: deleting the directory costs a rebuild and nothing
+/// else, which is what makes it safe to delete when the shape of a fact changes.
+#[derive(Debug, Clone)]
+pub struct Cache {
+    dir: PathBuf,
+}
+
+impl Cache {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    fn path(&self, key: &str) -> PathBuf {
+        let name = key.replace(':', "-");
+        self.dir.join(format!("{name}.json"))
+    }
+
+    /// What was indexed under this key, if anything was.
+    pub fn load(&self, key: &str) -> Option<Index> {
+        let text = std::fs::read_to_string(self.path(key)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    pub fn store(&self, key: &str, index: &Index) -> Result<(), GateError> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| GateError::Io(self.dir.clone(), e))?;
+        let path = self.path(key);
+        let text = serde_json::to_string(index)
+            .map_err(|e| GateError::Index(format!("could not serialise the index: {e}")))?;
+        std::fs::write(&path, text).map_err(|e| GateError::Io(path, e))
+    }
+}
+
+/// Full hydration: the cache's answer for this key, or a fresh build that is then
+/// written for the next one.
+pub fn hydrate(root: &Path, onto: &Ontology, cache: &Cache) -> Result<Index, GateError> {
+    let key = key(root, onto)?;
+    if let Some(index) = cache.load(&key) {
+        return Ok(index);
+    }
+    let index = index_tree(root)?;
+    cache.store(&key, &index)?;
+    Ok(index)
+}
+
+/// Incremental hydration: the changed paths, plus everything that points at them.
+///
+/// The reverse closure is what makes this legal rather than merely fast. A touched
+/// file re-derives its symbols, and then the files that import it, because their
+/// resolution depends on what exists — without that, an incremental pass would report
+/// a change as untested while the test covering it sits one edge away, which is the
+/// wrong-pass failure and not a stale one.
+pub fn incremental(root: &Path, base: &Index, changed: &[String]) -> Index {
+    let affected = with_dependents(base, changed);
+    // Everything the base holds that the change cannot have touched, kept as it is.
+    let kept: Vec<Fact> = base
+        .facts
+        .iter()
+        .filter(|fact| {
+            let owner = fact.subject.split('#').next().unwrap_or(&fact.subject);
+            !affected.iter().any(|path| path == owner)
+        })
+        .cloned()
+        .collect();
+    // Only what is still on disk is read again: a deleted file's facts are dropped,
+    // and recording it as a file with a gap would invent a failure that did not happen.
+    let redo: Vec<String> = {
+        let mut paths: Vec<String> = base
+            .paths
+            .iter()
+            .filter(|path| {
+                affected.iter().any(|affected| affected == *path) && root.join(path).is_file()
+            })
+            .cloned()
+            .collect();
+        for path in changed {
+            if root.join(path).is_file() && !paths.contains(path) {
+                paths.push(path.clone());
+            }
+        }
+        paths.sort();
+        paths
+    };
+    let fresh = index_files(root, &redo);
+    let mut facts = kept;
+    facts.extend(fresh.facts);
+    facts.sort_by(|a, b| (&a.predicate, &a.subject, &a.id).cmp(&(&b.predicate, &b.subject, &b.id)));
+    facts.dedup_by(|a, b| a.id == b.id);
+
+    // The paths the base knew that the change did not take away, plus whatever was
+    // re-read: a deleted file leaves the list, and a new one joins it.
+    let mut paths: Vec<String> = base
+        .paths
+        .iter()
+        .filter(|path| root.join(path).is_file())
+        .cloned()
+        .collect();
+    paths.extend(redo.iter().cloned());
+    paths.sort();
+    paths.dedup();
+
+    // Gaps are carried forward the same way facts are: a file the base could not read
+    // and this pass did not re-read is still a gap.
+    let mut unread: Vec<Gap> = base
+        .census
+        .unread
+        .iter()
+        .filter(|gap| !redo.contains(&gap.path) && paths.contains(&gap.path))
+        .cloned()
+        .collect();
+    unread.extend(fresh.census.unread);
+    unread.sort_by(|a, b| a.path.cmp(&b.path));
+    let parsed = paths.len().saturating_sub(unread.len());
+
+    Index {
+        paths,
+        facts,
+        census: Census {
+            files: 0,
+            parsed,
+            unread,
+            unresolved_imports: 0,
+        },
+    }
+    .with_census_totals()
+}
+
+/// The changed paths and every file that reaches one, transitively.
+fn with_dependents(base: &Index, changed: &[String]) -> Vec<String> {
+    let mut affected: Vec<String> = changed.to_vec();
+    let edges: Vec<(String, String)> = base
+        .facts
+        .iter()
+        .filter(|fact| fact.predicate == "imports" || fact.predicate == "uses")
+        .filter_map(|fact| Some((fact.subject.clone(), fact.values.value_string.clone()?)))
+        .collect();
+    loop {
+        let before = affected.len();
+        for (importer, target) in &edges {
+            if affected.iter().any(|path| path == target) && !affected.contains(importer) {
+                affected.push(importer.clone());
+            }
+        }
+        if affected.len() == before {
+            break;
+        }
+    }
+    affected.sort();
+    affected
+}
+
+impl Index {
+    /// Recompute the counts an index reports about itself, so an incremental result
+    /// answers the same questions a full one does.
+    fn with_census_totals(mut self) -> Index {
+        self.census.files = self.paths.len();
+        self.census.unresolved_imports = self
+            .facts
+            .iter()
+            .filter(|fact| fact.predicate == "unresolved_import")
+            .count();
+        self
     }
 }

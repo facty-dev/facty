@@ -176,6 +176,9 @@ enum Cmd {
         /// Write the facts here as JSON (default: stdout)
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Keep the index under this directory, keyed by the tree it read
+        #[arg(long)]
+        cache: Option<PathBuf>,
     },
     /// Calibrate the gate on a repo's own merged PRs: every block is a false rejection
     CalibratePrs {
@@ -1267,8 +1270,16 @@ fn main() -> Result<()> {
             limit,
             ratify,
         }),
-        Cmd::Index { repo, out } => {
-            let index = facty_gate::index::index_tree(&repo)?;
+        Cmd::Index { repo, out, cache } => {
+            // With a cache the second run of the same tree reads back what the first
+            // one wrote; without one it is a pure function of the tree.
+            let index = match cache {
+                Some(dir) => {
+                    let onto = Ontology::default();
+                    facty_gate::index::hydrate(&repo, &onto, &facty_gate::index::Cache::new(dir))?
+                }
+                None => facty_gate::index::index_tree(&repo)?,
+            };
             let facts = serde_json::to_string_pretty(&index.facts)?;
             match out {
                 Some(path) => std::fs::write(&path, format!("{facts}\n"))?,
@@ -2342,11 +2353,17 @@ struct GateArgs {
 /// No checkout is no index, and the rules say nothing rather than concluding from an
 /// absence nobody measured. A tree that will not walk is the same: the gate still has
 /// the patch, and a missing index is not a finding.
-fn index_facts(repo_dir: Option<&Path>) -> Vec<facty_model::Fact> {
+fn index_facts(repo_dir: Option<&Path>, onto: &Ontology) -> Vec<facty_model::Fact> {
     let Some(dir) = repo_dir else {
         return Vec::new();
     };
-    match facty_gate::index::index_tree(dir) {
+    // Keyed by the tree and the view, so a changed byte or a changed convention is a
+    // different index and a repeat is free. A cache that cannot be written is a
+    // rebuild, not an error.
+    let cache = facty_gate::index::Cache::new(dir.join(".facty/index"));
+    match facty_gate::index::hydrate(dir, onto, &cache)
+        .or_else(|_| facty_gate::index::index_tree(dir))
+    {
         Ok(index) => index.with_census(),
         Err(error) => {
             eprintln!("not indexed: {error}");
@@ -2428,7 +2445,7 @@ pub(crate) fn gate_decision(
         cache.op = "gate".into();
         Some(cache)
     };
-    let measured = index_facts(repo_dir);
+    let measured = index_facts(repo_dir, &onto);
     let decision = decide(case, &onto, sensed.as_ref(), &measured).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())
 }

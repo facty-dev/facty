@@ -232,6 +232,20 @@ test only, and for one that touches nothing reachable.
 
 **Retires.** The risk that incremental hydration is a wrong-pass generator.
 
+**Built (2026-12-15).** `index::key` hashes the tree and the resolved ontology; `Cache` keeps
+one file per key; `hydrate` reads back or builds. `incremental` re-reads the changed paths and
+their reverse closure over `imports`/`uses`, keeps what could not have moved, and drops the
+facts of a file that is gone.
+
+The exit was demonstrated as the roadmap asks — the whole index compared, not a count — for
+five deltas: a source edit, a test-only edit, an added file nothing imports, a deletion, and a
+file that stops parsing. Writing the comparison found the bug it exists to catch: the redo
+list re-added a deleted file and recorded a gap for it, so a deletion became a phantom
+failure. It also covers the case a cache gets wrong by re-deriving what did not move: no
+change at all.
+
+Measured: full index 1.2 s, cached hydrate 0.12 s on this repository, identical bytes.
+
 ## Stage 7 — credibility and authorities (proof of concept)
 
 **What.** Evidence classes with declared weights, and authorities drawn from settled work

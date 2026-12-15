@@ -53,6 +53,8 @@ use thiserror::Error;
 pub enum GateError {
     #[error("{0}: {1}")]
     Io(std::path::PathBuf, #[source] std::io::Error),
+    #[error("invalid index: {0}")]
+    Index(String),
     #[error("invalid ontology: {0}")]
     Ontology(String),
     #[error("sensed mode is not ported yet — mechanical_only reproduces the keyless gate")]

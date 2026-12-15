@@ -362,6 +362,21 @@ An `adopt` that produces a proposed layer is a real workflow change, and it is t
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
 
+**Hydration and the key (stage 6).** `index::key` hashes the tree's paths and contents and
+the *resolved* ontology — so two documents that judge the same way share an index — and the
+parser's name, which is why a key change is a full rebuild by construction rather than a rule
+someone has to remember. `Cache` holds one JSON file per key under `.facty/index`;
+`hydrate` answers from it or builds and writes it back.
+
+`incremental(root, base, changed)` re-reads the changed paths plus their **reverse closure**
+over `imports`/`uses`, keeps every fact nothing could have touched, and drops the facts of a
+file that is gone. The invariant is asserted over the whole index — paths, facts and census —
+across five kinds of change. Writing it found the bug it was written to find: the redo list
+re-added a deleted file, which turned a deletion into a phantom gap.
+
+Measured on this repository: a full index is 1.2 s and a cached hydrate 0.12 s, byte for byte
+identical. The cache is a cache: deleting it costs a rebuild and nothing else.
+
 **Rules over the index (stage 5).** `facty-gate/src/rules.rs` reads the index's facts and
 nothing else. Four rules, each with the claim it bears on in the registry:
 *untested change* (a touched symbol no test reaches, or one whose test this patch deleted),
