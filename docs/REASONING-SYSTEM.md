@@ -106,6 +106,9 @@ Two more structures are compositions rather than entities:
 - **Action** and **execution record** — the elements of an order and what became of each.
   Both live and die with the decision that ordered them, which is why they are records
   rather than entities ([ADR-0036](adr/0036-an-order-is-a-list-of-actions.md)).
+- **Turn** — one step of a session: what was asked, which operation ran, what it read and
+  wrote, and what it cost. A turn is what makes a run replayable, and it is the record the
+  `llm-calls` ledger and the harness log roll up into.
 
 The relations that matter:
 
@@ -158,6 +161,48 @@ The practical gain is that a disagreement now has a level. "This exemption is wr
 policy argument that needs a scope and a source. "This rule is wrong" is a legislative one
 that needs a signature and a version. "This goal is wrong" is constitutional, and it is not
 settled by an engine run.
+
+### 3.2 The two lifecycles, and what each state permits
+
+A slice's lifecycle is in §12.4 because it is what a person watches. Two artifacts have
+lifecycles that govern what the system may do with them, so they belong here.
+
+**A question is a gap in the evidence, and it moves through six states.**
+
+```
+            ┌──────────── declined (a person judged the cost above the value)
+            │
+open ──▶ asked ──▶ answered (a fact now fills the slot; the question records which)
+            │
+            ├──────── superseded (another answer made it moot)
+            └──────── expired    (nobody answered inside the policy's window)
+```
+
+`open` means backward evaluation produced it; `asked` means it is in an inbox or assigned to
+a sensor. Anyone may answer with a fact — a person, a sensor, or a model, and a model's answer
+arrives as an assertion, never a confidence (ADR-0031). **Only a person may decline**, because
+declining is a decision about spend rather than about truth, and it records the reason so a
+later reader knows the gap was seen and priced. `expired` is recorded rather than deleted: a
+question that nobody answered is information.
+
+**A decision moves through four states, and an overrule is itself a decision.**
+
+```
+draft ──▶ final ──▶ superseded (a later decision on a later head replaces it)
+             │
+             └────▶ overruled  (a person disagreed, and the overrule says why)
+```
+
+`draft` is being computed and is not citable. `final` is written and immutable; from then on
+it is quoted rather than edited, which is the promise in §12.3. `superseded` is ordinary
+history: the old decision stays and keeps explaining itself. `overruled` is the interesting
+one, and the design insists on one shape: **an overrule is a new decision of kind `overrule`
+that names the old one and carries its own reasons, findings and order.** A person disagreeing
+is a judgment too, so it goes through the same document rather than through a flag. The old
+decision's status becomes `overruled` with a pointer, and both are readable.
+
+That uniformity is the point: if an overrule were an exception, the audit trail would have a
+hole exactly where someone was overridden.
 
 ## 4. The schemas
 
