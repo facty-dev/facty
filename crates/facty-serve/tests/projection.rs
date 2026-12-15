@@ -348,3 +348,156 @@ async fn a_re_review_replaces_the_previous_judgement(_app: Application) {
     assert_eq!(hollow.survives, 0);
     assert_eq!(hollow.observed, "the assertions are there now");
 }
+
+/// The document, not just its claims: the ten sections in the order ADR-0035
+/// gives them, each with the lines a person reads, and the finding the section
+/// was built from.
+#[laravel::test]
+async fn the_document_projects_section_by_section(_app: Application) {
+    use facty_gate::judgment::{Finding, Kind};
+
+    let root = scratch("sections");
+    let record = ReviewRecord {
+        repo: "facty-dev/facty".into(),
+        number: 51,
+        head: Some("def5678".into()),
+        experiment: None,
+        at: "2026-12-15T03:00:00Z".into(),
+        decision: Decision {
+            verdict: "blocked".into(),
+            summary: "Blocked: an invariant fired.".into(),
+            findings: vec![
+                Finding {
+                    fact: "F-1".into(),
+                    claim: "hollow-test".into(),
+                    statement: "5 test lines, no assertion".into(),
+                    kind: Kind::Hard,
+                    source: "diff".into(),
+                },
+                Finding {
+                    fact: "F-2".into(),
+                    claim: String::new(),
+                    statement: "one file changed".into(),
+                    kind: Kind::Note,
+                    source: "diff".into(),
+                },
+            ],
+            checks: vec![Check {
+                rule: "hollow-test".into(),
+                fired: true,
+                detail: "5 test lines, no assertion".into(),
+                evaluated: true,
+            }],
+            ..Default::default()
+        },
+    };
+    ReviewStore::open(&root).save(&record, None).expect("the record");
+    judgement::sync(&root).await.expect("the record projects");
+
+    let sections = judgement::sections_of("facty-dev/facty#51")
+        .await
+        .expect("the sections are readable");
+    assert_eq!(sections.len(), 10, "every section is projected, empty or not");
+    assert_eq!(sections[0].section, "summary");
+    assert_eq!(sections[0].heading, "Summary");
+    assert_eq!(sections[0].lines, 1);
+    assert!(!sections[0].emptied);
+    assert!(
+        sections
+            .iter()
+            .any(|section| section.section == "findings" && section.lines == 2),
+        "both findings are lines of the findings section"
+    );
+    assert!(
+        sections
+            .iter()
+            .any(|section| section.section == "credibility" && section.emptied),
+        "a section with nothing to say is projected as empty, not dropped"
+    );
+    let keys: Vec<&str> = sections.iter().map(|section| section.section.as_str()).collect();
+    let promised: Vec<&str> = facty_gate::judgment::SECTIONS.iter().map(|(key, _, _)| *key).collect();
+    assert_eq!(keys, promised, "the projection keeps the document's order");
+
+    let kinds = judgement::findings_by_kind().await.expect("the kinds are readable");
+    let hard = kinds.iter().find(|row| row.kind == "hard").expect("the invariant");
+    assert_eq!(hard.findings, 1);
+    assert_eq!(hard.claims, 1, "it bears on a stated claim");
+    let note = kinds.iter().find(|row| row.kind == "note").expect("the note");
+    assert_eq!(note.claims, 0, "a note bears on no claim");
+    assert_eq!(kinds[0].kind, "hard", "strongest kind first");
+
+    let census = judgement::section_census().await.expect("the census is readable");
+    let summary = census.iter().find(|row| row.section == "summary").expect("summary");
+    assert_eq!(summary.verdicts, 1);
+    assert_eq!(summary.empty, 0);
+    assert_eq!(summary.lines, 1);
+    assert!(
+        census
+            .iter()
+            .find(|row| row.section == "credibility")
+            .is_some_and(|row| row.empty == row.verdicts),
+        "a claim nobody could evaluate is counted, not skipped"
+    );
+}
+
+/// The watermark answers one question and only one: is this page still about the
+/// records on disk. A new record makes it behind; a replay of the same record does
+/// not.
+#[laravel::test]
+async fn the_watermark_says_when_the_projection_is_behind(_app: Application) {
+    use app::services::projection;
+
+    let root = scratch("watermark");
+    review(
+        &root,
+        60,
+        vec![Check {
+            rule: "hollow-test".into(),
+            fired: false,
+            detail: "assertions present".into(),
+            evaluated: true,
+        }],
+        "ready",
+    );
+
+    let never = judgement::watermark(&root).await;
+    assert_eq!(never.at, None, "nobody has projected anything");
+    assert_eq!(never.present, 1);
+    assert!(!never.current);
+    assert!(never.saying("verdicts").contains("never been projected"));
+
+    judgement::sync(&root).await.expect("the record projects");
+    let current = judgement::watermark(&root).await;
+    assert!(current.current, "the projection matches the record exactly");
+    assert!(current.saying("verdicts").contains("nothing has changed since"));
+    assert_eq!(projection::recorded(projection::JUDGEMENT).await.unwrap().unwrap().1, 1);
+
+    review(&root, 61, Vec::new(), "unproven");
+    let behind = judgement::watermark(&root).await;
+    assert!(!behind.current, "a record the projection has not seen");
+    assert_eq!(behind.present, 2);
+    assert_eq!(behind.projected, Some(1));
+    assert!(behind.behind());
+    assert!(behind.saying("verdicts").contains("there are 2 on disk now"));
+}
+
+/// A tree edited by hand — even only in its whitespace — is a tree the projection
+/// has not seen. That is why the watermark hashes bytes rather than comparing
+/// parsed nodes.
+#[laravel::test]
+async fn an_edited_tree_is_a_tree_the_projection_has_not_seen(_app: Application) {
+    let root = scratch("watermark-tree");
+    seed(&root);
+    strategy::sync(&root).await.expect("the tree projects");
+    assert!(strategy::watermark(&root).await.current);
+
+    let path = StrategyStore::open(&root).path();
+    let mut text = std::fs::read_to_string(&path).expect("the tree is readable");
+    text.push('\n');
+    std::fs::write(&path, text).expect("the tree is writable");
+
+    let after = strategy::watermark(&root).await;
+    assert!(!after.current, "the bytes changed");
+    assert_eq!(after.present, 5, "a goal, two problems, a bet and a slice");
+    assert!(after.saying("slices").contains("behind them"));
+}

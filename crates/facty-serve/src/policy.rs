@@ -73,13 +73,11 @@ pub struct EvidenceRow {
     pub source: String,
 }
 
-/// The words each kind of finding obliges, for a page that would otherwise print
-/// `withhold` at a product manager.
 /// What kind of thing a finding of this kind is — its nature, not its consequence.
 ///
 /// The consequence is the column beside it, and a repository may move that; describing it
 /// here as well would leave the two disagreeing the first time somebody did.
-fn duty(kind: Kind) -> &'static str {
+pub(crate) fn meaning(kind: Kind) -> &'static str {
     match kind {
         Kind::Hard => "a claim whose falsifier fired: an invariant, not a preference",
         Kind::Soft => "a risk observation with no stated invariant behind it",
@@ -169,7 +167,7 @@ fn dispositions_of(onto: Option<&Ontology>) -> Vec<DispositionRow> {
             kind: kind.name().to_string(),
             disposition: policy.disposition(kind).name().to_string(),
             stated: stated.is_some_and(|pairs| pairs.contains_key(kind.name())),
-            because: duty(kind).to_string(),
+            because: meaning(kind).to_string(),
         })
         .collect()
 }

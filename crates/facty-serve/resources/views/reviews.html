@@ -26,6 +26,10 @@
 {% else %}
 <p class="where">Read from <span class="mono">{{ root }}</span></p>
 
+{% if watermark %}
+<p class="note {{ watermark_tone }}">{{ watermark }}</p>
+{% endif %}
+
 <section>
     <div class="queue-head">
         <h2>Waiting on a person</h2>
@@ -145,8 +149,72 @@
     </tbody>
 </table>
 </section>
-{% elif claims_note %}
-<p class="note">{{ claims_note }}</p>
+{% endif %}
+
+{% if kinds | length > 0 %}
+<section>
+<h2>What the gate has been finding</h2>
+<p class="lede">
+    Counted across every verdict in the projection, strongest kind first. This is
+    the table a disposition policy is argued from: an invariant that fires is
+    work to do, and a note that fires is a sentence the gate could stop saying.
+</p>
+<table>
+    <thead>
+        <tr>
+            <th scope="col">Kind</th>
+            <th scope="col">What it is</th>
+            <th scope="col">Findings</th>
+            <th scope="col">Bearing on a claim</th>
+            <th scope="col">Verdicts</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for kind in kinds %}
+        <tr>
+            <td class="mono">{{ kind.kind }}</td>
+            <td class="muted">{{ kind.meaning }}</td>
+            <td class="mono">{{ kind.findings }}</td>
+            <td class="mono">{{ kind.claims }}</td>
+            <td class="mono">{{ kind.verdicts }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</section>
+{% endif %}
+
+{% if sections | length > 0 %}
+<section>
+<h2>What the document has been saying</h2>
+<p class="lede">
+    The ten sections of the judgment, in the order a reader gets them, counted
+    across every verdict in the projection. A section that is empty in every
+    verdict is a question no changeset has yet had an answer to.
+</p>
+<table>
+    <thead>
+        <tr>
+            <th scope="col">Section</th>
+            <th scope="col">The question it answers</th>
+            <th scope="col">Verdicts</th>
+            <th scope="col">Came out empty</th>
+            <th scope="col">Lines</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for section in sections %}
+        <tr>
+            <td>{{ section.heading }}</td>
+            <td class="muted">{{ section.question }}</td>
+            <td class="mono">{{ section.verdicts }}</td>
+            <td class="mono">{{ section.empty }}</td>
+            <td class="mono">{{ section.lines }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</section>
 {% endif %}
 
 {% endif %}

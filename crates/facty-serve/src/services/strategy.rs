@@ -21,6 +21,7 @@ use laravel::db;
 use laravel::model::create;
 
 use crate::models::{StrategyEvidence, StrategyExperiment, StrategyGoal, StrategyOpportunity, StrategySolution};
+use crate::services::projection;
 
 /// The node types evidence can hang from. The words are the column values, and
 /// a test pins every one of them to a node type in the artifact.
@@ -145,7 +146,36 @@ pub async fn sync(root: &Path) -> Result<Synced, String> {
     .await
     .map_err(|e| e.to_string())?;
 
+    let (digest, nodes) = fingerprint(root);
+    projection::record(projection::STRATEGY, &digest, nodes).await?;
+
     Ok(synced)
+}
+
+/// The tree's identity: the digest of the file as it is on disk, and how many
+/// nodes the projection wrote from it.
+///
+/// The file's bytes rather than the parsed tree, because a person edits this
+/// document by hand and a whitespace-only edit is still an edit: a projection
+/// that claimed to be current after one would be claiming to have read something
+/// it had not.
+fn fingerprint(root: &Path) -> (String, usize) {
+    let bytes = std::fs::read(StrategyStore::open(root).path()).unwrap_or_default();
+    let nodes = load(root)
+        .map(|tree| {
+            usize::from(!tree.goal.statement.is_empty())
+                + tree.opportunities.len()
+                + tree.solutions.len()
+                + tree.experiments.len()
+        })
+        .unwrap_or_default();
+    (projection::digest_of_bytes(&bytes), nodes)
+}
+
+/// Whether the projection on screen is still about the tree on disk.
+pub async fn watermark(root: &Path) -> projection::Watermark {
+    let (digest, nodes) = fingerprint(root);
+    projection::watermark(projection::STRATEGY, &digest, nodes).await
 }
 
 /// Which slice a pull request is evidence for, if the tree says.

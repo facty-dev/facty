@@ -20,6 +20,7 @@ use laravel::model::create;
 use serde::Serialize;
 
 use crate::models::JudgementRun;
+use crate::services::projection;
 
 /// The three things evidence can do to a claim. A claim whose falsifier could
 /// not be sensed is `open`: that is the whole of what `unproven` means, and it
@@ -63,47 +64,147 @@ pub async fn sync(root: &Path) -> Result<usize, String> {
 
     db::transaction(async |_| {
         for record in &records {
-            let id = run_id(record);
-            // The frames go with the run: the foreign key cascades.
-            db::table("judgement_runs")
-                .filter(db::col("id").eq(&id))
-                .delete()
-                .await?;
-
-            create!(JudgementRun {
-                id: &id,
-                repo: &record.repo,
-                number: record.number as i64,
-                head: &record.head,
-                experiment: &record.experiment,
-                verdict: &record.decision.verdict,
-                summary: &record.decision.summary,
-                calls: record.decision.calls as i32,
-                tokens: record.decision.tokens as i64,
-                reviewed_at: &record.at,
-            })
-            .await?;
-
-            for (position, frame) in frames(record).into_iter().enumerate() {
-                let position = position as i16;
-                let state = frame.state;
-                let claim = frame.claim;
-                let observed = frame.observed;
-                db::query!(
-                    "insert into judgement_frames (run_id, position, state, slots, created_at, updated_at) \
-                     values ({id}, {position}, {state}, hstore('claim', {claim}) || hstore('observed', {observed}), now(), now())"
-                )
-                .statement()
-                .await?;
-            }
+            write_run(record).await?;
         }
-
         Ok(())
     })
     .await
     .map_err(|e| e.to_string())?;
 
+    projection::record(projection::JUDGEMENT, &digest_of(&records), records.len()).await?;
+
     Ok(records.len())
+}
+
+/// Replace one pull request's run and everything derived from it.
+///
+/// The frames, sections, lines and findings are children of the run, so deleting
+/// the run cascades and a re-review replaces its predecessor rather than adding a
+/// second opinion about the same pull request.
+async fn write_run(record: &ReviewRecord) -> laravel::Result<()> {
+    let id = run_id(record);
+    db::table("judgement_runs")
+        .filter(db::col("id").eq(&id))
+        .delete()
+        .await?;
+
+    create!(JudgementRun {
+        id: &id,
+        repo: &record.repo,
+        number: record.number as i64,
+        head: &record.head,
+        experiment: &record.experiment,
+        verdict: &record.decision.verdict,
+        summary: &record.decision.summary,
+        calls: record.decision.calls as i32,
+        tokens: record.decision.tokens as i64,
+        reviewed_at: &record.at,
+    })
+    .await?;
+
+    write_frames(&id, record).await?;
+    write_sections(&id, record).await?;
+    write_findings(&id, record).await
+}
+
+async fn write_frames(id: &str, record: &ReviewRecord) -> laravel::Result<()> {
+    for (position, frame) in frames(record).into_iter().enumerate() {
+        let position = position as i16;
+        let state = frame.state;
+        let claim = frame.claim;
+        let observed = frame.observed;
+        db::query!(
+            "insert into judgement_frames (run_id, position, state, slots, created_at, updated_at) \
+             values ({id}, {position}, {state}, hstore('claim', {claim}) || hstore('observed', {observed}), now(), now())"
+        )
+        .statement()
+        .await?;
+    }
+    Ok(())
+}
+
+/// The ten sections, each with its lines.
+///
+/// The heading and the question are stored beside the key because they are part
+/// of what the document promised this reader: a page showing today's heading
+/// against last month's verdict would be a different document.
+async fn write_sections(id: &str, record: &ReviewRecord) -> laravel::Result<()> {
+    for (position, section) in record.decision.sections().into_iter().enumerate() {
+        let position = position as i16;
+        let key = section.key;
+        let heading = section.heading;
+        let question = section.question;
+        let emptied = section.lines.is_empty();
+        let count = section.lines.len() as i16;
+        db::query!(
+            "insert into judgement_sections \
+             (run_id, position, section, heading, question, emptied, lines, created_at, updated_at) \
+             values ({id}, {position}, {key}, {heading}, {question}, {emptied}, {count}, now(), now())"
+        )
+        .statement()
+        .await?;
+
+        for (position, line) in section.lines.iter().enumerate() {
+            let position = position as i16;
+            let text = line.text.clone();
+            let tone = tone_name(line.tone);
+            db::query!(
+                "insert into judgement_lines (run_id, section, position, text, tone, created_at, updated_at) \
+                 values ({id}, {key}, {position}, {text}, {tone}, now(), now())"
+            )
+            .statement()
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn write_findings(id: &str, record: &ReviewRecord) -> laravel::Result<()> {
+    for (position, finding) in record.decision.findings.iter().enumerate() {
+        let position = position as i16;
+        let fact = &finding.fact;
+        let claim = &finding.claim;
+        let statement = &finding.statement;
+        let kind = finding.kind.name();
+        let source = &finding.source;
+        db::query!(
+            "insert into judgement_findings \
+             (run_id, position, fact, claim, statement, kind, source, created_at, updated_at) \
+             values ({id}, {position}, {fact}, {claim}, {statement}, {kind}, {source}, now(), now())"
+        )
+        .statement()
+        .await?;
+    }
+    Ok(())
+}
+
+/// The tone a line came out with, as the column spells it. `plain` is the
+/// default and is written rather than left blank, so a query can group by it.
+fn tone_name(tone: facty_gate::judgment::Tone) -> &'static str {
+    use facty_gate::judgment::Tone;
+    match tone {
+        Tone::Plain => "plain",
+        Tone::Held => "held",
+        Tone::Failed => "failed",
+        Tone::Unopened => "unopened",
+        Tone::Note => "note",
+    }
+}
+
+/// What the artifacts held, as one hash: the records in the order the store
+/// returns them, each serialised whole.
+fn digest_of(records: &[ReviewRecord]) -> String {
+    projection::digest(
+        records
+            .iter()
+            .map(|record| serde_json::to_string(record).unwrap_or_else(|e| format!("unreadable: {e}"))),
+    )
+}
+
+/// Whether the projection on screen is still about the records on disk.
+pub async fn watermark(root: &Path) -> projection::Watermark {
+    let records = ReviewStore::open(root).list().unwrap_or_default();
+    projection::watermark(projection::JUDGEMENT, &digest_of(&records), records.len()).await
 }
 
 /// Every claim the gate has evaluated, counted, and named in words a person
@@ -172,6 +273,28 @@ pub async fn frames_of(run: &str) -> Result<Vec<FrameRow>, String> {
          from judgement_frames where run_id = {run} order by position"
     )
     .select_as::<FrameRow>()
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// One section of one verdict, as the projection holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, db::FromRow)]
+pub struct SectionRow {
+    pub position: i16,
+    pub section: String,
+    pub heading: String,
+    pub question: String,
+    pub emptied: bool,
+    pub lines: i16,
+}
+
+/// One verdict's sections, in the order the document gives them.
+pub async fn sections_of(run: &str) -> Result<Vec<SectionRow>, String> {
+    db::query!(
+        "select position, section, heading, question, emptied, lines from judgement_sections \
+         where run_id = {run} order by position"
+    )
+    .select_as::<SectionRow>()
     .await
     .map_err(|e| e.to_string())
 }
@@ -378,4 +501,79 @@ mod tests {
     fn a_run_is_keyed_by_repository_and_number() {
         assert_eq!(run_id(&record(Vec::new(), Vec::new())), "facty-dev/facty#42");
     }
+}
+
+/// How many findings of each kind the gate has made, and how many of them bear
+/// on a stated claim.
+///
+/// This is the table the disposition policy is argued from. A `hard` finding is
+/// an invariant that fired; a `note` is something worth saying. If the notes
+/// outnumber the invariants by a hundred to one the gate is narrating, not
+/// gating, and the counts say so before anybody reads a document to find out.
+#[derive(Debug, Clone, PartialEq, Serialize, db::FromRow)]
+pub struct KindRow {
+    pub kind: String,
+    pub findings: i64,
+    /// Findings naming a claim, as opposed to a counted observation.
+    pub claims: i64,
+    /// Verdicts this kind appeared in.
+    pub verdicts: i64,
+}
+
+pub async fn findings_by_kind() -> Result<Vec<KindRow>, String> {
+    let rows = db::query!(
+        "select kind, count(*) as findings, count(*) filter (where claim <> '') as claims, \
+         count(distinct run_id) as verdicts from judgement_findings group by kind"
+    )
+    .select_as::<KindRow>()
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Strongest first, which is the order the disposition policy reads in and the
+    // order the policy page lists them.
+    let mut rows = rows;
+    rows.sort_by_key(|row| match row.kind.as_str() {
+        "hard" => 0,
+        "richness" => 1,
+        "soft" => 2,
+        _ => 3,
+    });
+    Ok(rows)
+}
+
+/// One section, counted across every verdict: how often it came out empty, and
+/// how much it had to say when it did not.
+///
+/// A section that is empty in every verdict is a question nobody's changeset ever
+/// answers, and that is a fact about the document rather than about one review.
+#[derive(Debug, Clone, PartialEq, Serialize, db::FromRow)]
+pub struct SectionCensus {
+    pub section: String,
+    pub heading: String,
+    pub question: String,
+    pub verdicts: i64,
+    pub empty: i64,
+    pub lines: i64,
+}
+
+pub async fn section_census() -> Result<Vec<SectionCensus>, String> {
+    let rows = db::query!(
+        "select section, max(heading) as heading, max(question) as question, \
+         count(*) as verdicts, count(*) filter (where emptied) as empty, coalesce(sum(lines), 0) as lines \
+         from judgement_sections group by section"
+    )
+    .select_as::<SectionCensus>()
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // The document's own order, taken from the artifact rather than from the rows:
+    // a section that no verdict carried would otherwise sort to the top.
+    let mut rows = rows;
+    rows.sort_by_key(|row| {
+        facty_gate::judgment::SECTIONS
+            .iter()
+            .position(|(key, _, _)| *key == row.section)
+            .unwrap_or(usize::MAX)
+    });
+    Ok(rows)
 }

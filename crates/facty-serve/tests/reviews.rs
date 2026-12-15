@@ -223,6 +223,35 @@ async fn the_review_list_renders(app: Application) {
         .assert_see("Every pull request the gate has judged");
 }
 
+/// A page whose counts come from a projection the request cannot see is not a
+/// page showing zeros: it says the artifacts have never been projected, and the
+/// note is a warning rather than a fact about the repository.
+///
+/// The projection itself is proved in `tests/projection.rs`, against real rows.
+/// What this test pins is the page's honesty: with records on disk and no rows to
+/// count, an empty table must not appear at all.
+#[laravel::test]
+async fn a_page_with_an_unprojected_checkout_says_so_instead_of_showing_zeros(_app: Application) {
+    let root = scratch("unprojected");
+    seed(&root, 71, "blocked", &["hollow-test"]);
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", root.to_str().unwrap())
+        .create();
+
+    let response = app.get("/reviews").await;
+    response.assert_ok().assert_see("have never been projected");
+    let body = response.text();
+    assert!(
+        !body.contains("What the gate keeps refusing"),
+        "an empty projection must not render as a table of zeroes"
+    );
+    assert!(
+        !body.contains("What the gate has been finding"),
+        "no findings have been counted, so none are shown"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[laravel::test]
 async fn the_review_api_answers_with_a_count(app: Application) {
     let response = app.get("/api/reviews").await;

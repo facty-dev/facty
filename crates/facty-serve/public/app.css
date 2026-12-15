@@ -419,6 +419,12 @@ section > h2 {
     border-color: var(--ok-line);
 }
 
+.note.warn {
+    color: var(--warn);
+    background: var(--warn-wash);
+    border-color: var(--warn-line);
+}
+
 .empty {
     margin: 0;
     padding: var(--s-4);

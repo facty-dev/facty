@@ -47,6 +47,22 @@ impl Kind {
             Kind::Note => "note",
         }
     }
+
+    /// The kind a stored name means.
+    ///
+    /// A name that is not one of the four is a `note`, which is the kind with no
+    /// consequence: a finding a reader does not recognise must not be able to
+    /// withhold anything. Nothing writes an unknown name — [`Kind::name`] is the
+    /// only writer — so this is a guard against a row edited by hand, not a path
+    /// the gate takes.
+    pub fn named(name: &str) -> Kind {
+        match name {
+            "hard" => Kind::Hard,
+            "soft" => Kind::Soft,
+            "richness" => Kind::Richness,
+            _ => Kind::Note,
+        }
+    }
 }
 
 /// What a finding obliges the decision to do.

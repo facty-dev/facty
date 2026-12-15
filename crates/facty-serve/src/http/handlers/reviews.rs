@@ -9,9 +9,22 @@ use laravel::routing::Params;
 use laravel::view::View;
 use serde::Serialize;
 
+use crate::policy;
 use crate::reviews::{self, ReviewCard, ReviewRow};
 use crate::root;
-use crate::services::judgement::{self, ClaimRow};
+use crate::services::judgement::{self, ClaimRow, SectionCensus};
+
+/// One kind of finding, with the words a reader needs and the counts the
+/// projection holds.
+#[derive(Serialize)]
+pub struct KindView {
+    pub kind: String,
+    /// What kind of thing it is — the same sentence the policy page gives.
+    pub meaning: String,
+    pub findings: i64,
+    pub claims: i64,
+    pub verdicts: i64,
+}
 
 /// The list, newest first, with the repository it was read from.
 #[derive(Serialize)]
@@ -26,7 +39,15 @@ pub struct Index {
     /// projected. Empty until `facty:sync` has run, which the page says plainly
     /// instead of showing a confident zero.
     pub claims: Vec<ClaimRow>,
-    pub claims_note: Option<String>,
+    /// The kinds of finding, counted: the table the disposition policy is
+    /// argued from.
+    pub kinds: Vec<KindView>,
+    /// The ten sections, counted across every projected verdict.
+    pub sections: Vec<SectionCensus>,
+    /// Can this page be trusted to be about the records on disk? The sentence
+    /// says which of the three states the projection is in.
+    pub watermark: String,
+    pub watermark_tone: &'static str,
 }
 
 fn index_data() -> Index {
@@ -44,37 +65,63 @@ fn index_data() -> Index {
         root,
         problem,
         claims: Vec::new(),
-        claims_note: None,
+        kinds: Vec::new(),
+        sections: Vec::new(),
+        watermark: String::new(),
+        watermark_tone: "ok",
     }
 }
 
-/// Add the claim counts, and say why they are missing when they are.
+/// Add what the projection holds, and say plainly whether it is still about the
+/// records on disk.
 ///
 /// A review record is an artifact the gate wrote; the counts come from the
 /// projection of those records. An empty projection with records on disk is not
-/// "nothing blocks us" — it is a projection nobody has refreshed, and the page
-/// has to tell the two apart.
-async fn with_claims(mut data: Index) -> Index {
-    match judgement::claims().await {
-        Ok(claims) if !claims.is_empty() => data.claims = claims,
-        Ok(_) if data.count > 0 => {
-            data.claims_note = Some(
-                "The verdicts on disk have not been counted yet. Run `cargo xtask serve sync` and this table fills from the projection."
-                    .to_string(),
-            )
-        }
-        Ok(_) => {}
-        Err(e) => data.claims_note = Some(format!("The claim counts could not be read: {e}")),
+/// "nothing blocks us" — it is a projection nobody has refreshed, and the page has
+/// to tell the two apart. That is what the watermark is for, so it is read once and
+/// speaks for all three tables.
+async fn with_projection(mut data: Index) -> Index {
+    let found = root::configured().ok();
+    match (found.as_deref(), judgement::claims().await) {
+        (Some(_), Ok(claims)) => data.claims = claims,
+        // A database that will not answer is a state, not a crash: the list of
+        // records still renders, and the page says what is missing.
+        (_, Err(e)) => data.watermark = format!("The projection could not be read: {e}"),
+        // No checkout to read records from: `problem` already says so.
+        (None, Ok(_)) => {}
+    }
+
+    if let Ok(kinds) = judgement::findings_by_kind().await {
+        data.kinds = kinds
+            .into_iter()
+            .map(|row| KindView {
+                meaning: policy::meaning(facty_gate::judgment::Kind::named(&row.kind)).to_string(),
+                kind: row.kind,
+                findings: row.findings,
+                claims: row.claims,
+                verdicts: row.verdicts,
+            })
+            .collect();
+    }
+
+    if let Ok(sections) = judgement::section_census().await {
+        data.sections = sections;
+    }
+
+    if let Some(dir) = found {
+        let watermark = judgement::watermark(&dir).await;
+        data.watermark = watermark.saying("verdicts");
+        data.watermark_tone = watermark.tone();
     }
     data
 }
 
 pub async fn index() -> View {
-    view("reviews", with_claims(index_data()).await)
+    view("reviews", with_projection(index_data()).await)
 }
 
 pub async fn index_json() -> Json<serde_json::Value> {
-    let data = with_claims(index_data()).await;
+    let data = with_projection(index_data()).await;
     Json(serde_json::json!({
         "count": data.count,
         "root": data.root,
