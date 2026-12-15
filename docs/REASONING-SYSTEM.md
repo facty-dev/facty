@@ -198,16 +198,31 @@ Variables join atoms, `op` compares, and `measure` resolves through the ontology
 stratified and checked at load. [ADR-0029](adr/0029-condition-vocabulary-atoms-operators-measures.md)
 settles all three, and the same atoms are what make `closure` expressible.
 
-A decision is the audit trail: it names the verdict, what it counted, what it
-excluded, and every derivation behind it.
+A decision reads as a judgment: named sections, each answering a question a reader will
+ask, and an order that says what follows from the conclusion
+([ADR-0035](adr/0035-the-verdict-reads-as-a-judgment.md)).
 
 ```json
-{ "verdict": "pass", "reasons": [], "checks": [ … ],
-  "ranking": [ {"hypothesis": "h-1", "status": "survived", "score": 0.82} ],
-  "explanations": [ {"claim": "c-3", "why": "exempt: docs/**"} ],
-  "trace": [ {"fact": "f-…", "rule": "r-…", "via": ["f-…"]} ],
+{ "label": "PR #51 · 2026-12-15", "verdict": "pass",
+  "summary":   "Three files, two tests, one claim I could read. It holds; the risk claim
+                about sense.rs was retired by a test in the diff.",
+  "findings":  [ {"fact": "codemetrics:complexity:…:cyclomatic", "class": "direct"} ],
+  "issues":    [ {"claim": "no untested change to the gate", "outcome": "held"} ],
+  "analysis":  [ {"issue": 0, "rule": "r-untested-gate", "falsifier": "evaluated",
+                  "result": "did not fire"} ],
+  "credibility": [ {"source": "codemetrics 0.13.0", "class": "direct",
+                    "corroborated": false} ],
+  "authorities": [ {"work": "#48", "settled": "merged", "class": "custom",
+                    "discount": "age"} ],
+  "order":     "eligible to merge under the policy in force",
+  "costs":     {"calls": 1, "tokens": 2841},
+  "trace":     [ {"fact": "f-…", "rule": "r-…", "via": ["f-…"]} ],
   "indexKey": "sha256:…", "head": "…" }
 ```
+
+A reader stops after `summary` and `order` and has the answer; one who reads `analysis` and
+`credibility` has the argument, including why one source was believed over another. An
+empty section says it is empty rather than going missing.
 
 ### 4.1.1 Every record explains itself
 
@@ -264,7 +279,7 @@ stale it is.
 | `rules` | the rule AST | `jsonb` + GIN, so "which rules mention predicate X" is containment |
 | `derivations` | `fact, rule, via text[]` | GIN on `via`, so corroboration is one query |
 | `hypotheses`, `questions` | live abductive state | plain columns; slots are data |
-| `decisions` | verdicts, with `index_key` and `head` | `jsonb` for reasons and checks |
+| `decisions` | verdicts, with `index_key` and `head` | `jsonb` for the sections, so a page renders one without re-reading the artifact |
 | `sensors` | which analyser produced which numbers | `(name, version)`, keyed into `facts.source` |
 | `index_keys` | one row per built index: key, counts, census | the census makes "measured and clean" distinguishable from "not measured" |
 
@@ -613,6 +628,8 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| Every verdict carries an order | `pass` never coexists with a fired falsifier, and `unproven` never renders as a pass |
+| An empty section says it is empty | sections render as explicit sentences; an absent key is a validation error |
 | Resemblance is the weakest admitted ground | evidence classes carry declared weights, and custom may tip a balance but never remove or establish |
 | A model cannot promote its own class | a fact whose declared class disagrees with its provenance is rejected; weight comes from the ontology |
 | Settledness is recorded, not assumed | each historical work product carries an outcome and who settled it, and an unsettled one never labels |
