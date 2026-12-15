@@ -116,6 +116,46 @@ Hypothesis, Derivation, Question ──summarised by──▶ Decision
 Experiment ──passes when──▶ Decision(verdict)   (the tree's pass signal)
 ```
 
+### 3.1 The hierarchy of authority
+
+The artifacts are not peers. They sit in a hierarchy of norms, where a lower layer
+derives its authority from a higher one and is void where it contradicts it. Naming the
+levels buys the rules for free, because the legal vocabulary already solved amendment,
+conflict and retroactivity.
+
+| Layer | What it is | Who may make it | Amended by | On conflict |
+|---|---|---|---|---|
+| **constitution** | the goal, the standard of proof, who may decide, the domains served | a person, explicitly | a recorded decision, and it is the slowest thing here to change | a lower layer contradicting it is refused at load |
+| **legislation** | a pack: its ontology, rules and fixtures | a person, and it is signed | a new version and a new signature | `lex superior`: higher wins, and the schema gate refuses |
+| **regulation** | a repository's own recalled layers: conventions, measures, thresholds | a person editing the artifact, or a sensed layer once ratified | an edit and a commit | the more specific wins, and stated beats sensed |
+| **policy** | exemptions, local weights, per-team choices | a person, with a scope and a source | an edit | it explains and never decides; an exemption with no scope explains nothing |
+| **administrative act** | a decision on one case or one changeset | the engine | not amended — superseded by a later decision | it must give reasons, and it is reviewable |
+| **precedent** | settled work products | a person settling them (a merge, a resolution) | never; superseded | persuasive only, and the weakest admitted class |
+
+Six principles map onto machinery that already exists, which is the test of whether the
+frame is load-bearing rather than decorative:
+
+| Principle | Where it already lives |
+|---|---|
+| *entry into force* — a norm binds only once published | a sensed layer is `proposed` until a person ratifies it (ADR-0030) |
+| *non-retroactivity* — a new norm does not change old acts | the index key pins the layer versions, so a new ontology is a new index, not a changed verdict for an old case |
+| *ultra vires* — a lower act cannot exceed its delegation | `problems()` rejects a rule that uses a measure its layer did not declare |
+| *lex superior* — the higher norm wins | a pack contradicting the goal is refused, and a policy cannot override legislation |
+| *lex specialis* — the more specific governs among valid norms | stated beats sensed, and a repository layer beats a domain default (ADR-0030 §2) |
+| *duty to give reasons* | the decision document, which is the product |
+
+Two limits are worth stating rather than importing wholesale. **Precedent is not binding
+here** where it is in common law: a settle can be wrong, and a corpus can be poisoned by
+its own history, which is exactly why custom carries the weakest weight (ADR-0034) and why
+the roads not taken are recorded beside the roads taken (§5.3). And **the constitution is
+not unamendable**, only the slowest to change — an amendment is an ADR, so it is visible
+and dated rather than inferred from a diff.
+
+The practical gain is that a disagreement now has a level. "This exemption is wrong" is a
+policy argument that needs a scope and a source. "This rule is wrong" is a legislative one
+that needs a signature and a version. "This goal is wrong" is constitutional, and it is not
+settled by an engine run.
+
 ## 4. The schemas
 
 ### 4.1 Artifacts: JSON, canonical, signed or hashed
