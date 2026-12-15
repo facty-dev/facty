@@ -131,8 +131,11 @@ the only thing that performs one. The order now derives `comment`, `add_label` a
 `recommend_merge`. Idempotency is a log (`order.jsonl` beside the review record) keyed by
 `idempotencyKey`; the exit was demonstrated across two `CompletionLog::open` calls, which is
 how two CI runs meet: the second reports `skipped: already done` and the forge sees one
-comment. Declared but not built: exclusions, and `merge` through the executor — no verb that
-could conflict is derived until a policy licenses a merge (stage 12).
+comment. Declared but not built at the time: exclusions, and `merge` through the executor — no verb
+that could conflict was derived until a policy licensed a merge. Stage 12 built the second
+half: `merge` is derived when `.facty/auto-merge.json` licenses it, checked against the verb
+before anything is performed, and refused when a pack claims to license it. Exclusions — an
+element a later rule withdraws — are still not derived, and nothing has needed one.
 
 ## Stage 3 — layers with provenance and validation (proof of principle)
 
