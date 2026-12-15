@@ -694,6 +694,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 | [docs/GIT-NATIVE-PIPELINE.md](docs/GIT-NATIVE-PIPELINE.md) | Branches = assets, merges = materializations, skip-ahead rules |
 | [docs/GITHUB-GATES.md](docs/GITHUB-GATES.md) | Workflow wiring, CODEOWNERS, branch protection |
 | [docs/USE-CASES.md](docs/USE-CASES.md) | Multi-tenant client isolation scenarios |
+| [docs/INTERVIEWS.md](docs/INTERVIEWS.md) | The interview contract: slots, the engine chain that picks the next question, the feed, the screens, and how a kind is added |
 | [docs/INVESTIGATION-TYPES.md](docs/INVESTIGATION-TYPES.md) | The seven judgement-driven investigation families + the case-prefix convention |
 | [docs/PROVIDERS.md](docs/PROVIDERS.md) | Custom LLM providers — what the code does today, then the contemplated design (config, auth flow, workbench UI) |
 | [docs/adr/](docs/adr/) | Decision records (start at ADR-0001; ADR-0001's gondolin session rules retired by ADR-0005) |

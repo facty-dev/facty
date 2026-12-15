@@ -1,8 +1,13 @@
 # The interview as slots, not a script
 
+**Contract:** [docs/INTERVIEWS.md](../INTERVIEWS.md) is the specification — the
+slots, the chain, the feed, the screens. This note is how we got there and what we
+refused on the way.
+
 **Date:** 2026-12-14
-**Status:** the CLI and the harness feed are driven by the table; the app still
-has its own stage order.
+**Status:** one table and one chain drive every surface — the terminal, the
+harness feed and the dashboard's screens (PR #49). Two kinds are built, `ost` and
+`ontology`; `slice` and `review` are specified in the contract and not built.
 
 docassemble's interviews are not forms with a fixed order. Each question
 declares the variable it fills and the variables it depends on, and the
