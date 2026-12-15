@@ -53,6 +53,20 @@ snapshot differ.
 | Logging | `log/slog` | Go 1.27 | stdlib; zap and zerolog are both slower-moving now |
 | Tracing | `go.opentelemetry.io/otel` | v1.48.0 | monthly releases, CNCF-backed, and already pinned by `laravel/go` |
 
+What `go.laravel.com` v0.3.0 actually requires, read from its `go.mod` on the
+module proxy rather than from a description: `jackc/pgx/v5` v5.12.0 and the
+OpenTelemetry trace SDK v1.47.0, plus `go-sql-driver/mysql`, pure-Go SQLite
+(`modernc.org/sqlite`, no cgo), `redis/go-redis`, `joho/godotenv`,
+`rs/cors`, `golang.org/x/crypto`, and `google/go-cmp` for tests. There is no
+logging library and no template engine in that list, so views and logs come from
+`html/template` and the standard library behind the framework's own facade.
+
+That means `sqlc`, `goose` and `templ` are additions a project chooses, not parts
+of the framework. `sqlc` cannot be a dependency at all, since it is a code
+generator; `goose` would duplicate the framework's own migrations; `templ` would
+replace its view layer. pgx and OpenTelemetry are the two a facty port would
+genuinely inherit.
+
 ## git, GitHub, protocols
 
 `go-git` is not usable for this repository as it stands: v5.19.4's own
@@ -84,19 +98,24 @@ shelling out to `git` stays the answer, which is what the Rust code already does
 | Z3 for Go | pseudo-version | maintained upstream, cgo, no tagged module |
 | `gonum/optimize` | v0.17.0 | not a linear-programming solver, despite the name |
 | native MILP | none | no in-language option |
-| `LadybugDB/go-ladybug` | v0.17.0 | official, cgo, 26 stars, about six months behind core, needs a supplied `liblbug` |
+| `LadybugDB/go-ladybug` | v0.17.0 | official but cgo, 26 stars, behind core; not needed, the graph view was retired |
 | `kuzudb/go-kuzu` | archived | the parent project was archived in October 2025 |
 | `duckdb/duckdb-go/v2` | v2.20001.0 | healthy, cgo, SQL rather than Cypher |
 
-## The two walls are both cgo
+## One wall, and it is cgo
 
 The deployment argument for Go is real for a pure-Go dependency set: one command
-per target, static binaries, no musl toolchain. It disappears the moment the port
-needs either of the two things facty wants from the ecosystem. The graph store
-is cgo with an externally supplied shared library, and every credible constraint
-solver is cgo or a subprocess. So the honest summary is that Go's cross-compile
-advantage and facty's substrate decision pull in opposite directions, and no
-amount of dependency selection resolves that.
+per target, static binaries, no musl toolchain. It survives everything in this
+survey except constraint solving, where every credible option is cgo or a
+subprocess: CP-SAT's Go bindings are untagged and unused, Z3's are cgo, and no
+native MILP solver exists.
+
+An earlier draft of this document called the graph store a second wall. It is
+not. No crate in the workspace references `lbug`, `kuzu` or `duckdb`, and
+`facty-engine` holds facts in per-run in-memory indexes with no query engine and
+no resident state. ADR-0019 and rule 12 of `AGENTS.md` still describe an embedded
+graph view and are stale on the point, so the LadybugDB rows above are recorded
+for completeness rather than because a port would need them.
 
 ## Corrections to the factory evaluation
 
