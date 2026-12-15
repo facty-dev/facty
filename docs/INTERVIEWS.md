@@ -1,6 +1,6 @@
 # The interview — questions as data, order from the engine
 
-**Status:** built for `ost` and `ontology`; specified for `slice` and `review` · **Date:** 2026-12-14
+**Status:** built for `ost` and `ontology` (shape, then what it lets through); specified for `slice` and `review` · **Date:** 2026-12-14
 **Inputs:** [design record](research/interview-as-slots-2026-12-14.md) (what we took from docassemble and what we refused), [AGENTS.md](../AGENTS.md) rule 13 (symbolic logic wherever it can apply), [USE-CASE-DOC-ASSEMBLY.md](USE-CASE-DOC-ASSEMBLY.md) (the richer slot model this is the first slice of)
 
 **ELI5:** most people who are handed an opportunity solution tree have never
@@ -94,16 +94,60 @@ Reads `.facty/ontology.json` through `facty_gate::Ontology`.
 
 | Slot | The question | Needs first | Where an answer lands |
 |---|---|---|---|
-| `source.paths` | Which paths hold the code? | — | `source.paths` |
+| `source.paths` | Which paths hold the code? | — | `source.path_pattern` |
 | `source.language` | What language is that code written in? | `source.paths` | `source.language` |
-| `tests.paths` | Where do the tests live? | `source.paths` | `tests.paths` |
-| `tests.runner` | What command runs them? | `tests.paths` | `tests.runner` |
-| `tests.assertions` | What does an assertion look like here? | `tests.paths` | `tests.assertions` |
+| `tests.paths` | Where do the tests live? | `source.paths` | `tests.path_pattern` |
+| `tests.runner` | What command runs them? | `tests.paths` | `tests.framework` |
+| `tests.assertions` | What does an assertion look like here? | `tests.paths` | `tests.assertion_tokens` |
+| `extension.exemption.claim` | Which change does this repository let through that the general rule would stop? | — | the record, until the exemption is whole |
+| `extension.exemption.scope` | Which changed paths does that condition cover? | the claim | the record, until the exemption is whole |
+| `extension.exemption.source` | Which pull request or commit shows it in use? | the scope | `exemptions[i].source` |
 
-Exemptions are deliberately not a slot. A repository may have none, and "none" is
-indistinguishable from "not asked" in the document, so the interview would never
-close. An exemption enters through `facty ontology scope` and a person's edit,
-with the pull request that shows it in use.
+The last three are what **extending** the ontology is, and they behave the way the
+rest of the interview does: once an exemption is written, the claim question is
+asked again, so the interview keeps offering to add one until the person answers
+`none`. The answer `none` closes all three, because a scope and a source belong to
+a claim.
+
+Two of them are held rather than written. A claim with no scope is not an
+exemption — the document's own `problems()` says so — and writing half of one
+would leave a claim in the document that explains nothing. So the record keeps
+`claim` and `scope` until `source` arrives, and the write happens then, in one
+document write, with the record cleared afterwards.
+
+`source` may be `none`: an exemption with no pull request behind it still explains
+a change, it just has no evidence to show. The trace will say so.
+
+The shape rows and the extension rows are separated by order, not by a mode. The
+extension question has no prerequisites, so it is eligible from the first turn;
+the table's priority is what puts it last, which means a repository whose shape is
+already stated is asked about exemptions straight away.
+
+## The record — answers the artifact cannot hold
+
+`.facty/interviews/<kind>.json`:
+
+```json
+{
+  "@type": "InterviewAnswers",
+  "kind": "ontology",
+  "said": {},
+  "none": ["extension.exemption.claim", "extension.exemption.scope", "extension.exemption.source"]
+}
+```
+
+Two maps: `said` holds a slot's answer while it waits for the rest of an answer to
+arrive, and `none` holds the slots a person closed by saying there is nothing to
+state. A slot is answered when it appears in either.
+
+The record exists because a document cannot say *never asked*. An empty
+`exemptions` list is what both "this repository lets nothing through" and "nobody
+looked" look like, so a question about it could be asked forever. The record turns
+the second into a decision a later reader can see.
+
+It holds answers only. Once an answer belongs in the document, it is written there
+and removed from the record; an answer that was refused is left in the record and
+reported, never silently dropped.
 
 ## The chain
 
@@ -147,16 +191,28 @@ value is the next thing this shape buys, and it needs no new code.
 ### Command line
 
 ```bash
-./facty interview --kind ost --next [--repo-dir .]        # one question, as JSON
-./facty interview --kind ontology --next [--repo-dir .]   # same, for the ontology
-./facty interview                                          # the ost interview, at a terminal
-./facty strategy interview [--next]                        # the tree-named entry points
+./facty interview --kind ost --next [--repo-dir .]              # one question, as JSON
+./facty interview --kind ontology --next [--repo-dir .]         # same, for the ontology
+./facty interview --kind ontology --answer <SLOT> <VALUE>       # answer one slot
+./facty interview --kind ontology --guide                       # the conversation
+./facty interview                                               # the ost conversation
+./facty strategy interview [--next]                             # the tree-named entry points
 ```
 
-`--next` is read-only and deterministic: same artifact, same bytes. For a kind
-other than `ost` the command prints the question as JSON whether or not the flag is
-passed, because there is no terminal form for them: a harness or the dashboard is
-their surface.
+`--next` is read-only and deterministic: same artifact, same bytes. A harness reads
+it and answers through `--answer`, one slot per call.
+
+A person at a terminal gets the conversation instead: `--guide`, or simply a
+terminal on stdin, which is what the command assumes when nobody pipes it. The
+guide asks the chain's next question, writes the answer, and asks again — so a
+refused answer is asked again rather than dropped, and an answer that opens a
+question gets that question.
+
+`--answer` is how the ontology's answers are written, and it writes the document
+the kind owns. The tree's answers take a different route on purpose: each is an
+operation under `facty strategy` with its own validation, and intent enters from a
+person there. The ontology's five shape slots and three exemption slots needed a
+way to be stated at all, which is what `--answer` is for.
 
 ### The feed
 
@@ -208,7 +264,8 @@ follows is in `.vibe/skills/facty-slice/SKILL.md`.
 ### The dashboard
 
 `/strategy/interview` asks `next_ost` and dispatches on the slot it gets back, so
-the screens cannot disagree with the terminal about what is missing.
+the screens cannot disagree with the terminal about what is missing. The ontology
+interview has no screen yet; it is conducted from a terminal or by a harness.
 
 | Route | Screen |
 |---|---|
@@ -256,19 +313,22 @@ be: the chain reads slot facts, and every surface asks the same question because
 the table is the only thing that differs.
 
 Two kinds are specified and not built, because their answers are not fields on any
-artifact. Both need the same missing piece: a draft that holds answers until a
-person accepts them, the way a model's slice proposal is a draft until someone
-accepts it (`.facty/proposals/<SOL>.json`).
+artifact. The ontology kind shows the shape they need: the record
+(`.facty/interviews/<kind>.json`, above) already holds answers that wait, so a
+`slice` or `review` kind needs a record scoped by the thing it is about —
+`.facty/interviews/<kind>/<id>.json` — and an accept step that turns a whole
+answer into the edit, the way `--answer` turns three exemption answers into one
+document write.
 
 | Kind | Reads | The slots |
 |---|---|---|
 | `slice` | the experiment and its spec | the happy path a person walks, what "done" looks like, which files it touches, the test command that proves it |
 | `review` | the review record for a blocked pull request | what the change does, which of the gate's complaints the person accepts, and the remedy: fix, exempt with a scope, or close |
 
-The draft belongs in `.facty/interviews/<kind>/<id>.json`, holding one answer per
-slot and nothing else, so the reader is the same shape as `known`: a slot is
-answered when its answer is present and not empty. The accept step turns a draft
-into an edit through the operation that owns it, and is a person's action for the
+The draft reuses `Answers`: one answer per slot, and `none` for a slot the person
+closed. The reader is then the same shape as `known_ontology_with` — a slot is
+closed when the record says so — and the accept step turns a whole draft into an
+edit through the operation that owns it. Accepting is a person's action for the
 same reason merging is.
 
 ## Acceptance
@@ -281,7 +341,11 @@ contract rather than the functions:
 | `an_empty_checkout_becomes_a_tree_by_answering_questions` | the whole interview, answered through the terminal |
 | `the_next_question_follows_the_tree` | the feed's order, including the measure before the problems |
 | `stopping_halfway_leaves_a_tree_that_reads_back` | an abandoned interview leaves a valid artifact |
-| `the_ontology_question_follows_the_document` | the second kind reads its own artifact |
+| `the_ontology_question_follows_the_document` | the second kind reads its own artifact, including the record's `none` |
+| `the_ontology_interview_writes_the_shape_and_the_exemptions` | an exemption stated in three answers lands once, and the claim question returns |
+| `an_exemption_with_no_scope_is_refused` | an answer that would make the document worse writes nothing |
+| `answering_creates_the_document_it_is_about` | a checkout that never adopted an ontology can still be asked |
+| `the_ontology_interview_can_be_conducted_at_a_terminal` | the guided conversation asks, writes, and asks what the write opened |
 
 `crates/facty-serve/tests/interview.rs` drives the dashboard's routes:
 
@@ -299,9 +363,17 @@ nobody has shown is safe.
 - **One slot per screen.** The dashboard splits only the outcome. The other layers
   still batch a statement with its detail, which is right for a first statement and
   wrong for a fill.
+- **The ontology interview in the dashboard.** A person can extend the document
+  from a terminal or through a harness; the page that shows the ontology reads it
+  and does not ask.
 - **Questions that branch on an answer's content.** The chain can express one
   already: a row whose condition reads an answer's value exists only for that kind
   of answer. The gap is a row shape, not machinery.
+- **Intent prediction.** A person arriving with "let generated files through" and
+  no idea which interview that belongs to is exactly what the use-case document's
+  intent step is for: a model proposes the kind and the slot, the engine checks
+  the proposal against the tree, and the person confirms. Today a surface has to
+  name the kind, which is fine for a terminal where the person typed the command.
 - **Fillers and confirmation.** [USE-CASE-DOC-ASSEMBLY.md](USE-CASE-DOC-ASSEMBLY.md)
   describes slots that any filler may fill — a person, a model reading evidence, a
   pipeline — each writing a fact with its own source, and a confirmation question
@@ -313,8 +385,8 @@ nobody has shown is safe.
 
 | File | The question it answers |
 |---|---|
-| `crates/facty-gate/src/interview.rs` | which slots exist, what the artifact states, which question is next |
-| `crates/facty-cli/src/interview.rs` | how a terminal conducts one, and how the feed renders a question |
+| `crates/facty-gate/src/interview.rs` | which slots exist, what the artifact states, which question is next, and the record of answers nothing else holds |
+| `crates/facty-cli/src/interview.rs` | how a terminal conducts one, how the feed renders a question, and how an answer reaches the artifact |
 | `crates/facty-serve/src/interview.rs` | which screen a slot belongs on |
 | `.vibe/skills/facty-slice/SKILL.md` | what an agent does with the feed |
 | `docs/research/interview-as-slots-2026-12-14.md` | how this was arrived at, and what was refused |

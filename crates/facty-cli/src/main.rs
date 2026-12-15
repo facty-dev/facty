@@ -16,6 +16,7 @@ mod run;
 mod strategy;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -234,9 +235,15 @@ enum Cmd {
         /// Which interview: `ost` or `ontology`
         #[arg(long, default_value = "ost")]
         kind: String,
-        /// Print the next question as JSON and stop (the only mode for a kind other than `ost`)
+        /// Print the next question as JSON and stop
         #[arg(long)]
         next: bool,
+        /// Answer one slot: `--answer <SLOT> <VALUE>`. `none` closes a slot that has nothing to state.
+        #[arg(long, num_args = 2, value_names = ["SLOT", "VALUE"])]
+        answer: Vec<String>,
+        /// Conduct the interview at this terminal, one question at a time
+        #[arg(long)]
+        guide: bool,
         #[arg(long, default_value = ".")]
         repo_dir: PathBuf,
     },
@@ -1242,6 +1249,40 @@ fn verify_bundle(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Run one interview: an answer, one question for a harness, or a conversation.
+///
+/// Which of the three is a property of the invocation, not of the interview: the
+/// chain answers the same question however it is conducted.
+fn run_interview(
+    kind: &str,
+    next: bool,
+    answer: &[String],
+    guide: bool,
+    repo_dir: &Path,
+) -> Result<()> {
+    let Some(kind) = interview::Kind::parse(kind) else {
+        anyhow::bail!("no interview called `{kind}`; try `ost` or `ontology`");
+    };
+    if let [slot, value] = answer {
+        println!(
+            "{}",
+            interview::answer_ontology(repo_dir, slot, value).map_err(|e| anyhow::anyhow!(e))?
+        );
+        return Ok(());
+    }
+    // A person at a terminal gets the conversation; anything else gets one
+    // question as JSON, which is what a harness reads.
+    let talking = guide || std::io::stdin().is_terminal();
+    let said = match (kind, next, talking) {
+        (_, true, _) => interview::next_of(kind, repo_dir),
+        (interview::Kind::Ost, false, _) => interview::run(repo_dir),
+        (interview::Kind::Ontology, false, true) => interview::run_ontology(repo_dir),
+        (interview::Kind::Ontology, false, false) => interview::next_of(kind, repo_dir),
+    };
+    println!("{}", said.map_err(|e| anyhow::anyhow!(e))?);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     // Before clap rejects the verb: say where the unported ones live.
     if let Some(arg) = std::env::args().nth(1)
@@ -1366,25 +1407,10 @@ fn main() -> Result<()> {
         Cmd::Interview {
             kind,
             next,
+            answer,
+            guide,
             repo_dir,
-        } => {
-            let Some(kind) = interview::Kind::parse(&kind) else {
-                anyhow::bail!("no interview called `{kind}`; try `ost` or `ontology`");
-            };
-            match (kind, next) {
-                (interview::Kind::Ost, false) => {
-                    println!(
-                        "{}",
-                        interview::run(&repo_dir).map_err(|e| anyhow::anyhow!(e))?
-                    );
-                }
-                _ => println!(
-                    "{}",
-                    interview::next_of(kind, &repo_dir).map_err(|e| anyhow::anyhow!(e))?
-                ),
-            }
-            Ok(())
-        }
+        } => run_interview(&kind, next, &answer, guide, &repo_dir),
         Cmd::Ops { json } => {
             if json {
                 println!("{}", serde_json::to_string_pretty(&ops::index())?);

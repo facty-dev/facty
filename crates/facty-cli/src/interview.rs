@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 pub use facty_gate::interview::{
-    Kind, QUESTIONS, Question, first_unanswered, known, next_ontology, next_ost,
+    Answers, Kind, QUESTIONS, Question, first_unanswered, known, next_ontology, next_ost,
 };
 use facty_model::ost::{OpportunityStatus, OstTree, PassSignal};
 use facty_store::strategy::StrategyStore;
@@ -280,6 +280,217 @@ pub fn ontology_of(root: &Path) -> Result<facty_gate::Ontology, String> {
     serde_json::from_str(&text).map_err(|e| format!("{} is not an ontology: {e}", path.display()))
 }
 
+/// Write the document a checkout is judged by.
+fn write_ontology(root: &Path, onto: &facty_gate::Ontology) -> Result<(), String> {
+    let dir = root.join(".facty");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{} is not writable: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(onto).map_err(|e| e.to_string())?;
+    let path = dir.join("ontology.json");
+    std::fs::write(&path, format!("{text}\n"))
+        .map_err(|e| format!("{} is not writable: {e}", path.display()))
+}
+
+/// The ontology, or the empty document when the checkout has not adopted one.
+///
+/// The empty document is read from `{}` rather than built by `Default` so the
+/// serde defaults apply: a document with no version is not a version-one
+/// document, it is a document that cannot say what it is.
+fn ontology_to_extend(root: &Path) -> Result<facty_gate::Ontology, String> {
+    let path = root.join(".facty/ontology.json");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| format!("{} is not an ontology: {e}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            facty_gate::Ontology::from_json("{}").map_err(|e| e.to_string())
+        }
+        Err(error) => Err(format!("{} is not readable: {error}", path.display())),
+    }
+}
+
+/// A list typed as one answer: commas or spaces, with `{a,b}` kept whole.
+///
+/// A brace set is one glob that matches either alternative. Splitting inside it
+/// would turn one claim into two patterns that each match less.
+fn split_paths(said: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0usize;
+    for character in said.chars() {
+        match character {
+            '{' => {
+                depth += 1;
+                current.push(character);
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                current.push(character);
+            }
+            ',' | ' ' | '\t' if depth == 0 => {
+                if !current.trim().is_empty() {
+                    out.push(current.trim().to_string());
+                }
+                current.clear();
+            }
+            _ => current.push(character),
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
+}
+
+/// The three slots one exemption is stated in, in the order they are asked.
+const EXEMPTION: [&str; 3] = [
+    "extension.exemption.claim",
+    "extension.exemption.scope",
+    "extension.exemption.source",
+];
+
+/// Hand one answer to the interview that asked for it.
+///
+/// The shape slots write the document. The exemption slots have nowhere to land
+/// until the exemption is whole, so they accumulate in the record, and the
+/// exemption is written — with the record cleared — when the last one arrives.
+pub fn answer_ontology(root: &Path, slot: &str, value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if EXEMPTION.contains(&slot) {
+        let mut answers = Answers::load(root, Kind::Ontology.name())?;
+        return hold_exemption(root, &mut answers, slot, value);
+    }
+    answer_shape(root, slot, value)
+}
+
+/// The shape of the repository: the five slots the gate reads a changeset
+/// against. Each lands in the document, and `problems()` says if it contradicts
+/// something already stated.
+fn answer_shape(root: &Path, slot: &str, value: &str) -> Result<String, String> {
+    let mut onto = ontology_to_extend(root)?;
+    match slot {
+        "source.paths" => onto.source.path_pattern = value.to_string(),
+        "source.language" => onto.source.language = value.to_string(),
+        "tests.paths" => onto.tests.path_pattern = value.to_string(),
+        "tests.runner" => onto.tests.framework = value.to_string(),
+        "tests.assertions" => onto.tests.assertion_tokens = split_paths(value),
+        other => {
+            return Err(format!(
+                "`{other}` is not a slot this interview writes. The tree's answers go through `facty strategy`, and the ontology's through `facty interview --kind ontology`."
+            ));
+        }
+    }
+    write_ontology(root, &onto)?;
+    Ok(format!("Recorded `{slot}` in `.facty/ontology.json`."))
+}
+
+/// One of the three answers an exemption is stated in.
+///
+/// Two of them are held: a claim with no scope is not an exemption, and writing
+/// half of one would put a claim in the document that explains nothing. When the
+/// third arrives the exemption is written and the record cleared, which is what
+/// makes the question come back — the interview keeps asking what the repository
+/// lets through until the person says `none`.
+fn hold_exemption(
+    root: &Path,
+    answers: &mut Answers,
+    slot: &str,
+    value: &str,
+) -> Result<String, String> {
+    let none = value.eq_ignore_ascii_case("none");
+    if none && slot == EXEMPTION[0] {
+        for wanted in EXEMPTION {
+            answers.set_none(wanted);
+        }
+        answers.save(root)?;
+        return Ok(
+            "Recorded: this repository lets nothing through that the rule would stop.".into(),
+        );
+    }
+    if none && slot == EXEMPTION[1] {
+        return Err(
+            "an exemption with no scope explains nothing: name the paths it covers, or answer `none` to the claim to say there is none"
+                .into(),
+        );
+    }
+    match (none, value.is_empty()) {
+        (true, _) => answers.set_none(slot),
+        (false, true) => {
+            return Err(
+                "an answer cannot be empty: say `none` when there is nothing to add".into(),
+            );
+        }
+        (false, false) => {
+            answers.set(slot, value);
+            // A scope or a source after `none` means there is one after all: the
+            // claim is open again, and the chain asks for it.
+            if slot != EXEMPTION[0] {
+                answers.none.remove(EXEMPTION[0]);
+            }
+        }
+    }
+    let missing: Vec<&str> = EXEMPTION
+        .iter()
+        .copied()
+        .filter(|wanted| !answers.states(wanted))
+        .collect();
+    if !missing.is_empty() {
+        answers.save(root)?;
+        return Ok(format!("Recorded. Still to state: {}.", missing.join(", ")));
+    }
+    write_whole_exemption(root, answers)?;
+    Ok("Wrote the exemption. Answer the question again if there is another, or `none`.".into())
+}
+
+/// The three answers are in: write the exemption, or refuse it with the reason
+/// the document gives. The record is cleared only when the write succeeded.
+fn write_whole_exemption(root: &Path, answers: &mut Answers) -> Result<(), String> {
+    let exemption = facty_gate::Exemption {
+        claim: answers.said(EXEMPTION[0]).unwrap_or_default().to_string(),
+        scope: facty_gate::Scope {
+            paths: split_paths(answers.said(EXEMPTION[1]).unwrap_or_default()),
+        },
+        source: answers.said(EXEMPTION[2]).unwrap_or_default().to_string(),
+    };
+    let mut onto = ontology_to_extend(root)?;
+    onto.exemptions.push(exemption);
+    let at = onto.exemptions.len() - 1;
+    let refused = onto
+        .problems()
+        .into_iter()
+        .find(|issue| issue.field == format!("exemptions[{at}]"));
+    if let Some(issue) = refused {
+        return Err(format!("that exemption was not written: {}", issue.detail));
+    }
+    write_ontology(root, &onto)?;
+    answers.clear(&EXEMPTION);
+    answers.save(root)
+}
+
+/// Conduct the ontology interview at a terminal: ask, write, ask again.
+///
+/// The order is the chain's, so a document that is already stated is not asked
+/// about again, and a refused answer is asked again rather than dropped.
+pub fn run_ontology(root: &Path) -> Result<String, String> {
+    let stdin = std::io::stdin();
+    let mut ask = Ask::new(stdin.lock());
+    ask.say("This asks what the gate cannot observe: the shape of the repository, and what it lets through.");
+    ask.say("Answer `none` where there is nothing to add.");
+    loop {
+        let Some(question) = first_unasked(Kind::Ontology, root)? else {
+            return Ok(
+                "Every slot this interview asks for is answered. `facty ontology drift` reports where the tree has moved since."
+                    .to_string(),
+            );
+        };
+        let Some(said) = ask.needed(question.asks) else {
+            return Err("the interview stopped before every question was answered".into());
+        };
+        match answer_ontology(root, question.slot, &said) {
+            Ok(message) => ask.say(&message),
+            Err(reason) => ask.say(&format!("That answer was not taken: {reason}")),
+        }
+    }
+}
+
 /// The first unstated slot of one interview.
 ///
 /// The table and the chain live in `facty_gate::interview` so the dashboard
@@ -296,7 +507,8 @@ pub fn first_unasked(kind: Kind, root: &Path) -> Result<Option<Question>, String
         }
         Kind::Ontology => {
             let onto = ontology_of(root)?;
-            Ok(next_ontology(&onto))
+            let answers = Answers::load(root, Kind::Ontology.name())?;
+            Ok(next_ontology(&onto, &answers))
         }
     }
 }

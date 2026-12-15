@@ -269,12 +269,227 @@ fn the_ontology_question_follows_the_document() {
     );
     assert_eq!(ask(&dir)["slot"], "tests.assertions");
 
-    // Everything a person is asked for is stated: the chain has nothing left.
+    // The shape is stated, so the interview moves to what the document cannot
+    // hold: the change this repository lets through that the rule would stop.
     write(
         &dir,
         r#"{"repo":"scratch","source":{"path_pattern":"src/**","language":"rust"},
             "tests":{"path_pattern":"tests/**","framework":"cargo test",
                      "assertion_tokens":["assert!"]}}"#,
     );
+    let next = ask(&dir);
+    assert_eq!(next["stage"], "extend");
+    assert_eq!(next["slot"], "extension.exemption.claim");
+
+    // `none` is an answer, and the record is where it lives: the document has no
+    // field that distinguishes "lets nothing through" from "never asked".
+    std::fs::create_dir_all(dir.join(".facty/interviews")).expect("scratch");
+    std::fs::write(
+        dir.join(".facty/interviews/ontology.json"),
+        r#"{"@type":"InterviewAnswers","kind":"ontology","none":[
+            "extension.exemption.claim","extension.exemption.scope",
+            "extension.exemption.source"]}"#,
+    )
+    .expect("write the record");
     assert_eq!(ask(&dir)["stage"], "done");
+}
+
+/// The ontology interview writes as it goes: the shape slots land in the
+/// document, and one exemption is stated in three answers that land together.
+#[test]
+fn the_ontology_interview_writes_the_shape_and_the_exemptions() {
+    let dir = scratch("ontology-writes");
+    std::fs::write(dir.join(".facty/ontology.json"), r#"{"version":"1"}"#)
+        .expect("write the document");
+
+    let answer = |slot: &str, value: &str| -> (bool, String) {
+        let binary = env!("CARGO_BIN_EXE_facty");
+        let out = std::process::Command::new(binary)
+            .args(["interview", "--kind", "ontology", "--answer", slot, value])
+            .arg("--repo-dir")
+            .arg(&dir)
+            .output()
+            .expect("answer the ontology interview");
+        (
+            out.status.success(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        )
+    };
+
+    for (slot, value) in [
+        ("source.paths", "crates/**"),
+        ("source.language", "rust"),
+        ("tests.paths", "crates/**/tests/**"),
+        ("tests.runner", "cargo test"),
+        ("tests.assertions", "assert_eq!, assert!"),
+    ] {
+        let (ok, said) = answer(slot, value);
+        assert!(ok, "{slot}: {said}");
+    }
+
+    // An exemption is three answers. The first two are held, not written.
+    assert!(answer("extension.exemption.claim", "a docs change needs no test").0);
+    assert!(answer("extension.exemption.scope", "docs/**, *.md").0);
+    let (ok, said) = answer("extension.exemption.source", "none");
+    assert!(ok, "{said}");
+    assert!(said.contains("Wrote the exemption"), "{said}");
+
+    let document: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join(".facty/ontology.json")).expect("the document"),
+    )
+    .expect("JSON");
+    assert_eq!(document["source"]["path_pattern"], "crates/**");
+    assert_eq!(document["tests"]["assertion_tokens"][1], "assert!");
+    assert_eq!(
+        document["exemptions"][0]["scope"]["paths"],
+        serde_json::json!(["docs/**", "*.md"])
+    );
+    assert_eq!(document["exemptions"][0]["source"], "");
+
+    // The record is cleared once the answer belongs to the document, and that is
+    // what makes the question come back: there may be another exemption.
+    let record: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join(".facty/interviews/ontology.json")).expect("the record"),
+    )
+    .expect("JSON");
+    assert_eq!(record["said"], serde_json::json!({}));
+
+    let binary = env!("CARGO_BIN_EXE_facty");
+    let out = std::process::Command::new(binary)
+        .args(["interview", "--kind", "ontology", "--next"])
+        .arg("--repo-dir")
+        .arg(&dir)
+        .output()
+        .expect("ask again");
+    let next: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a question");
+    assert_eq!(next["slot"], "extension.exemption.claim");
+
+    // And `none` closes it for good.
+    let (ok, said) = answer("extension.exemption.claim", "none");
+    assert!(ok, "{said}");
+    assert!(said.contains("lets nothing through"), "{said}");
+
+    // Naming a scope after that is a change of mind, not noise: the claim opens
+    // again and the chain asks for it rather than silently dropping the answer.
+    let (ok, said) = answer("extension.exemption.scope", "docs/**");
+    assert!(ok, "{said}");
+    assert!(said.contains("extension.exemption.claim"), "{said}");
+}
+
+/// An answer that would make the document worse is refused, and nothing is
+/// written: the exemption needs paths, and `none` is not one.
+#[test]
+fn an_exemption_with_no_scope_is_refused() {
+    let dir = scratch("ontology-refused");
+    std::fs::write(dir.join(".facty/ontology.json"), r#"{"version":"1"}"#)
+        .expect("write the document");
+    let binary = env!("CARGO_BIN_EXE_facty");
+    let out = std::process::Command::new(binary)
+        .args([
+            "interview",
+            "--kind",
+            "ontology",
+            "--answer",
+            "extension.exemption.scope",
+            "none",
+        ])
+        .arg("--repo-dir")
+        .arg(&dir)
+        .output()
+        .expect("answer");
+    assert!(!out.status.success(), "a scope of none is not an exemption");
+    let document: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join(".facty/ontology.json")).expect("the document"),
+    )
+    .expect("JSON");
+    let exemptions = document["exemptions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(exemptions.is_empty(), "{document}");
+}
+
+/// A checkout that never adopted an ontology can still be asked: the answers
+/// create the document, with the shape version a document needs.
+#[test]
+fn answering_creates_the_document_it_is_about() {
+    let dir = scratch("ontology-fresh");
+    let binary = env!("CARGO_BIN_EXE_facty");
+    let out = std::process::Command::new(binary)
+        .args([
+            "interview",
+            "--kind",
+            "ontology",
+            "--answer",
+            "source.paths",
+            "crates/**",
+        ])
+        .arg("--repo-dir")
+        .arg(&dir)
+        .output()
+        .expect("answer");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let document: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join(".facty/ontology.json")).expect("the document"),
+    )
+    .expect("JSON");
+    assert_eq!(document["version"], "1");
+    assert_eq!(document["source"]["path_pattern"], "crates/**");
+}
+
+/// A person at a terminal gets the conversation: ask, write, and ask what the
+/// write opened. The same chain as `--next`, one question at a time.
+#[test]
+fn the_ontology_interview_can_be_conducted_at_a_terminal() {
+    let dir = scratch("ontology-guide");
+    std::fs::write(dir.join(".facty/ontology.json"), r#"{"version":"1"}"#)
+        .expect("write the document");
+    let binary = env!("CARGO_BIN_EXE_facty");
+    let mut child = std::process::Command::new(binary)
+        .args(["interview", "--kind", "ontology", "--guide"])
+        .arg("--repo-dir")
+        .arg(&dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the interview");
+    {
+        let stdin = child.stdin.as_mut().expect("stdin");
+        for answer in [
+            "crates/**",
+            "rust",
+            "crates/**/tests/**",
+            "cargo test",
+            "assert_eq!",
+            "none",
+        ] {
+            writeln!(stdin, "{answer}").expect("write an answer");
+        }
+    }
+    let out = child.wait_with_output().expect("finish the interview");
+    let said = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("Which paths hold the code?"), "{said}");
+    assert!(
+        said.contains("Which change does this repository let through"),
+        "{said}"
+    );
+    assert!(said.contains("lets nothing through"), "{said}");
+    assert!(
+        said.contains("Every slot this interview asks for is answered"),
+        "{said}"
+    );
 }
