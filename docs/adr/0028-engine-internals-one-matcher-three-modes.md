@@ -143,6 +143,44 @@ measure, in order of how quickly they will be hit:
 A regression against `cargo xtask test`'s budget is the practical signal, because
 the repository's own loop calls the engine more often than anything else does.
 
+## Note for later (2026-12-14): measures, thresholds and cost
+
+Not decided here. Recorded so the observation is not lost.
+
+Complexity does not currently reach the rules at all. The only thresholds in the
+system are two constants in `crates/xtask/src/main.rs` (`MAX_CYCLOMATIC = "15"`,
+`MAX_COGNITIVE = "30"`), `facty-gate/src/ontology.rs` has no notion of a
+threshold, and no corpus rule compares a measure. So the ratchet is a check
+written in Rust that sits beside a reasoner rather than being reasoning the
+reasoner does, and it cannot be re-baselined without a rebuild.
+
+Two mechanisms would let it generalise beyond code, and neither is specific to
+complexity:
+
+**Calibrated measures.** The ontology already carries `priors: {claim, rate,
+sample, source}`. Extending a prior to cover magnitudes as well as proportions
+turns a ceiling into data — the ninetieth percentile of this repository, with a
+sample and a source — so a new analyser re-baselines by editing an artifact
+rather than recompiling.
+
+**Cost in `select`.** Choosing the cheapest discriminating test already needs a
+cost function. Complexity is one; a lawyer's hour or a lab test's price is
+another. Sourcing `cost(test)` from facts makes "do not ask for the worst function
+first" and "do not order the expensive deposition first" the same rule.
+
+Both need the same missing piece: the condition vocabulary is single-hop equality
+today, and a threshold comparison wants an operator, which is the same gap
+recursion exposed from another direction.
+
+One requirement if this is ever picked up: key a threshold by the analyser that
+produced the number. Facts already name their tool and version, and a ceiling
+calibrated against one analyser will silently mean something else under another,
+because the definitions differ.
+
+The parsers stay out of this. They sit behind the sensor contract, so the rule
+layer sees only `subject, predicate, value`, which is what the linkage principle
+in ADR-0027 asks for.
+
 ## Related Decisions
 
 [ADR-0027](0027-datalog-facts-and-a-rete-shaped-orchestrator.md) (the substrate
@@ -154,3 +192,4 @@ model in the verdict path).
 ## Revision History
 
 - 2026-12-14 — created, specifying the matcher interface and the three modes.
+- 2026-12-14 — recorded the measures, thresholds and cost observation as open.
