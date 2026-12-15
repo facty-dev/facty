@@ -110,7 +110,31 @@ client, one cache, one ledger), [ADR-0027](0027-datalog-facts-and-a-rete-shaped-
 (reasoning first, storage chosen per need), [ADR-0028](0028-engine-internals-one-matcher-three-modes.md)
 (the engine computes entailment, not retrieval).
 
+## Update (2026-12-15): the unit is the work product, and resemblance is not a reason
+
+Rule 3 said labels come from settled outcomes. Two refinements, after the observation
+that history certainly exists — diffs, review comments, decisions — while a judgement
+still cannot rest on resembling it, because the semantic validity of the work product is
+the criterion.
+
+**The unit is the work product, not the case.** A case is a branch, and it holds many
+diffs, comments and decisions, each with its own outcome. The index is built over those,
+and `spans` are extracted from them.
+
+**Settledness is recorded rather than assumed.** A merged pull request is settled by the
+merge, a comment when its thread resolved, a decision when it was reached. Each record
+carries an outcome and who settled it; an unsettled one may inform retrieval and may
+never label a neighbour.
+
+The most valuable thing a corpus of work products offers is not similarity but
+**conflict**: this decision says a code path is safe, the settled decision on another pull
+request says the same path is untested. That is a fact about two records, it is worth
+building before any prior, and similarity is only what gets you to the pair. And a reason
+may never be resemblance — "similar to #48" is not a claim about this change.
+
 ## Revision History
 
 - 2026-12-15 — created, making retrieval a sensing activity that produces observed
   facts.
+- 2026-12-15 — the unit is the work product, settledness is recorded, and resemblance
+  is never a reason.

@@ -408,6 +408,36 @@ subject, which prior cases' descriptions resemble this clause, which hypothesis 
 person already wrote down. Retrieval supplies candidates; deduction decides them. No
 history is required for either half.
 
+### 5.2 History is not a criterion
+
+Three legitimate uses of what happened before, and one forbidden one.
+
+| Use | The statement it produces | Kind |
+|---|---|---|
+| **ordering** | this question is cheaper or more informative first | a cost, not a truth |
+| **contradiction** | this decision conflicts with a settled one at `<ref>` | a fact about two records |
+| **calibration** | a rate with a sample, measured from settled work products | measured, with a denominator |
+
+**Resemblance is never a reason.** A verdict whose reason reads "similar to pull request
+#48" is a bug: the criterion is the semantic validity of the work product — whether each
+claim maps to evidence that can be checked and each falsifier was actually evaluated.
+Nothing about a neighbour changes that, and a neighbour may only ever appear as a fact,
+which is then judged like any other fact.
+
+**Contradiction is the sharpest of the three and the first worth building.** *This
+decision says the change is safe; the settled decision on `#48` says the same code path
+is untested* is a fact about two records, and it is what a corpus of work products is
+actually for. Similarity gets you to the pair; the conflict is what gets reported.
+
+**Settledness is earned, never assumed.** A merged pull request is settled by the merge,
+a review comment when its thread resolved, a decision when it was reached. Each historical
+record carries an `outcome` and who settled it, and an unsettled one may inform retrieval
+and may never label a neighbour.
+
+**The unit is the work product, not the case.** A case is a branch; the things worth
+comparing are the diff, the comment and the decision — many per case, each with its own
+outcome. The index is built over work products, and §4.3's spans are extracted from them.
+
 ## 6. The index and its lifecycle
 
 The index is a **cache**, never a store:
@@ -483,6 +513,8 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| Resemblance is never a reason | a decision's reasons are claims and evidence; a neighbour may appear as a fact and is judged like one |
+| Settledness is recorded, not assumed | each historical work product carries an outcome and who settled it, and an unsettled one never labels |
 | Only a fired falsifier eliminates | numbers may order questions and never retire a hypothesis; a rule that discards on a score is rejected |
 | A verdict names the grade that carried it | each hypothesis records whether it was deduced, measured or stated |
 | Retrieval is pinned by the index key | method, model, corpus snapshot and k are inputs to the key, so a replay repeats the same search |
