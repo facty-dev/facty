@@ -373,6 +373,41 @@ measurement demands more, the order is predicate indexes, then semi-naive deltas
 in `closure`, then memories with retraction. The interface never changes, so a
 strategy change is never an interface change (ADR-0028).
 
+### 5.1 Three grades of justification, and what each may do
+
+A verdict does not have one kind of support. It has three, they arrive from different
+places, and only one of them is allowed to retire a hypothesis.
+
+| Grade | Comes from | Exists on day one | May eliminate | May order |
+|---|---|---|---|---|
+| **deduced** | an ontology rule plus facts, with a falsifier that was evaluated | yes | **yes** | yes, by survival |
+| **measured** | a rate with a sample, from settled outcomes or a labelled corpus | only if a synthetic corpus is built | no | yes |
+| **stated** | a person's judgement, labelled as theirs | yes | no | yes, and says so |
+
+**Only a fired falsifier eliminates.** A number never retires a hypothesis — not a
+similarity, not a prior, not a score below a threshold. It may reorder the questions
+worth asking, which is a much smaller power and the one that history is actually good
+at.
+
+**Cold start is the normal case.** A new domain has no settled outcomes on the day it
+is deployed, and the design must not quietly degrade there. It does not: a pack whose
+rules carry falsifiers can eliminate categorically, so a verdict reached with no
+history at all is still a verdict, and the decision says which grade carried it. What
+the absence of history costs is ordering — which question to ask first — and the
+system reports that rather than inventing a confidence to cover it.
+
+**A synthetic corpus is a legitimate way to bootstrap a rate**, and the seeded-defect
+corpus and `calibrate-prs` already exist for it. A rate measured that way names its
+source as synthetic, carries its sample, and is not mistaken for production evidence.
+That is the honest middle path between "no numbers" and "made-up numbers".
+
+**Ontology text is queryable, and that is what retrieval is for at bootstrap.** With
+`title` and `description` on every layer, rule, hypothesis and span (§4.1.1), a new case
+can be attached to stated knowledge before any outcome exists: which rules mention this
+subject, which prior cases' descriptions resemble this clause, which hypothesis a
+person already wrote down. Retrieval supplies candidates; deduction decides them. No
+history is required for either half.
+
 ## 6. The index and its lifecycle
 
 The index is a **cache**, never a store:
@@ -448,6 +483,8 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| Only a fired falsifier eliminates | numbers may order questions and never retire a hypothesis; a rule that discards on a score is rejected |
+| A verdict names the grade that carried it | each hypothesis records whether it was deduced, measured or stated |
 | Retrieval is pinned by the index key | method, model, corpus snapshot and k are inputs to the key, so a replay repeats the same search |
 | An id depends only on its identity tuple | no clock, no mutable field, no description, no "what else exists"; a test fixes the tuple |
 | A label is minted once and frozen, and allocation is a lookup | re-running a producer yields the same labels; a duplicate is a validation error, never a suffix |

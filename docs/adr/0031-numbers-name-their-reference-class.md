@@ -103,6 +103,34 @@ never evaluated is `unproven`, which this extends to numbers),
 which are observed by construction),
 [ADR-0003](0003-detective-dss-neurosymbolic-core.md) (no model in the verdict path).
 
+## Update (2026-12-15): what a number may do, which is less than deciding
+
+A follow-up question asked the right thing: what happens on the first day, when there
+are no settled outcomes to measure and no neighbours to retrieve? The answer this ADR
+was missing is that the statistical route was never the load-bearing one.
+
+Three grades of justification now name themselves, and only one of them can eliminate:
+
+| Grade | From | Day one | May eliminate | May order |
+|---|---|---|---|---|
+| deduced | an ontology rule plus facts, with a falsifier evaluated | yes | **yes** | yes, by survival |
+| measured | a rate with a sample, from settled outcomes or a labelled corpus | only with a synthetic corpus | no | yes |
+| stated | a person's judgement, labelled as theirs | yes | no | yes |
+
+**Only a fired falsifier retires a hypothesis.** A number may reorder the questions
+worth asking, and that is the power history is actually good at. A rule that discards
+on a score is rejected by validation rather than argued with in review.
+
+That is what keeps a cold-start deployment sound rather than degraded: a pack whose
+rules carry falsifiers can judge before any history exists, and the decision names the
+grade that carried each hypothesis. Statistics improve ordering, not decisions.
+
+The synthetic corpus is the honest middle path between no numbers and invented ones.
+The seeded-defect corpus supplies a rate with a sample, the source names it as
+synthetic, and nobody mistakes it for production evidence.
+
 ## Revision History
 
 - 2026-12-15 — created, separating observed numbers from model assertions.
+- 2026-12-15 — added the three grades of justification: only a fired falsifier
+  eliminates, and statistics order questions rather than decide them.
