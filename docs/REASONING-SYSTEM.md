@@ -834,6 +834,42 @@ theoretical.
 and is gone after it. Nothing survives that was not re-derivable from artifacts, which is why
 the phrase holds even though a session is now genuinely stateful while it runs.
 
+### 6.2 Full hydration on first install, incremental on every change since
+
+Two modes, distinguished by what they are allowed to assume.
+
+**Full hydration is the first thing a new installation does**, and it is more than an index:
+there is no ontology yet, so the build also induces the project's layers, proposes the types
+it can see (§4.6) and writes a calibration report. That is the onboarding flow — `adopt` —
+and its output is a candidate pack plus a report a person reads before anything judges.
+
+**Incremental hydration covers everything that goes into or comes out of the target project**:
+a change landing on a branch, a pull request arriving at the gate, a working tree during a
+development session. All three are the same input — a set of changed paths — and the repo
+already computes it.
+
+| Mode | When | Scope | Cost bound |
+|---|---|---|---|
+| full | first install, a key change, a parser or analyser version change | the whole tree | minutes, once |
+| incremental | a diff, either direction | the changed paths **plus their reverse closure** | proportional to the diff, not the tree |
+
+**The delta is scoped by the reverse closure, because that is what a change can affect.** A
+touched file re-derives its symbols, and then the things that point *at* them: callers, tests
+that reach them, and the modules that import them. Without the reverse closure an incremental
+pass would report a change as untested while the test that covers it sits one edge away —
+which is the wrong-pass failure, not a stale one.
+
+**The invariant that makes incremental legal: incremental(base, Δ) must equal full(new tree),
+byte for byte.** That is testable, and it is the test to write before trusting any shortcut,
+because every incremental system that goes wrong goes wrong quietly.
+
+**Four things invalidate incrementality, and the key already knows three of them.** An
+ontology or rule change may re-classify every fact; an analyser version change re-measures
+everything; a parser grammar change re-derives structure. Those are all inputs to the key, so
+a key change is a full rebuild by construction. The fourth is a corpus change — new settled
+work products, new embeddings — which affects retrieval rather than the index, and invalidates
+the retrieval facts alone.
+
 ## 7. Boundaries, and what crosses them
 
 | Component | Owns | Boundary | What crosses |
