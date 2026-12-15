@@ -444,6 +444,58 @@ needed and a vector column of source is a maintenance cost with no rule behind i
 anything the target language's own tooling reports better — `go vet`, `clippy` — because the
 index is a substrate for reasoning, not a replacement for a linter.
 
+### 4.6 The base pack ships rules, and a project extends the model
+
+A pack that only described a repository's shape would leave every rule to be written per
+project, which makes the factory a framework. The base pack carries rules, and they are
+the reason the fact families in §4.5 exist:
+
+| Base rule | Reads | Says | Its falsifier |
+|---|---|---|---|
+| untested change | `touched`, `exercises` | a changed symbol no test reaches is a risk claim | a test that reaches it appears in the diff |
+| hollow test | `asserts` | a test with no assertion does not test | the test asserts something |
+| blast radius | `imports*`, `callers*` | a change to a widely reachable symbol needs wider review | nothing reaches it |
+| layering | `imports`, `layer` | an import against the declared direction breaks a convention | the layer allows it |
+| cycle | `imports*` | a cycle is a finding | the parser shows no cycle |
+| risk concentration | measures, `touched` | churn times complexity ranks where attention goes | the symbol is stable and simple |
+| ownership gap | `touched`, owner | a change in an unowned area asks for an owner | an owner is declared |
+| convention drift | `naming`, `layer` | new code that breaks a stated convention is fixed or explained | the ontology exempts it |
+
+Each rule carries a falsifier, because a rule without one is an opinion with a rule's
+shape.
+
+**A new project extends the model by declaring types, not by changing code.** A pack layer
+may add entity types and relationships:
+
+```json
+{ "entities": [ { "name": "adr", "identity": "path",
+                  "fields": {"number": "integer", "status": "string", "date": "date"} } ],
+  "relationships": [ { "name": "supersedes", "from": "adr", "to": "adr" },
+                     { "name": "governs", "from": "adr", "to": "path" } ],
+  "consumedBy": ["r-superseded-adr", "r-ungoverned-path"] }
+```
+
+**The test for whether it needs engine support** is a single question: is the extension
+expressible as facts and predicates? A new entity type, a relationship, a field and a
+validation are all facts, so they need no engine change — only a sensor to produce them and
+a projection to display them. What would need machinery is aggregation or quantification
+inside a rule ("no more than three callers", "for every caller"), and that is on the deferred
+list rather than smuggled in.
+
+**Sensing can propose the extension, and only a person ratifies it.** A repository's own
+conventions imply its types: a directory of numbered documents implies `adr` with
+`supersedes`; `docker-compose.yml` implies `service` with `depends_on`; `dbt_project.yml`
+implies `model` and `dataset` with lineage; `CODEOWNERS` implies `owner`; `Cargo.toml` or
+`pyproject.toml` implies `package`. `adopt` can detect those and write a **proposed** layer
+(ADR-0030), which is where the answer to "I am not sure what those things are yet" lives: the
+mechanism does not require knowing them in advance, because the repository names most of them
+and a person names the rest.
+
+**Two disciplines keep this from sprawling.** No rule, no type — the same rule as §4.5, so a
+type exists because something reads it. And every type needs three things before it is real:
+a sensor that produces it, a rule that consumes it, and a projection that shows it. A type
+with two of the three is a draft.
+
 ## 5. The engine
 
 One matcher, three modes, one semantics:
@@ -683,6 +735,7 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| No rule, no type | a declared entity type names the rules that consume it, and a type no rule reads is a draft |
 | Every verdict carries an order | `pass` never coexists with a fired falsifier, and `unproven` never renders as a pass |
 | An empty section says it is empty | sections render as explicit sentences; an absent key is a validation error |
 | Resemblance is the weakest admitted ground | evidence classes carry declared weights, and custom may tip a balance but never remove or establish |
