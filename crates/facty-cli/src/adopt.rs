@@ -123,7 +123,7 @@ pub fn render_report(adopted: &Adopted) -> String {
     out.push(String::new());
     out.push("   ```".to_string());
     out.push(format!(
-        "   echo '{{\"enabled\": true}}' > {}/.facty/auto-merge.json",
+        "   echo '{{\"enabled\": true, \"by\": \"<you>\"}}' > {}/.facty/auto-merge.json",
         adopted.dir
     ));
     out.push("   ```".to_string());

@@ -50,9 +50,16 @@ jobs:
         # The switch is a committed file, so this step is also the audit record
         # of whether merging was enabled when the decision was made.
         run: |
+          # Two things, because a merge is licensed rather than switched on: the file must
+          # enable merging, and it must name who stands behind it. A policy nobody names
+          # is a switch somebody forgot.
           if ! grep -q '"enabled"[[:space:]]*:[[:space:]]*true' .facty/auto-merge.json 2>/dev/null; then
             echo "::error::.facty/auto-merge.json is missing or does not enable merging; refusing to merge."
-            echo "To enable: echo '{\"enabled\": true}' > .facty/auto-merge.json"
+            echo "To enable: echo '{\"enabled\": true, \"by\": \"<you>\"}' > .facty/auto-merge.json"
+            exit 1
+          fi
+          if ! grep -q '"by"[[:space:]]*:[[:space:]]*"' .facty/auto-merge.json 2>/dev/null; then
+            echo "::error::.facty/auto-merge.json enables merging but names nobody; refusing to merge."
             exit 1
           fi
 

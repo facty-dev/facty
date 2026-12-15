@@ -82,6 +82,12 @@ pub trait Actions {
     fn comment(&mut self, target: &str, body: &str) -> Result<(), String>;
     /// Put `label` on the pull request named by `target`.
     fn label(&mut self, target: &str, label: &str) -> Result<(), String>;
+    /// Merge the pull request named by `target`.
+    ///
+    /// The one irreversible verb, and the reason the trait has it at all: a licence is
+    /// checked before this is ever reached, and the implementor is where the forge's own
+    /// gates — CI, protection — still apply.
+    fn merge(&mut self, target: &str) -> Result<(), String>;
 }
 
 /// What became of one element.
@@ -303,6 +309,18 @@ fn perform(
                 format!("the forge refused the comment: {error}"),
             ),
         },
+        "merge" => match actions.merge(&element.target) {
+            Ok(()) => record(
+                Outcome::Done,
+                Severity::Harmless,
+                format!("merged, licensed by `{}`", element.licence),
+            ),
+            Err(error) => record(
+                Outcome::Failed,
+                Severity::NeedsPerson,
+                format!("the forge refused the merge: {error}"),
+            ),
+        },
         "add_label" => {
             let label = element
                 .params
@@ -353,6 +371,7 @@ mod tests {
     struct Memory {
         comments: Vec<(String, String)>,
         labels: Vec<(String, String)>,
+        merged: Vec<String>,
         refuse: bool,
     }
 
@@ -369,6 +388,13 @@ mod tests {
                 return Err("403".into());
             }
             self.labels.push((target.into(), label.into()));
+            Ok(())
+        }
+        fn merge(&mut self, target: &str) -> Result<(), String> {
+            if self.refuse {
+                return Err("403".into());
+            }
+            self.merged.push(target.into());
             Ok(())
         }
     }

@@ -455,14 +455,51 @@ fn urlencode(name: &str) -> String {
 /// `{"enabled": false}`; a file that cannot be parsed also disables it, because
 /// a switch that cannot be read is a switch you cannot trust.
 pub fn auto_merge_enabled(repo_dir: &std::path::Path) -> bool {
+    auto_merge_policy(repo_dir).is_some()
+}
+
+/// The policy layer that licenses merging in this repository, if there is one.
+///
+/// ADR-0036 §7 makes a merge the one verb a pack may never license: it is
+/// irreversible, so only a policy — or the constitution — may. That turns the old
+/// on/off flag into a licence, and with it the default: **no policy file means no
+/// licence**, which is the opposite of what the flag did. A file that cannot be read
+/// is not a licence either, and neither is one that names no `by`: a policy nobody
+/// stands behind is a switch somebody forgot.
+///
+/// ```json
+/// { "enabled": true, "licence": "policy:auto-merge@1", "by": "chart" }
+/// ```
+pub fn auto_merge_policy(repo_dir: &std::path::Path) -> Option<AutoMergePolicy> {
     let path = repo_dir.join(".facty/auto-merge.json");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return true;
-    };
-    match serde_json::from_str::<serde_json::Value>(&text) {
-        Ok(value) => value["enabled"].as_bool().unwrap_or(false),
-        Err(_) => false,
+    let text = std::fs::read_to_string(&path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if !value["enabled"].as_bool().unwrap_or(false) {
+        return None;
     }
+    let by = value["by"].as_str().unwrap_or_default().trim().to_string();
+    if by.is_empty() {
+        return None;
+    }
+    Some(AutoMergePolicy {
+        licence: value["licence"]
+            .as_str()
+            .filter(|licence| !licence.trim().is_empty())
+            .unwrap_or(DEFAULT_AUTO_MERGE_LICENCE)
+            .to_string(),
+        by,
+    })
+}
+
+/// The licence a repository gets when it opts in without naming one.
+pub const DEFAULT_AUTO_MERGE_LICENCE: &str = "policy:auto-merge@1";
+
+/// A repository's own decision to let the gate merge: a licence, and the person behind
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoMergePolicy {
+    pub licence: String,
+    pub by: String,
 }
 
 /// What the repository's own CI says about the head commit.
@@ -611,21 +648,43 @@ mod tests {
         assert!(matches!(err, ForgeError::NoToken), "{err}");
     }
 
+    /// Opting in is the only way in. The old flag was on unless a repository opted out,
+    /// which meant a repository that never read the docs was merged without asking — the
+    /// opposite of what ADR-0036 §7 licenses.
     #[test]
-    fn auto_merge_is_on_unless_the_repo_opts_out() {
+    fn merging_needs_a_policy_that_names_who_stands_behind_it() {
         let dir = std::env::temp_dir().join(format!("facty-flag-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(".facty")).unwrap();
-        // no file: on
-        assert!(auto_merge_enabled(&dir));
-        // explicit opt-out: off
+        // no file: no licence
+        assert!(auto_merge_policy(&dir).is_none());
+        // explicit opt-out: no licence
         std::fs::write(dir.join(".facty/auto-merge.json"), r#"{"enabled": false}"#).unwrap();
-        assert!(!auto_merge_enabled(&dir));
-        // a switch that cannot be read is not a switch: off
+        assert!(auto_merge_policy(&dir).is_none());
+        // a policy that cannot be read is not a policy
         std::fs::write(dir.join(".facty/auto-merge.json"), "{not json").unwrap();
-        assert!(!auto_merge_enabled(&dir));
-        // explicit opt-in still works
+        assert!(auto_merge_policy(&dir).is_none());
+        // a policy nobody stands behind is a switch somebody forgot
         std::fs::write(dir.join(".facty/auto-merge.json"), r#"{"enabled": true}"#).unwrap();
-        assert!(auto_merge_enabled(&dir));
+        assert!(auto_merge_policy(&dir).is_none());
+        // named, it licenses
+        std::fs::write(
+            dir.join(".facty/auto-merge.json"),
+            r#"{"enabled": true, "licence": "policy:auto-merge@2", "by": "chart"}"#,
+        )
+        .unwrap();
+        let policy = auto_merge_policy(&dir).expect("a named policy");
+        assert_eq!(policy.licence, "policy:auto-merge@2");
+        assert_eq!(policy.by, "chart");
+        // and an opt-in that names no licence gets the default one
+        std::fs::write(
+            dir.join(".facty/auto-merge.json"),
+            r#"{"enabled": true, "by": "chart"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            auto_merge_policy(&dir).expect("licensed").licence,
+            DEFAULT_AUTO_MERGE_LICENCE
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

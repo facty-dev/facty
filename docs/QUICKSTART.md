@@ -63,6 +63,16 @@ command writes three files:
 - `.facty/calibration.json` — the sample and the verdicts, machine-readable.
 - `.facty/adopt-report.md` — the same in prose, with the next commands.
 
+Merging stays off. Turning it on is a policy artifact rather than a flag, because a merge
+is the one action that cannot be taken back:
+
+```bash
+echo '{"enabled": true, "by": "your-name"}' > .facty/auto-merge.json
+```
+
+No file means no licence — a repository that never opted in is never merged, which is the
+opposite of what the old on/off switch did.
+
 Leave `--remote` off when you have no network or no token. Adopt still induces
 the ontology and writes the report; it just cannot calibrate.
 

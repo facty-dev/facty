@@ -362,6 +362,19 @@ An `adopt` that produces a proposed layer is a real workflow change, and it is t
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
 
+**Merging is licensed, not switched on (stage 12, first half).** `.facty/auto-merge.json` is a
+policy artifact — `{enabled, licence, by}` — not a flag, and the default flipped with it: **no
+policy file means no licence**, where the old switch was on unless a repository opted out. That
+default was the bug: a repository that never read the docs was merged without asking. A file that
+enumerates merging but names nobody is refused too, because a policy nobody stands behind is a
+switch somebody forgot.
+
+The licence flows where ADR-0036 §7 says it must. `order::Actions` gained `merge`; the policy
+layer adds the `merge` element and licenses it; the executor checks the licence against the verb
+before anything is performed, so a pack that concludes `merge` is refused and a policy-licensed
+one is performed once, its record naming the layer. `gate-pr --merge` holds the pack plus the
+policy, and the log shows which one allowed it.
+
 **The slice lifecycle (stage 10).** `facty-store/src/phase.rs` derives a slice's phase from
 the artifacts that exist — proposed, shaped, in hand, in review, landed, measured, retired —
 so the only way to move a slice is to produce the artifact the next state means. The two gates

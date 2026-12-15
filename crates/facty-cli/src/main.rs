@@ -238,6 +238,9 @@ enum Cmd {
         /// How many merged PRs to sample
         #[arg(long, default_value = "20")]
         limit: u64,
+        /// Write the three numbers as a report a person reads, gaps included
+        #[arg(long)]
+        report: Option<PathBuf>,
     },
     /// The harness hook handler: JSON on stdin, a decision on stdout
     Hook,
@@ -1374,17 +1377,15 @@ fn main() -> Result<()> {
             cache,
             live,
             limit,
-        } => {
-            let onto = Ontology::load(&ontology)?;
-            let forge = facty_forge::Forge::from_env();
-            let cal =
-                calibrate::calibrate_repo(&forge, &repo, &onto, cache.as_deref(), live, limit)?;
-            println!("{}", calibrate::render(&cal));
-            if !cal.is_clean() {
-                std::process::exit(2);
-            }
-            Ok(())
-        }
+            report,
+        } => calibrate_prs(
+            &repo,
+            &ontology,
+            cache.as_deref(),
+            live,
+            limit,
+            report.as_deref(),
+        ),
         Cmd::Mcp => {
             mcp::serve()?;
             Ok(())
@@ -1984,13 +1985,16 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         // rather than posting again.
         let body = render_review(&decision, Some(&record));
         let records = act::carry_out(
-            &decision.order,
-            &facty_gate::judgment::licences(),
-            act::Asked { comment, label },
+            act::Carry {
+                order: &decision.order,
+                held: &facty_gate::judgment::licences(),
+                asked: act::Asked { comment, label },
+                body: &body,
+                at: &jiff::Timestamp::now().to_string(),
+                verdict: &decision.verdict,
+            },
             &forge,
             &record,
-            &body,
-            &jiff::Timestamp::now().to_string(),
         );
         let said = act::render(&records);
         if !said.is_empty() {
@@ -2009,60 +2013,17 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         }
     }
     if merge {
-        // Two gates, both mechanical: the repo has opted in, and the
-        // verdict is ready. The forge enforces the second; this
-        // enforces the first, and the file is the kill switch.
-        let opted_in = repo_dir
-            .as_deref()
-            .map(facty_forge::auto_merge_enabled)
-            .unwrap_or(false);
-        if !opted_in {
-            eprintln!(
-                "refused: auto-merge is disabled for this repo (.facty/auto-merge.json says enabled:false)"
-            );
-            std::process::exit(2);
-        }
-        // facty is a layer on top of the repository's own checks, not a
-        // replacement: a red or unfinished CI means no merge, whatever
-        // the verdict says.
-        if !ignore_ci && let Some(head) = pr.head.clone() {
-            {
-                match forge.checks(&repo, &head.sha) {
-                    Ok(ci) => {
-                        let ci = facty_forge::CiState {
-                            failing: ci
-                                .failing
-                                .into_iter()
-                                .filter(|n| !ignore_checks.contains(n))
-                                .collect(),
-                            pending: ci
-                                .pending
-                                .into_iter()
-                                .filter(|n| !ignore_checks.contains(n))
-                                .collect(),
-                        };
-                        if let Some(reason) = ci.refusal() {
-                            eprintln!("refused: {reason}");
-                            std::process::exit(2);
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("refused: could not read the repository's checks: {e}");
-                        std::process::exit(2);
-                    }
-                }
-            }
-        }
-        match forge.merge_if_ready(&repo, number, &decision.verdict) {
-            Ok(_) => eprintln!("merged {repo}#{number}"),
-            Err(e) => {
-                eprintln!("refused: {e}");
-                std::process::exit(2);
-            }
-        }
-    }
-    if decision.verdict != "ready" {
-        std::process::exit(2);
+        merge_pr(MergeRequest {
+            repo: &repo,
+            number,
+            pr: &pr,
+            forge: &forge,
+            decision: &decision,
+            record: &record,
+            ignore_ci,
+            ignore_checks: &ignore_checks,
+            repo_dir: repo_dir.as_deref(),
+        })?;
     }
     Ok(())
 }
@@ -2509,6 +2470,143 @@ fn decline(repo: &Path, id: &str, because: &str, by: &str) -> Result<()> {
         "declined {}: {}. It stays on the page as declined, and settles nothing.",
         question.id, because
     );
+    Ok(())
+}
+
+/// The merge path, as a function: one verb, one licence, and the forge's own gates.
+struct MergeRequest<'a> {
+    repo: &'a str,
+    number: u64,
+    pr: &'a facty_forge::PullRequest,
+    forge: &'a facty_forge::Forge,
+    decision: &'a facty_gate::Decision,
+    record: &'a Path,
+    ignore_ci: bool,
+    ignore_checks: &'a [String],
+    repo_dir: Option<&'a Path>,
+}
+
+fn merge_pr(request: MergeRequest<'_>) -> Result<()> {
+    let MergeRequest {
+        repo,
+        number,
+        pr,
+        forge,
+        decision,
+        record,
+        ignore_ci,
+        ignore_checks,
+        repo_dir,
+    } = request;
+    // A merge is irreversible, so only a policy may license one (ADR-0036 §7). No
+    // policy file is no licence — the opposite of the flag this replaced, which was
+    // on unless a repository opted out.
+    let policy = repo_dir.and_then(facty_forge::auto_merge_policy);
+    let Some(policy) = policy else {
+        eprintln!(
+            "refused: no auto-merge policy licenses this repository. Write \
+                 .facty/auto-merge.json as {{\"enabled\": true, \"by\": \"<you>\"}} to opt in."
+        );
+        std::process::exit(2);
+    };
+    // facty is a layer on top of the repository's own checks, not a replacement: a
+    // red or unfinished CI means no merge, whatever the verdict says.
+    if !ignore_ci && let Some(head) = pr.head.clone() {
+        match forge.checks(repo, &head.sha) {
+            Ok(ci) => {
+                let ci = facty_forge::CiState {
+                    failing: ci
+                        .failing
+                        .into_iter()
+                        .filter(|n| !ignore_checks.contains(n))
+                        .collect(),
+                    pending: ci
+                        .pending
+                        .into_iter()
+                        .filter(|n| !ignore_checks.contains(n))
+                        .collect(),
+                };
+                if let Some(reason) = ci.refusal() {
+                    eprintln!("refused: {reason}");
+                    std::process::exit(2);
+                }
+            }
+            Err(e) => {
+                eprintln!("refused: could not read the repository's checks: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
+    // The policy layer adds the element; the pack never does. The executor then
+    // checks the licence against the verb before anything is performed, and its record
+    // says which layer allowed it.
+    let target = format!("{repo}#{number}");
+    let mut piece = facty_gate::Decision {
+        order: vec![facty_gate::judgment::OrderElement {
+            verb: "merge".into(),
+            reason: format!(
+                "the policy in force ({}) licenses a merge, and no claim fired",
+                policy.licence
+            ),
+            licence: policy.licence.clone(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    facty_gate::judgment::bind_target(&mut piece, &target);
+    let held: Vec<String> = facty_gate::judgment::licences()
+        .into_iter()
+        .chain(std::iter::once(policy.licence.clone()))
+        .collect();
+    let body = render_review(decision, Some(record));
+    let records = act::carry_out(
+        act::Carry {
+            order: &piece.order,
+            held: &held,
+            asked: act::Asked::default(),
+            body: &body,
+            at: &jiff::Timestamp::now().to_string(),
+            verdict: &decision.verdict,
+        },
+        forge,
+        record,
+    );
+    let said = act::render(&records);
+    if !said.is_empty() {
+        eprintln!("{said}");
+    }
+    if let Some(unperformed) = records.iter().find(|record| {
+        matches!(
+            record.outcome,
+            facty_gate::order::Outcome::Failed | facty_gate::order::Outcome::Blocked
+        )
+    }) {
+        eprintln!("refused: {}, acting for {}", unperformed.detail, policy.by);
+        std::process::exit(2);
+    }
+    Ok(())
+}
+
+/// Calibrate the gate on a repository's merged history, and publish the numbers.
+fn calibrate_prs(
+    repo: &str,
+    ontology: &Path,
+    cache: Option<&Path>,
+    live: bool,
+    limit: u64,
+    report: Option<&Path>,
+) -> Result<()> {
+    let onto = Ontology::load(ontology)?;
+    let forge = facty_forge::Forge::from_env();
+    let cal = calibrate::calibrate_repo(&forge, repo, &onto, cache, live, limit)?;
+    println!("{}", calibrate::render(&cal));
+    if let Some(path) = report {
+        std::fs::write(path, calibrate::report(&cal, None))?;
+        eprintln!("report: {}", path.display());
+    }
+    if !cal.is_clean() {
+        std::process::exit(2);
+    }
     Ok(())
 }
 

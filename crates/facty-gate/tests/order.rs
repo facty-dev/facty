@@ -31,6 +31,9 @@ impl Actions for Memory {
         self.labels.push(label.to_string());
         Ok(())
     }
+    fn merge(&mut self, _target: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 fn scratch(name: &str) -> PathBuf {

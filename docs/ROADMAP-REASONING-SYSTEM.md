@@ -382,6 +382,25 @@ rather than editing history.
 
 **Retires.** The risk that the system explains well and decides badly.
 
+**Partly built (2026-12-15).** Two of the three halves exist.
+
+*Auto-merge is licensed, not switched on.* `.facty/auto-merge.json` became a policy artifact
+(`enabled`, `licence`, `by`), and the executor gained the `merge` verb: the policy layer adds
+the element, the licence is checked against the verb before anything is performed, and a
+pack-licensed merge is refused. The default flipped with it — no policy file means no licence,
+where the old switch was on unless a repository opted out — which is the bug this stage found
+rather than introduced. This repository's own opt-in was migrated to name who stands behind it,
+so CI's auto-merge path keeps working.
+
+*The numbers are published.* `facty calibrate-prs --report <path>` writes the three headings the
+roadmap names, with false rejections measured from the sample and the two it cannot measure
+stated as gaps with the step that would fill them. A report that omitted the third would read as
+though it had been measured.
+
+Not built: the calibration of *weights* against merged history (stage 7's classes are declared
+rather than fitted), and `attention per merge`, which needs the settled-work joins the review
+store does not yet carry.
+
 ---
 
 ## What is deliberately not on the path

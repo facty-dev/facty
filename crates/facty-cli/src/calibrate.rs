@@ -132,6 +132,60 @@ pub fn calibrate_repo(
 }
 
 /// The console report, shared by `calibrate-prs` and `adopt`.
+/// The calibration as a published report: the three numbers that matter, and an honest
+/// line for any of them this run could not measure.
+///
+/// The roadmap names them — misses on the seeded corpus, false rejections on merged work,
+/// and attention per merge — and a report that quietly omitted the third would read as
+/// though it had been measured. A number nobody measured is written as a gap with the step
+/// that would fill it, which is the same rule `unproven` follows everywhere else.
+pub fn report(cal: &Calibration, corpus: Option<&str>) -> String {
+    let mut out = vec![
+        format!("# Calibration: {}", cal.repo),
+        String::new(),
+        format!("Sample: {} merged pull request(s).", cal.sampled),
+        String::new(),
+        "## Misses on the seeded corpus".into(),
+        String::new(),
+        match corpus {
+            Some(said) => said.to_string(),
+            None => "Not measured by this run. Pass `--corpus <dir>` to replay the labelled \
+                     cases, or run `facty calibrate <cases> --ontology <file>`."
+                .to_string(),
+        },
+        String::new(),
+        "## False rejections on merged work".into(),
+        String::new(),
+        format!(
+            "{} of {} merged pull request(s) were blocked — every one of them shipped, so \
+             every one is a false rejection.",
+            cal.blocked.len(),
+            cal.sampled
+        ),
+    ];
+    for (number, why) in &cal.blocked {
+        out.push(format!("- #{number}: {why}"));
+    }
+    out.push(String::new());
+    out.push("## Attention per merge".into());
+    out.push(String::new());
+    out.push(
+        "Not measured yet. It needs the settled work the tree records — merges, and the \
+         human interventions before them — which the review store does not carry on its own."
+            .to_string(),
+    );
+    out.push(String::new());
+    out.push("## What it cost".into());
+    out.push(String::new());
+    out.push(format!(
+        "{} model call(s), {:.2} per pull request.",
+        cal.calls,
+        cal.calls_per_pr()
+    ));
+    out.push(String::new());
+    out.join("\n")
+}
+
 pub fn render(cal: &Calibration) -> String {
     let mut out = vec![format!("calibration: {} — {}", cal.repo, cal.headline())];
     out.push(format!("  ready:    {}", cal.ready));
@@ -190,5 +244,51 @@ mod tests {
         let text = render(&cal);
         assert!(text.contains("#7: R5 fires: no coverage"), "{text}");
         assert!(text.contains("1 (false rejections)"), "{text}");
+    }
+
+    fn calibration(blocked: Vec<(u64, String)>) -> Calibration {
+        Calibration {
+            repo: "demo/demo".into(),
+            sampled: 4,
+            ready: 2,
+            unproven: 1,
+            blocked,
+            calls: 8,
+            first_merged: None,
+            last_merged: None,
+        }
+    }
+
+    /// A report names the three numbers. Where one was not measured it says so and says
+    /// what would measure it — a number nobody measured must not read as a zero.
+    #[test]
+    fn the_report_names_all_three_numbers_and_its_gaps() {
+        let report = report(&calibration(vec![(7, "hollow-test".into())]), None);
+        assert!(
+            report.contains("## Misses on the seeded corpus"),
+            "{report}"
+        );
+        assert!(
+            report.contains("## False rejections on merged work"),
+            "{report}"
+        );
+        assert!(report.contains("## Attention per merge"), "{report}");
+        assert!(report.contains("Not measured by this run"), "{report}");
+        assert!(report.contains("Not measured yet"), "{report}");
+        assert!(report.contains("1 of 4"), "{report}");
+        assert!(report.contains("#7: hollow-test"), "{report}");
+        assert!(report.contains("2.00 per pull request"), "{report}");
+    }
+
+    /// A clean sample is still a measurement, and the report says zero rather than
+    /// nothing.
+    #[test]
+    fn a_clean_sample_reports_zero_false_rejections() {
+        let report = report(
+            &calibration(Vec::new()),
+            Some("0 of 6 corpus cases missed."),
+        );
+        assert!(report.contains("0 of 4"), "{report}");
+        assert!(report.contains("0 of 6 corpus cases missed."), "{report}");
     }
 }

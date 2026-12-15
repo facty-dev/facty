@@ -41,13 +41,18 @@ impl Asked {
 }
 
 /// The forge, as the executor sees it.
+///
+/// It carries the verdict because merging is the one verb the forge itself also judges:
+/// `merge_if_ready` refuses anything but `ready`, so the adapter has to know what the
+/// decision concluded.
 pub struct ForgeActions<'a> {
     forge: &'a Forge,
+    verdict: &'a str,
 }
 
 impl<'a> ForgeActions<'a> {
-    pub fn new(forge: &'a Forge) -> Self {
-        Self { forge }
+    pub fn new(forge: &'a Forge, verdict: &'a str) -> Self {
+        Self { forge, verdict }
     }
 }
 
@@ -67,6 +72,14 @@ impl Actions for ForgeActions<'_> {
         let verdict = label.strip_prefix("facty:").unwrap_or(label);
         self.forge
             .label(&repo, number, verdict)
+            .map_err(|error| error.to_string())
+    }
+
+    fn merge(&mut self, target: &str) -> Result<(), String> {
+        let (repo, number) = split_target(target)?;
+        self.forge
+            .merge_if_ready(&repo, number, self.verdict)
+            .map(|_| ())
             .map_err(|error| error.to_string())
     }
 }
@@ -91,15 +104,15 @@ pub fn split_target(target: &str) -> Result<(String, u64), String> {
 ///
 /// `record_dir` is the review record's directory: the log is written beside it, so
 /// "already done" survives as long as the review does.
-pub fn carry_out(
-    order: &[OrderElement],
-    held: &[String],
-    asked: Asked,
-    forge: &Forge,
-    record_dir: &Path,
-    body: &str,
-    at: &str,
-) -> Vec<Record> {
+pub fn carry_out(carry: Carry<'_>, forge: &Forge, record_dir: &Path) -> Vec<Record> {
+    let Carry {
+        order,
+        held,
+        asked,
+        body,
+        at,
+        verdict,
+    } = carry;
     let wanted: Vec<OrderElement> = order
         .iter()
         .filter(|element| asked.wants(&element.verb))
@@ -109,8 +122,25 @@ pub fn carry_out(
         return Vec::new();
     }
     let mut log = CompletionLog::open(&record_dir.join("order.jsonl"));
-    let mut actions = ForgeActions::new(forge);
+    let mut actions = ForgeActions::new(forge, verdict);
     facty_gate::order::execute(&wanted, held, &mut actions, &mut log, body, at)
+}
+
+/// One invocation of the executor: the order to carry, what was asked for, and the
+/// context a comment and a merge need.
+///
+/// One value rather than six positional arguments, because three of them are strings and
+/// a mis-ordered pair of those compiles.
+#[derive(Debug, Clone, Copy)]
+pub struct Carry<'a> {
+    pub order: &'a [OrderElement],
+    /// The layers in force, as `pack:…` and `policy:…` strings.
+    pub held: &'a [String],
+    pub asked: Asked,
+    pub body: &'a str,
+    pub at: &'a str,
+    /// What the decision concluded, which the forge checks again before merging.
+    pub verdict: &'a str,
 }
 
 /// One line a person reads for each element.
