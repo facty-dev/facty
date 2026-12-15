@@ -72,11 +72,18 @@ Two more govern how components are chosen rather than how they behave:
 
 Nine things exist. Everything else is a view of these.
 
+The domain term is **Pack**. The same artifact is still reachable under older
+names — the CLI's `facty bundle sign|verify`, the `facty-bundle` crate, and the
+`bundles/` directory — and ADRs written before this use "bundle" for it. The
+domain model keeps one word so a reader is never left guessing whether two words
+mean two artifacts; the implementation names are aligned when there is a reason
+to touch them, not before.
+
 | Entity | What it is | Identity | Lives in |
 |---|---|---|---|
-| **Bundle** | a signed pack: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
-| **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions, each layer carrying its provenance ([ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md)) | content hash | inside a bundle, resolved per case |
-| **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a bundle |
+| **Pack** | the signed knowledge artifact: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
+| **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions, each layer carrying its provenance ([ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md)) | content hash | inside a pack, resolved per case |
+| **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a pack |
 | **Fact** | `subject, predicate, value`, with confidence and a source | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
 | **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, premises)` | decision trace, Postgres |
 | **Hypothesis** | a candidate explanation, with a prior and its claims | `id` within a case | case `pack/hypotheses.json` |
@@ -94,8 +101,8 @@ Two more structures are compositions rather than entities:
 The relations that matter:
 
 ```
-Bundle ──contains──▶ Ontology, Rule
-Bundle ──loaded as──▶ Case ──accumulates──▶ Fact
+Pack ──contains──▶ Ontology, Rule
+Pack ──loaded as──▶ Case ──accumulates──▶ Fact
 Fact, Rule ──evaluated by──▶ Derivation ──supports──▶ Hypothesis
 Constraint ──eliminates──▶ Hypothesis
 Rule ──raises──▶ Hypothesis ──needs──▶ Question ──answered by──▶ Fact

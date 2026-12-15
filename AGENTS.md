@@ -28,7 +28,7 @@ full reasoning trace. Two halves, never swapping jobs:
 
 The long framing: a **dynamic, generic verifier** ([docs/ONTOLOGY-LAYERS.md](docs/ONTOLOGY-LAYERS.md)) —
 the compiler analogy made live. The knowledge base is layered: committed
-base layers (the bundle: reasoning capabilities, the artifact model,
+base layers (the pack: reasoning capabilities, the artifact model,
 domain best practices) plus layers actively sensed from each new input
 source by its type (a repo has repo characteristics, a Python project
 adds Python ones, and so on). The factory senses the missing layer,
@@ -45,13 +45,16 @@ decision domain on the same spine.
   facts, proposes hypotheses and discriminating tests. Probabilistic:
   great at reading, not at being right.
 
-Domains are **bundles** (ontology + rules + constraints, signed — ADR-0006) —
+Domains are **packs** (ontology + rules + constraints, signed — ADR-0006) —
 fraud, incidents, security findings, contracts. The engine is the same; the
-bundle is the costume. (Sherlock was a detective, not a doctor.) One artifact,
+pack is the costume. (Sherlock was a detective, not a doctor.) One artifact,
 three roles: a knowledge pack, a case's starting pack, and a demo example are
-the same signed bundle — a case is a git branch loaded from it (ADR-0007, ADR-0019), a demo
-is a bundle plus fixture evidence. A future marketplace/plugin registry is
-just a namespace over signed bundle manifests.
+the same signed pack — a case is a git branch loaded from it (ADR-0007, ADR-0019), a demo
+is a pack plus fixture evidence. A future marketplace/plugin registry is
+just a namespace over signed pack manifests. The CLI still spells it `facty
+bundle sign|verify` and the directory is `bundles/`: the same artifact under its
+older name, renamed in the domain by
+[docs/REASONING-SYSTEM.md](docs/REASONING-SYSTEM.md).
 
 The repo is the engine + typed demo cases + the pack factory:
 
@@ -59,7 +62,7 @@ The repo is the engine + typed demo cases + the pack factory:
   deterministic engine), `facty-bundle` (signed packs), `facty-store` (the git-backed
   stores), `facty-git`, `facty-gate` (the review gate and sensing), `facty-author`,
   `facty-forge`, `facty-cli` (the binary) and `facty-serve` (the dashboard, ADR-0023)
-- `bundles/` — the signed bundles (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays the case packs. `ontology-facty-dev` is the repository's own ontology as a signed pack, kind `ontology`: a starting pack for a checkout, seeded with `./facty bundle seed bundles/ontology-facty-dev --to .facty/ontology.json`, never replayed
+- `bundles/` — the signed packs (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays the case packs. `ontology-facty-dev` is the repository's own ontology as a signed pack, kind `ontology`: a starting pack for a checkout, seeded with `./facty bundle seed bundles/ontology-facty-dev --to .facty/ontology.json`, never replayed
 - `scripts/*.sh` — git-native pipeline, asset sync, e2e demo (bash)
 - `templates/sdlc/` — pack-factory templates + agent role prompts (`agents/decision.md`, `agents/coding.md`)
 - `docs/` — architecture, discovery, PRDs, ADRs (heavily cross-referenced — follow links)
@@ -185,7 +188,7 @@ every write), and the relational projection of it in the dashboard
 9. **Claim only what the engine can prove.** README, docs, and UI copy must
    not oversell capabilities — no AGI-style claims ("better than the median
    person" is not a milestone). Every capability claim maps to a replayable
-   artifact: a signed bundle + `./facty selftest`, or a committed
+   artifact: a signed pack + `./facty selftest`, or a committed
    Turn/derivation trace. (Lesson from the 2026 AI-industry reckoning —
    [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) §7.)
 10. **Human readability is the priority for anything a person reads.**
@@ -254,8 +257,9 @@ every write), and the relational projection of it in the dashboard
       glob, no `in` for set membership, and no negation. That is the whole
       reason two judgements stay hand-written, and both say so beside their
       code: `facty_gate::decide` judges claims about *sets of changed paths*,
-      and `facty_bundle::trust` is the floor a symbolic chain stands on — a
-      rule pack is itself a bundle, so bundle trust cannot be decided by one.
+      and `facty_bundle::trust` is the floor a symbolic chain stands on — the
+      pack doing the deciding is itself signed, so its trust cannot be
+      established by a rule inside it.
       Adding those operators is engine work, and the way to do it is a test
       that expresses an existing claim as a rule and proves the same verdict.
 
