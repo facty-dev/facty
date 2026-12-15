@@ -109,6 +109,10 @@ enum Cmd {
         /// A review store to cite as settled work (default: none)
         #[arg(long)]
         history: Option<PathBuf>,
+        /// The inbox: read answered questions as evidence, and raise the ones this run
+        /// leaves behind
+        #[arg(long)]
+        inbox: Option<PathBuf>,
     },
     /// Gate one pull request: fetch its evidence, decide, comment, label, merge
     GatePr {
@@ -170,6 +174,43 @@ enum Cmd {
         /// Accept the induced conventions now, recording who did (a name, not a machine)
         #[arg(long, value_name = "NAME")]
         ratify: Option<String>,
+    },
+    /// What the gate could not read, waiting for a person
+    Inbox {
+        /// The checkout whose `.facty/questions` to read
+        #[arg(default_value = ".")]
+        repo: PathBuf,
+        /// Show every question, including answered and declined ones
+        #[arg(long)]
+        all: bool,
+    },
+    /// Answer a question, which settles the claim it was about
+    Answer {
+        /// The question id, as `facty inbox` prints it
+        id: String,
+        /// The checkout whose `.facty/questions` to write
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// The claim did not hold: the thing the gate could not check is wrong
+        #[arg(long)]
+        not_held: bool,
+        /// What you saw, in your own words. This becomes the evidence a reader checks.
+        #[arg(long)]
+        because: String,
+        /// Who is answering. A ratification that names nobody is not one.
+        #[arg(long, value_name = "NAME")]
+        by: String,
+    },
+    /// Decline a question: visible as declined, never silently closed
+    Decline {
+        id: String,
+        /// The checkout whose `.facty/questions` to write
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        because: String,
+        #[arg(long, value_name = "NAME")]
+        by: String,
     },
     /// Index a checkout: the symbols, imports and tests a rule can read (§4.5)
     Index {
@@ -1101,7 +1142,6 @@ enum CaseCmd {
 /// (the Python implementation) until their slice lands. Naming them beats a
 /// bare "unrecognized subcommand" for the person who just installed this.
 const LEGACY_COMMANDS: &[&str] = &[
-    "answer",
     "assemble",
     "compile-rules",
     "explore",
@@ -1273,6 +1313,20 @@ fn main() -> Result<()> {
             limit,
             ratify,
         }),
+        Cmd::Inbox { repo, all } => inbox(&repo, all),
+        Cmd::Answer {
+            repo,
+            id,
+            not_held,
+            because,
+            by,
+        } => answer(&repo, &id, !not_held, &because, &by),
+        Cmd::Decline {
+            repo,
+            id,
+            because,
+            by,
+        } => decline(&repo, &id, &because, &by),
         Cmd::Index { repo, out, cache } => {
             // With a cache the second run of the same tree reads back what the first
             // one wrote; without one it is a pure function of the tree.
@@ -1520,6 +1574,7 @@ fn main() -> Result<()> {
             live,
             repo_dir,
             history,
+            inbox,
         } => gate(GateArgs {
             case,
             ontology,
@@ -1529,6 +1584,7 @@ fn main() -> Result<()> {
             live,
             repo_dir,
             history,
+            inbox,
         }),
         Cmd::Store { cmd } => cmd_store(cmd),
         Cmd::Case { cmd } => cmd_case(cmd),
@@ -2352,6 +2408,7 @@ struct GateArgs {
     live: bool,
     repo_dir: Option<PathBuf>,
     history: Option<PathBuf>,
+    inbox: Option<PathBuf>,
 }
 
 /// The index, when a checkout is available.
@@ -2378,6 +2435,83 @@ fn index_facts(repo_dir: Option<&Path>, onto: &Ontology) -> Vec<facty_model::Fac
     }
 }
 
+/// What is waiting on a person: the inbox, in the words a person reads.
+fn inbox(repo: &Path, all: bool) -> Result<()> {
+    let store = facty_store::questions::QuestionStore::open(repo);
+    let shown: Vec<_> = store
+        .list()?
+        .into_iter()
+        .filter(|question| all || question.wants_a_person())
+        .collect();
+    if shown.is_empty() {
+        println!(
+            "Nothing is waiting on a person{}. The gate raises a question only for a claim it could not read.",
+            match all {
+                true => "",
+                false => " — pass --all to see the ones already settled",
+            }
+        );
+        return Ok(());
+    }
+    for question in shown {
+        println!(
+            "{} [{}] {}",
+            question.id,
+            question.status.name(),
+            question.sentence()
+        );
+        if let Some(answer) = &question.answer {
+            let held = match answer.held {
+                true => "the claim holds",
+                false => "the claim does not hold",
+            };
+            println!(
+                "    answered by {}: {}",
+                answer.by,
+                match answer.because.is_empty() {
+                    true => held.to_string(),
+                    false => answer.because.clone(),
+                }
+            );
+        }
+        if !question.declined_because.is_empty() {
+            println!("    declined: {}", question.declined_because);
+        }
+    }
+    Ok(())
+}
+
+/// Answer a question. The answer is evidence the next run reads, and it names who gave it.
+fn answer(repo: &Path, id: &str, held: bool, because: &str, by: &str) -> Result<()> {
+    let store = facty_store::questions::QuestionStore::open(repo);
+    let question = store.answered(id, held, because, by, &jiff::Timestamp::now().to_string())?;
+    println!(
+        "answered {}: {} — {}. The next gate run reads this as evidence.",
+        question.id,
+        match held {
+            true => "the claim holds",
+            false => "the claim does not hold",
+        },
+        because
+    );
+    Ok(())
+}
+
+/// Decline a question: it stays on the page as declined, and settles nothing.
+fn decline(repo: &Path, id: &str, because: &str, by: &str) -> Result<()> {
+    let store = facty_store::questions::QuestionStore::open(repo);
+    let question = store.declined(
+        id,
+        &format!("{because} ({by})"),
+        &jiff::Timestamp::now().to_string(),
+    )?;
+    println!(
+        "declined {}: {}. It stays on the page as declined, and settles nothing.",
+        question.id, because
+    );
+    Ok(())
+}
+
 fn gate(args: GateArgs) -> Result<()> {
     let GateArgs {
         case,
@@ -2388,6 +2522,7 @@ fn gate(args: GateArgs) -> Result<()> {
         live,
         repo_dir,
         history,
+        inbox,
     } = args;
 
     let onto = Ontology::load(&ontology)?;
@@ -2417,15 +2552,34 @@ fn gate(args: GateArgs) -> Result<()> {
     let decision = gate_decision(
         &case,
         &ontology,
-        cache.as_deref(),
+        Sources {
+            cache: cache.as_deref(),
+            repo_dir: repo_dir.as_deref(),
+            history: history.as_deref(),
+            inbox: inbox.as_deref(),
+        },
         live,
         mechanical_only,
-        repo_dir.as_deref(),
-        history.as_deref(),
     )
     .map_err(anyhow::Error::msg)?;
     println!("{decision}");
     Ok(())
+}
+
+/// Where a decision draws evidence from, beyond the case directory itself.
+///
+/// Four optional places, in one value: a decision is a function of its inputs, and the
+/// list of inputs is the thing worth naming rather than eight positional arguments.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Sources<'a> {
+    /// Pinned claims, so a replay costs nothing.
+    pub cache: Option<&'a std::path::Path>,
+    /// The checkout to index: what the tests reach.
+    pub repo_dir: Option<&'a std::path::Path>,
+    /// A review store to cite as settled work.
+    pub history: Option<&'a std::path::Path>,
+    /// The inbox: answers in, questions out.
+    pub inbox: Option<&'a std::path::Path>,
 }
 
 /// The decision for one changeset, as text.
@@ -2436,12 +2590,16 @@ fn gate(args: GateArgs) -> Result<()> {
 pub(crate) fn gate_decision(
     case: &std::path::Path,
     ontology: &std::path::Path,
-    cache: Option<&std::path::Path>,
+    sources: Sources<'_>,
     live: bool,
     mechanical_only: bool,
-    repo_dir: Option<&std::path::Path>,
-    history: Option<&std::path::Path>,
 ) -> Result<String, String> {
+    let Sources {
+        cache,
+        repo_dir,
+        history,
+        inbox,
+    } = sources;
     let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
     let sensed = if mechanical_only {
         None
@@ -2463,7 +2621,28 @@ pub(crate) fn gate_decision(
             &jiff::Timestamp::now().to_string(),
         ));
     }
+    // Answers a person gave to an earlier run's questions are evidence, and arrive the
+    // same way a measurement does.
+    if let Some(dir) = inbox {
+        let store = facty_store::questions::QuestionStore::open(dir);
+        measured.extend(store.facts().map_err(|e| e.to_string())?);
+    }
     let decision = decide(case, &onto, sensed.as_ref(), &measured).map_err(|e| e.to_string())?;
+    // The questions this run leaves behind. A claim it could read asks nothing, so a
+    // clean verdict writes nothing at all.
+    if let Some(dir) = inbox {
+        let store = facty_store::questions::QuestionStore::open(dir);
+        let asked =
+            facty_gate::questions::raised_by(&decision, &jiff::Timestamp::now().to_string());
+        let raised = store.raise(&asked).map_err(|e| e.to_string())?;
+        if !raised.is_empty() {
+            eprintln!(
+                "{} question(s) waiting: `facty inbox {}`",
+                raised.len(),
+                dir.display()
+            );
+        }
+    }
     serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())
 }
 

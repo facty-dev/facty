@@ -362,6 +362,21 @@ An `adopt` that produces a proposed layer is a real workflow change, and it is t
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
 
+**The inbox (stage 8).** A claim nobody evaluated is a question, and `facty-gate/src/questions.rs`
+gives it a life: `open → asked → answered | declined | superseded | expired`. The question names
+the claim, the registry's words for it, and the falsifier that would settle it — so the sentence a
+person reads is the same sentence the analysis carries.
+
+An answer is a fact (`settles(claim)`, source `answered by <who>`, confidence 1.0 because a person
+said it), and `decide` reads it the way it reads a measurement: the unevaluated check becomes
+evaluated, it fired or it held, and the detail names who settled it. No index is rebuilt and no
+model is called, which is the difference between a loop somebody uses and one they abandon. A
+decline is a state, not an empty field: it is on the page as declined, it produces no fact, and the
+verdict stays `unproven` — the honest answer to "nobody checked".
+
+`.facty/questions/` is the inbox, one file per question, and `facty inbox | answer | decline` are its
+verbs. Re-judging a change does not throw away an answer somebody already gave.
+
 **Credibility and authorities (stage 7).** Five classes from ADR-0034 — `direct`,
 `corroborated`, `expert`, `custom`, `hearsay` — each with a declared weight. A weight
 *orders survivors* and never eliminates one: `may_eliminate` is true for `direct` alone, and

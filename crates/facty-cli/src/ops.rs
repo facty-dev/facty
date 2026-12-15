@@ -830,16 +830,19 @@ fn gate_decision(args: &Value) -> Result<String, String> {
     // workspace the caller is in, and a rule that needs the index says nothing when
     // there is none.
     let repo_dir = optional_arg(args, "repo_dir").map(std::path::PathBuf::from);
+    let history = optional_arg(args, "history").map(std::path::PathBuf::from);
+    let inbox = optional_arg(args, "inbox").map(std::path::PathBuf::from);
     crate::gate_decision(
         &case,
         &ontology,
-        Some(&cache),
+        crate::Sources {
+            cache: Some(&cache),
+            repo_dir: repo_dir.as_deref(),
+            history: history.as_deref(),
+            inbox: inbox.as_deref(),
+        },
         live,
         mechanical_only,
-        repo_dir.as_deref(),
-        optional_arg(args, "history")
-            .map(std::path::PathBuf::from)
-            .as_deref(),
     )
 }
 

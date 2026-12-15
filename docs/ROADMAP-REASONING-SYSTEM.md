@@ -286,6 +286,21 @@ declined question is visible as declined rather than missing.
 
 **Retires.** The risk that the abduction loop cannot actually be driven by a person.
 
+**Built (2026-12-15).** `facty-gate/src/questions.rs` gives a question its states, its claim and the
+registry's falsifier; `facty-store/src/questions.rs` is the inbox on disk, one file per question;
+`facty inbox | answer | decline` are the verbs, and `gate --inbox <dir>` reads answers as evidence
+and writes the questions it leaves behind.
+
+The exit was demonstrated through the CLI. A keyless run of a documented change is `unproven` and
+leaves `q:description-mismatch [open]`; `facty answer … --by chart` makes it answered, naming who;
+the next run with `--inbox` reads it and returns `ready`, with the trace line
+"description-mismatch was settled by an answer: answered by chart: the body says build now returns
+two". A decline prints as declined, settles nothing, and the verdict stays `unproven`.
+
+Two faults found by running it: the checks were moved into the document *before* answers were
+applied, so an answer changed nothing; and `answer` was still on the list of Python commands the
+CLI apologises for.
+
 ## Stage 9 — retrieval as a prior, never as a verdict (proof of concept)
 
 **What.** `pgvector` retrieval over settled work products producing an `observed` rate with a

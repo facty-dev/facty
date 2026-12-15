@@ -21,6 +21,7 @@ pub mod observe;
 pub mod order;
 pub mod pmat;
 pub mod propose;
+pub mod questions;
 pub mod reasons;
 pub mod rules;
 pub mod scope;
@@ -470,6 +471,9 @@ struct Ledger {
     /// The facts a reader would want as notes: the patch's own counts, and never the
     /// index's thousands.
     notes: Vec<facty_model::Fact>,
+    /// Answers a person gave to the questions an earlier run raised. A claim nobody
+    /// could read is a claim somebody can vouch for, and that voucher is evidence.
+    answers: Vec<facty_model::Fact>,
 }
 
 impl Ledger {
@@ -509,7 +513,38 @@ impl Ledger {
 
     /// The document, once the claims have been settled. The verdict is not an
     /// argument: it is what the findings oblige under the policy in force.
+    /// A claim the gate could not read, settled by somebody who did.
+    ///
+    /// The answer replaces the check rather than decorating it: the claim is evaluated
+    /// now, it held or it did not, and the detail names who said so. That is the whole
+    /// point of the inbox — `unproven` is a refusal to pretend, and a person can end it.
+    fn settle_answered(&mut self, answers: &[facty_model::Fact]) {
+        for check in self.checks.iter_mut().filter(|check| !check.evaluated) {
+            let Some(answer) = answers
+                .iter()
+                .find(|fact| fact.predicate == "settles" && fact.subject == check.rule)
+            else {
+                continue;
+            };
+            let held = answer.values.value_bool.unwrap_or(false);
+            let said = answer
+                .values
+                .value_string
+                .clone()
+                .unwrap_or_else(|| "answered".into());
+            check.evaluated = true;
+            check.fired = !held;
+            check.detail = format!("{said} — settled by an answer, not by a reading");
+            self.trace
+                .push(format!("{} was settled by an answer: {said}", check.rule));
+        }
+    }
+
     fn decision(&mut self, policy: &judgment::DispositionPolicy) -> Decision {
+        // Before the checks leave the ledger: an answer changes one of them, and a
+        // check already moved into the document is a check nobody can settle.
+        let answers = std::mem::take(&mut self.answers);
+        self.settle_answered(&answers);
         let mut decision = Decision {
             checks: std::mem::take(&mut self.checks),
             trace: std::mem::take(&mut self.trace),
@@ -595,9 +630,15 @@ pub fn decide(
     // findings from this layer: "we did not look" is not "there is nothing there".
     let cited = rules::findings(&diff, sensed_elsewhere, onto);
     let authorities = rules::authorities(&diff, sensed_elsewhere);
+    let answers: Vec<facty_model::Fact> = sensed_elsewhere
+        .iter()
+        .filter(|fact| fact.predicate == "settles")
+        .cloned()
+        .collect();
     let mut ledger = Ledger {
         cited,
         authorities,
+        answers,
         notes: facts_from_diff(&diff, onto),
         ..Default::default()
     };
