@@ -937,7 +937,7 @@ operator answering questions never sees an order.
 | nothing changes under you | a final decision is immutable; an overrule is a new decision that names the old one |
 | nothing crosses a project boundary | indexes and retrieval are scoped to a pack lineage, and a cross-project precedent is not admissible |
 | nothing is deleted silently | retention is a recorded state, and a purge names what it removed, vectors included |
-| two agents never collide | one writer per case, allocation by lookup inside it, and a duplicate label is a validation error |
+| a collision is ordinary, not silent | concurrent work may touch the same file; git surfaces the conflict at merge and it is resolved first-come like any change. Derived state is never merge-resolved: the losing branch re-derives |
 | spend is bounded and visible | a run declares a budget, questions and calls are refused past it, and `costs` reports what was used |
 
 Three of these are worth more than the machinery behind them. *Nothing changes under you* is
@@ -945,7 +945,53 @@ what makes a stored verdict quotable six months later. *Nothing crosses a projec
 is the one that fails invisibly if it fails at all. And *spend is bounded* is what lets a
 person leave a run unattended.
 
-### 12.4 What is deliberately unspecified here
+The collision promise is deliberately the weak one. Preventing collisions between agents
+would cost more than it saves, and git already resolves them: two branches touching one file
+conflict at merge, the first to land wins, and the second rebases. What is not negotiable is
+that a conflict in *derived* state is never resolved by hand — an index, an extraction or a
+generated schema is re-derived, because merging two derivations produces an argument nobody
+made.
+
+### 12.4 Every entity is manageable, and the verbs come from its class
+
+Browsing and editing should feel the same for a slice, a rule, a question and a decision.
+Two rules make that mechanical rather than a per-screen design.
+
+**One browse shape for every entity.** Whatever it is, a record renders as: its `title` and
+`description` (ADR-0031), its provenance — layered, or which sensor and version — its
+status, and its links in both directions, what it cites and what cites it. That last pair is
+what makes an OST browsable rather than a list: a slice shows its bet, its problem and its
+decision; a decision shows the findings, rules and authorities behind it.
+
+**The verbs come from the entity's class, not from the screen.**
+
+| Class | Entities | A person may | Because |
+|---|---|---|---|
+| **authored** | tree nodes, layers, rules, policies | create, edit, retire | these are choices, so they are edited |
+| **answered** | questions | answer, decline, reassign, expire | these are gaps in the evidence, so they are filled |
+| **executed** | actions, execution records | read, retry a failed element | these happened, so they are not edited |
+| **generated** | facts, derivations, spans, indexes | read only — change the inputs and re-derive | derived state is a function, not a document |
+| **settled** | decisions | read, overrule | a verdict is quoted six months later, so it is immutable |
+
+The single most useful consequence: there is no "edit a fact" button anywhere, and its
+absence is legible because *generated* is a class rather than an oversight. The way to change
+a fact is to change what produced it, which is the same discipline as ADR-0032's ids.
+
+**A slice's lifecycle is the feature lifecycle**, and every step writes an artifact:
+
+```
+proposed ──▶ shaped ──▶ in hand ──▶ in review ──▶ landed ──▶ measured ──▶ retired
+  tree        spec         run        decision      merge     pass signal    tree
+ edits      derived     worktree     on a PR       by a       on the        node
+                       (facty run)                person     corpus        closed
+```
+
+Each arrow is a state a person can see on the tree without opening anything, and two of
+them are gates rather than steps: *in review* requires a decision with an order, and
+*measured* requires the pass signal to have been evaluated. A slice sitting in *in hand* for
+a week is visible as exactly that, which is the whole reason the lifecycle is explicit.
+
+### 12.5 What is deliberately unspecified here
 
 The write model's exact locking, the failure taxonomy in detail, schema versioning mechanics,
 and where a budget is enforced. Those are implementation decisions with narrow blast radius,
