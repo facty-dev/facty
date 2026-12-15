@@ -532,6 +532,43 @@ Because these rules decide whether other rules may fire, they run first, and the
 a fact like any other — `usable(exercises, weak, reason)` — so a later rule can be conditioned
 on it rather than being written twice.
 
+### 4.8 Findings and dispositions are separate, because the goal is merging
+
+The product's goal is auto-merging, and the way it is measured is already written down:
+gate misses on the seeded-defect corpus, false rejections on merged pull requests, and human
+attention per merged pull request. A rule set that grows to block more moves the second of
+those the wrong way, so the design must not let a rule decide its own consequence.
+
+**A rule establishes a finding. A policy decides the disposition.** That separation is what
+makes adding a rule an act of understanding rather than an act of caution.
+
+| Finding kind | Example | Default disposition | Changed by |
+|---|---|---|---|
+| **hard** | a falsifier on a stated invariant fired | withhold, and name the remedy | nothing — this is the one that must hold |
+| **soft** | a risk observation with no invariant behind it | comment, and lower the weight in the ranking | policy, per repository |
+| **richness** | the evidence could not carry the claim | ask for what is missing (`unproven`), not a refusal | policy, per repository |
+| **note** | something a reviewer would want to know | rendered in `analysis`, no order at all | — |
+
+The richness rules in §4.7 are mostly `richness` findings, not blockers. A repository with a
+thin suite does not fail every pull request; it says "I could not establish tested, here is
+what would let me", which is the honest position and the one that keeps the gate out of the
+way of work it simply cannot see.
+
+**Notes are the point of "understanding is required".** The judgment has sections for a
+reason: a passing verdict should still explain the shape of the change — where complexity
+concentrates, what the blast radius is, which conventions it kept. A `note` finding costs a
+reader nothing and tells them something, and it is how the system stays useful when it is
+agreeing.
+
+**Every rule declares two things and is deleted if it lies about them:** the finding kind it
+produces, and the direction it moves the merge decision. Calibration is per rule, against
+merged pull requests for false rejections and the seeded-defect corpus for misses, so a rule
+that improves neither is removed rather than kept as insurance. A `note` that nobody reads is
+the same as a rule that never fires.
+
+This is the guard against overfitting: the question is never "what else could we block", it is
+"what does this catch that a person would have caught, and what does it wrongly stop".
+
 ## 5. The engine
 
 One matcher, three modes, one semantics:
@@ -771,6 +808,7 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| A rule does not choose its own disposition | findings carry a kind; a policy maps kinds to orders, so a new rule cannot add a blocker |
 | An absence claim requires coverage | a rule concluding from what is missing must first read the census, or the claim is `unproven` |
 | No rule, no type | a declared entity type names the rules that consume it, and a type no rule reads is a draft |
 | Every verdict carries an order | `pass` never coexists with a fired falsifier, and `unproven` never renders as a pass |
