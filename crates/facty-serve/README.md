@@ -63,8 +63,20 @@ rather than a walk.
 ```bash
 cargo xtask serve migrate   # create or update the tables
 cargo xtask serve sync      # project the tree and the review records
+cargo xtask serve embed     # read the corpus, then embed what has no vector yet
 cargo xtask serve seed      # the demo user, and the ontology from its signed pack
 ```
+
+`serve embed` is the one command here that can spend money: an embedding is a model
+call, so it is pinned in `.facty/claims` beside the gate's claims and written to
+`llm-calls.jsonl`. Without `FACTY_SENSE=live` it reports which work products have no
+vector instead of paying for them, which is ADR-0033 §5 — a gap a page can show, never
+a vector filled silently inside a build.
+
+The retrieval tables need the **`vector`** extension (pgvector). The migration creates
+it, so the database user must be allowed to; on this machine pgvector was built from
+source for `postgresql@17` because the Homebrew bottle targets 18 and 19. The commands
+and the reasoning are in [docs/research/deps-log.md](../../docs/research/deps-log.md).
 
 ## Running it
 

@@ -12,8 +12,14 @@
 //! the set instead of recomputing it.
 
 use facty_gate::prior::{self, NeighbourSet, Prior, Refusal};
+use std::path::Path;
+
 use laravel::db;
 use serde::Serialize;
+
+/// The width of the vectors this corpus stores, and the reason a different embedding
+/// model is a new index rather than a new column value.
+pub const DIMENSIONS: usize = 1024;
 
 /// One work product in the corpus.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -72,12 +78,124 @@ pub async fn upsert(work: &Work, embedding: Option<&[f32]>, model: &str) -> Resu
     Ok(())
 }
 
+/// Read the review records on disk into the corpus.
+///
+/// Settledness is read, never assumed (ADR-0033's update): a review record says the gate
+/// judged a pull request, not that the pull request shipped. What settles it is the tree
+/// recording a landing for the slice the review names, so a review whose slice has not
+/// landed enters the corpus **unsettled** — it may inform retrieval and may never label
+/// a neighbour, which is the distinction the whole stage turns on.
+///
+/// Returns how many rows were written, and how many of them carry an outcome.
+pub async fn ingest(root: &Path) -> Result<(usize, usize), String> {
+    use facty_store::review::ReviewStore;
+    use facty_store::strategy::StrategyStore;
+
+    let tree = StrategyStore::open(root).load().map_err(|e| e.to_string())?;
+    let records = ReviewStore::open(root).list().map_err(|e| e.to_string())?;
+
+    let mut settled = 0;
+    for record in &records {
+        let landed = record.experiment.as_deref().and_then(|id| {
+            tree.as_ref()
+                .and_then(|tree| tree.experiments.iter().find(|e| e.id == id))
+                .and_then(|experiment| experiment.landed_at.clone())
+        });
+        let (outcome, settled_by, settled_at) = match &landed {
+            Some(at) => ("merged", "merge", Some(at.clone())),
+            None => ("", "", None),
+        };
+        if landed.is_some() {
+            settled += 1;
+        }
+        let text = format!(
+            "{} #{} — {}{}",
+            record.repo,
+            record.number,
+            record.decision.summary,
+            match record.decision.reasons.is_empty() {
+                true => String::new(),
+                false => format!(" ({})", record.decision.reasons.join(", ")),
+            }
+        );
+        upsert(
+            &Work {
+                id: format!("{}#{}", record.repo, record.number),
+                kind: "pull_request".into(),
+                text,
+                outcome: outcome.into(),
+                settled_by: settled_by.into(),
+                settled_at,
+                embedded_by: None,
+            },
+            None,
+            "",
+        )
+        .await?;
+    }
+
+    Ok((records.len(), settled))
+}
+
+/// One work product, as the corpus holds it. `None` when there is no such row, which is
+/// a different answer from a row with no outcome.
+pub async fn work_of(id: &str) -> Result<Option<Work>, String> {
+    #[derive(db::FromRow)]
+    struct Row {
+        id: String,
+        kind: String,
+        text: String,
+        outcome: Option<String>,
+        settled_by: Option<String>,
+        settled_at: Option<String>,
+        embedded_by: Option<String>,
+    }
+
+    let rows = db::query!(
+        "select id, kind, text, outcome, settled_by, settled_at, embedded_by \
+         from settled_work where id = {id}"
+    )
+    .select_as::<Row>()
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(rows.into_iter().next().map(|row| Work {
+        id: row.id,
+        kind: row.kind,
+        text: row.text,
+        outcome: row.outcome.unwrap_or_default(),
+        settled_by: row.settled_by.unwrap_or_default(),
+        settled_at: row.settled_at,
+        embedded_by: row.embedded_by,
+    }))
+}
+
+/// The work products with no vector yet: what an embed pass has to pay for.
+pub async fn unembedded() -> Result<Vec<(String, String)>, String> {
+    #[derive(db::FromRow)]
+    struct Row {
+        id: String,
+        text: String,
+    }
+
+    let rows = db::query!("select id, text from settled_work where embedding is null order by id")
+        .select_as::<Row>()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|row| (row.id, row.text)).collect())
+}
+
 /// The `k` nearest work products to `embedding`, with the subject excluded.
 ///
 /// The exclusion is a clause rather than a check afterwards: a query that returns the
 /// subject and filters it out has already broken the sample, because the caller asked
 /// for ten and got nine.
-pub async fn nearest(subject: &str, embedding: &[f32], k: i64) -> Result<Vec<prior::Neighbour>, String> {
+pub async fn nearest(
+    subject: &str,
+    embedding: &[f32],
+    k: i64,
+    settled_only: bool,
+) -> Result<Vec<prior::Neighbour>, String> {
     #[derive(db::FromRow)]
     struct Row {
         id: String,
@@ -90,6 +208,7 @@ pub async fn nearest(subject: &str, embedding: &[f32], k: i64) -> Result<Vec<pri
     let rows = db::query!(
         "select id, outcome, settled_by, embedding <=> {vector}::vector as distance \
          from settled_work where id <> {subject} and embedding is not null \
+         and (not {settled_only} or coalesce(outcome, '') <> '') \
          order by embedding <=> {vector}::vector limit {k}"
     )
     .select_as::<Row>()
@@ -105,6 +224,24 @@ pub async fn nearest(subject: &str, embedding: &[f32], k: i64) -> Result<Vec<pri
             distance: row.distance.unwrap_or_default(),
         })
         .collect())
+}
+
+/// Store one work product's vector, without touching what it is.
+///
+/// Separate from [`upsert`] because the two happen at different times and for different
+/// reasons: ingestion reads artifacts and costs nothing, embedding calls a model and
+/// costs money. A row's text and outcome may be re-read freely; its vector changes only
+/// when somebody paid for a new one.
+pub async fn embed(id: &str, embedding: &[f32], model: &str) -> Result<(), String> {
+    let vector = vector_literal(embedding);
+    db::query!(
+        "update settled_work set embedding = {vector}::vector, embedded_by = {model}, \
+         updated_at = now() where id = {id}"
+    )
+    .statement()
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The corpus snapshot: a digest over the settled rows and their vectors.

@@ -34,6 +34,29 @@ fn read_cache(path: &std::path::Path) -> Result<String, GateError> {
         .ok_or_else(|| GateError::Ontology(format!("cache entry has no text: {}", path.display())))
 }
 
+/// A pinned vector, or why the file is not one.
+fn read_vector(path: &std::path::Path) -> Result<Vec<f32>, GateError> {
+    let text = std::fs::read_to_string(path).map_err(|e| GateError::Io(path.to_path_buf(), e))?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| GateError::Ontology(format!("bad cache entry {}: {e}", path.display())))?;
+    let vector: Vec<f32> = parsed["vector"]
+        .as_array()
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_f64().map(|v| v as f32))
+                .collect()
+        })
+        .unwrap_or_default();
+    match vector.is_empty() {
+        true => Err(GateError::Ontology(format!(
+            "cache entry has no vector: {}",
+            path.display()
+        ))),
+        false => Ok(vector),
+    }
+}
+
 pub struct SenseCache {
     pub dir: PathBuf,
     pub backend: String,
@@ -289,6 +312,97 @@ impl SenseCache {
             }
         }
         Err(GateError::Sense(last))
+    }
+
+    /// The embedding of a text, pinned like every other model answer.
+    ///
+    /// ADR-0033 §5: an embedding is a model call, so it is cached under the same
+    /// discipline as a claim, written to the same ledger, and a miss without `live` is
+    /// [`GateError::Unpinned`] rather than a quietly generated vector. A build that
+    /// embedded its corpus as a side effect would be spending money nobody audited.
+    ///
+    /// The key says `vector` where a reply's says `text`, because they are different
+    /// answers to the same question and must not collide: the same model asked for an
+    /// embedding and for a sentence are two cache entries.
+    pub fn vector(&self, text: &str) -> Result<Vec<f32>, GateError> {
+        let key = self.vector_key(text);
+        let path = self.cache_path(&key);
+        if path.exists() {
+            return read_vector(&path);
+        }
+        if !self.live {
+            return Err(GateError::Unpinned(
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or("unknown")
+                    .to_string(),
+            ));
+        }
+        let vector = self.fetch_vector(text)?;
+        let payload = serde_json::json!({"key": key, "vector": vector});
+        std::fs::create_dir_all(&self.dir).map_err(|e| GateError::Io(self.dir.clone(), e))?;
+        std::fs::write(&path, payload.to_string()).map_err(|e| GateError::Io(path, e))?;
+        Ok(vector)
+    }
+
+    /// The key an embedding is filed under. Named here rather than inlined so a test
+    /// can state it without a network.
+    fn vector_key(&self, text: &str) -> String {
+        format!(
+            "{}|{}|{}|vector|{}",
+            self.backend, self.provider, self.model, text
+        )
+    }
+
+    /// One call to the embeddings endpoint. No budget ladder and no retry: a vector is
+    /// a fixed-size answer with no reasoning in it, so there is nothing to run out of.
+    fn fetch_vector(&self, text: &str) -> Result<Vec<f32>, GateError> {
+        let key = self
+            .api_key
+            .as_deref()
+            .ok_or_else(|| GateError::Sense("MISTRAL_API_KEY is not set".into()))?;
+        let cache_key = self.vector_key(text);
+        let body = serde_json::json!({"model": self.model, "input": [text]});
+        let agent = Self::agent();
+        let mut response = agent
+            .post(format!("{}/embeddings", self.endpoint()))
+            .header("Authorization", &format!("Bearer {key}"))
+            .header("Content-Type", "application/json")
+            .send_json(&body)
+            .map_err(|e| GateError::Sense(e.to_string()))?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| GateError::Sense(e.to_string()))?;
+        if status >= 300 {
+            return Err(GateError::Sense(format!(
+                "HTTP {status}: {}",
+                &text[..text.len().min(300)]
+            )));
+        }
+        let payload: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| GateError::Sense(e.to_string()))?;
+        let used = payload["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
+        self.tokens
+            .fetch_add(used, std::sync::atomic::Ordering::Relaxed);
+        let vector: Vec<f32> = payload["data"][0]["embedding"]
+            .as_array()
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|value| value.as_f64().map(|v| v as f32))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if vector.is_empty() {
+            return Err(GateError::Sense(format!(
+                "the provider returned no embedding: {}",
+                &text[..text.len().min(300)]
+            )));
+        }
+        self.ledger(&cache_key, used);
+        Ok(vector)
     }
 
     /// One line per call that reached a provider, appended beside the cache.
@@ -610,6 +724,51 @@ Answer with exactly this JSON: {{\"coverage\": {{ \"<path>\": true | false, ... 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An embedding is pinned like any other answer: a hit costs nothing, and a miss
+    /// without `live` is `Unpinned` rather than a quietly generated vector.
+    #[test]
+    fn a_vector_replays_from_the_cache_and_a_miss_is_unpinned() {
+        let dir = std::env::temp_dir().join(format!("facty-vector-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("cache dir");
+
+        let cache = SenseCache {
+            dir: dir.clone(),
+            backend: "test".into(),
+            provider: "host".into(),
+            model: "embed-test".into(),
+            live: false,
+            api_key: None,
+            op: "embed".into(),
+            tokens: std::sync::atomic::AtomicU64::new(0),
+            json: false,
+        };
+
+        let miss = cache.vector("a work product");
+        assert!(
+            matches!(miss, Err(GateError::Unpinned(_))),
+            "a miss must not spend: {miss:?}"
+        );
+
+        // Pin one, the way a paid run would, and read it back without a network.
+        let key = cache.vector_key("a work product");
+        let path = cache.cache_path(&key);
+        std::fs::write(&path, r#"{"key":"k","vector":[0.25,0.5]}"#).expect("pin");
+        assert_eq!(
+            cache.vector("a work product").expect("replay"),
+            vec![0.25, 0.5]
+        );
+
+        // The key says `vector`, so an embedding and a sentence cannot collide.
+        assert!(key.contains("|vector|"), "{key}");
+        assert!(key.contains("embed-test"), "the model is in the key: {key}");
+        assert!(
+            !dir.join("llm-calls.jsonl").exists(),
+            "a replay writes no ledger line"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn claims_are_evidence_bearing() {

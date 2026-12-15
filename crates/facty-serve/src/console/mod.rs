@@ -1,3 +1,4 @@
+mod embed;
 mod inspire;
 mod sync;
 

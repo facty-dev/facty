@@ -90,6 +90,8 @@ enum Serve {
     Run,
     /// Project the committed tree and the review records into the database
     Sync,
+    /// Read the corpus and embed what has no vector yet (needs FACTY_SENSE=live to pay)
+    Embed,
     /// Seed the database: the demo user and the signed ontology pack
     Seed,
     /// Stop a running dashboard
@@ -339,6 +341,7 @@ fn run_serve(serve: Serve) -> Result<(), String> {
         Serve::Test => in_serve(&["test"]),
         Serve::Run => in_serve(&["run"]),
         Serve::Sync => in_serve(&["run", "--quiet", "--", "facty:sync"]),
+        Serve::Embed => in_serve(&["run", "--quiet", "--", "facty:embed"]),
         Serve::Seed => in_serve(&["run", "--quiet", "--", "db:seed"]),
         Serve::Stop => {
             let stopped = Command::new("pkill")

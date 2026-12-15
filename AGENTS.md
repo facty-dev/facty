@@ -351,6 +351,7 @@ cargo xtask adopt <checkout> [--remote owner/repo]
 # The dashboard (crates/facty-serve)
 cargo xtask serve db / migrate / run / test / stop
 cargo xtask serve sync            # project the tree and the review records into Postgres
+cargo xtask serve embed           # read the corpus, then embed what has no vector (needs FACTY_SENSE=live)
 cargo xtask serve seed            # the demo user, and the ontology from its signed pack
 
 # Assets and the git-native pipeline

@@ -328,10 +328,17 @@ is refused, as is one a model settled or one that lists fewer neighbours than `k
 (`prior.rs`); and a replay reads the pinned set instead of recomputing it
 (`facty-serve/tests/retrieval.rs`, against the real index).
 
-What is not built: the embedding call itself. A row with no vector is a work product that is
-not in the neighbourhood, which ADR-0033 §5 requires to be visible rather than filled
-silently — so the corpus fills by an explicit embed step, and adding it is the next slice of
-this stage rather than a gap in it.
+The embedding call is `SenseCache::vector`, beside every other model call: the same cache
+directory, the same `llm-calls.jsonl` ledger, the same `Unpinned` refusal on a miss without
+`FACTY_SENSE=live`, and a key that says `vector` where a reply's says `text` so the two cannot
+collide. `cargo xtask serve embed` reads the review records into the corpus and then pays only
+for rows with no vector. Run against this checkout it read all fourteen records, found none
+settled — the tree records no landing yet — and said so rather than labelling them, which is
+the distinction the stage exists to keep.
+
+What the stage does not do: it does not run the pass on a schedule, and it does not choose
+`k`. Both are policy for whoever builds an index, and the pinned key records whichever they
+choose.
 
 ## Stage 10 — the tree and the slice lifecycle (MVP)
 

@@ -18,14 +18,14 @@ const MODEL: &str = "knn@test-embed, 1024";
 /// is one-hot, so the cosine distance between any two is exactly 1 and a vector against
 /// itself is 0 — which is what makes the exclusion test meaningful.
 fn one_hot(at: usize) -> Vec<f32> {
-    let mut vector = vec![0.0; 1024];
+    let mut vector = vec![0.0; retrieval::DIMENSIONS];
     vector[at] = 1.0;
     vector
 }
 
 /// A vector near `one_hot(at)` but not equal: half the first dimension, half another.
 fn near(at: usize, other: usize) -> Vec<f32> {
-    let mut vector = vec![0.0; 1024];
+    let mut vector = vec![0.0; retrieval::DIMENSIONS];
     vector[at] = 0.9;
     vector[other] = 0.1;
     vector
@@ -57,7 +57,7 @@ async fn the_nearest_rows_come_back_in_order_of_distance(_app: Application) {
         .await
         .expect("row 3");
 
-    let found = retrieval::nearest("o/r#9", &one_hot(1), 3)
+    let found = retrieval::nearest("o/r#9", &one_hot(1), 3, false)
         .await
         .expect("the query runs");
     assert_eq!(found.len(), 3);
@@ -83,7 +83,7 @@ async fn the_subject_is_never_its_own_neighbour(_app: Application) {
         .await
         .expect("row 3");
 
-    let found = retrieval::nearest("o/r#1", &one_hot(1), 2)
+    let found = retrieval::nearest("o/r#1", &one_hot(1), 2, false)
         .await
         .expect("the query runs");
     assert_eq!(found.len(), 2, "two were asked for and two came back");
@@ -122,7 +122,7 @@ async fn a_replay_reproduces_the_pinned_set(_app: Application) {
     }
 
     let index = retrieval::snapshot().await.expect("a snapshot");
-    let found = retrieval::nearest("o/r#9", &one_hot(1), 3)
+    let found = retrieval::nearest("o/r#9", &one_hot(1), 3, false)
         .await
         .expect("the query runs");
     let set = NeighbourSet {
@@ -159,4 +159,90 @@ async fn an_unpinned_key_reads_as_nothing(_app: Application) {
             .expect("the read works")
             .is_none()
     );
+}
+
+/// Settledness is read from the tree, never assumed from the review. A review whose slice
+/// has not landed enters the corpus unsettled: it may inform retrieval and may never label
+/// a neighbour.
+#[laravel::test]
+async fn ingesting_reads_settledness_from_the_landing_not_the_review(_app: Application) {
+    use facty_model::ost::{OstTree, PassSignal, Threshold};
+    use facty_store::review::{ReviewRecord, ReviewStore};
+    use facty_store::strategy::StrategyStore;
+
+    let root = std::env::temp_dir().join(format!("facty-ingest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("scratch");
+
+    // A tree with two slices: one landed, one still a plan.
+    let mut tree = OstTree::default();
+    tree.set_goal("the maintainer trusts the merge", None, None)
+        .expect("goal");
+    tree.add_opportunity(
+        "the verdict is invisible",
+        None,
+        facty_model::ost::OpportunityStatus::Supported,
+    )
+    .expect("problem");
+    tree.add_solution("OPP-1", "the slice names itself", None).expect("bet");
+    for statement in ["it names the slice", "it names the problem"] {
+        tree.add_experiment(
+            "SOL-1",
+            statement,
+            None,
+            PassSignal {
+                measure: "pull requests naming a slice".into(),
+                threshold: Threshold::AtLeast(1.0),
+                source: "reviews:ready".into(),
+            },
+        )
+        .expect("slice");
+    }
+    let mut landed = tree.experiments[0].clone();
+    landed.landed_at = Some("2026-12-15T04:00:00Z".into());
+    tree.experiments[0] = landed;
+    StrategyStore::open(&root).save(&tree).expect("tree");
+
+    let record = |number: u64, experiment: &str| ReviewRecord {
+        repo: "o/r".into(),
+        number,
+        head: Some("abc1234".into()),
+        experiment: Some(experiment.into()),
+        at: "2026-12-15T04:10:00Z".into(),
+        decision: facty_gate::Decision {
+            verdict: "ready".into(),
+            summary: "Ready: the assertions are there.".into(),
+            ..Default::default()
+        },
+    };
+    ReviewStore::open(&root)
+        .save(&record(70, "EXP-1"), None)
+        .expect("landed review");
+    ReviewStore::open(&root)
+        .save(&record(71, "EXP-2"), None)
+        .expect("planned review");
+
+    let (rows, settled) = retrieval::ingest(&root).await.expect("the corpus reads");
+    assert_eq!(rows, 2);
+    assert_eq!(settled, 1, "only the one whose slice landed");
+
+    let landed = retrieval::work_of("o/r#70").await.expect("row").expect("present");
+    assert_eq!(landed.outcome, "merged");
+    assert_eq!(landed.settled_by, "merge");
+    assert_eq!(landed.settled_at.as_deref(), Some("2026-12-15T04:00:00Z"));
+    assert!(
+        landed.text.contains("Ready: the assertions are there."),
+        "{}",
+        landed.text
+    );
+
+    let planned = retrieval::work_of("o/r#71").await.expect("row").expect("present");
+    assert_eq!(planned.outcome, "", "judged is not settled");
+    assert_eq!(planned.settled_by, "");
+
+    // And the embed pass has both to pay for, an empty corpus of vectors before it runs.
+    let pending = retrieval::unembedded().await.expect("the gap is readable");
+    assert_eq!(pending.len(), 2);
+
+    let _ = std::fs::remove_dir_all(&root);
 }
