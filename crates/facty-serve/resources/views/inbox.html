@@ -1,0 +1,91 @@
+{% extends "layouts.app" %}
+
+{% block title %}Inbox · {{ app_name }}{% endblock %}
+{% block nav_inbox %}current{% endblock %}
+
+{% block content %}
+<h1>The inbox</h1>
+<p class="lede">
+    A question appears here when the gate could not read a claim — a description nobody
+    could check, evidence the model was not allowed to fetch. Answering one settles it: the
+    answer becomes a fact the next run reads, and your name goes on it.
+</p>
+
+{% if problem %}
+    <p class="note bad">{{ problem }}</p>
+{% endif %}
+
+{% if rows | length == 0 %}
+    <p class="empty">
+        Nothing is waiting on a person. The gate raises a question only for a claim it could
+        not read, and it can read everything it has been given.
+    </p>
+{% else %}
+<p class="signal">
+    <span class="eyebrow">Waiting</span> {{ waiting }}
+    {% if settled > 0 %} · <span class="eyebrow">Settled, kept for the record</span> {{ settled }}{% endif %}
+</p>
+
+{% for row in rows %}
+<section class="doc-section">
+    <h2>
+        <span class="tag {{ row.tone }}">{{ row.status }}</span>
+        {{ row.claim }}
+    </h2>
+
+    {% if row.waiting %}
+    {# The question carries the evidence it would take. Repeating that beneath it was
+       the page saying the same sentence twice within an inch. #}
+    <p class="signal">{{ row.sentence }}</p>
+    <p class="signal"><span class="eyebrow">Raised</span> <span class="mono">{{ row.when }}</span></p>
+
+    <form method="post" action="/inbox/answer" class="inbox-form">
+        <input type="hidden" name="id" value="{{ row.id }}">
+        <label class="eyebrow" for="because-{{ loop.index }}">What you saw</label>
+        <textarea id="because-{{ loop.index }}" name="because" rows="2" required
+                  placeholder="the body lists the three files that change"></textarea>
+        <label class="eyebrow" for="by-{{ loop.index }}">Your name</label>
+        <input id="by-{{ loop.index }}" name="by" type="text" required placeholder="who is answering">
+        <div class="inbox-actions">
+            <button type="submit" name="held" value="yes">The claim holds</button>
+            <button type="submit" name="held" value="no" class="secondary">It does not</button>
+        </div>
+    </form>
+
+    <details>
+        <summary>This cannot be answered</summary>
+        <form method="post" action="/inbox/decline" class="inbox-form">
+            <input type="hidden" name="id" value="{{ row.id }}">
+            <label class="eyebrow" for="decline-{{ loop.index }}">Why not</label>
+            <input id="decline-{{ loop.index }}" name="because" type="text" required
+                   placeholder="the diff is generated; nobody wrote a description">
+            <label class="eyebrow" for="decline-by-{{ loop.index }}">Your name</label>
+            <input id="decline-by-{{ loop.index }}" name="by" type="text" required>
+            <div class="inbox-actions">
+                <button type="submit" class="secondary">Decline</button>
+            </div>
+        </form>
+        <p class="signal">A decline is kept as a decline and settles nothing: the verdict stays
+            <span class="mono">unproven</span> rather than passing on a claim nobody checked.</p>
+    </details>
+    {% else %}
+    {# A settled question is a record, not a request: what happened, and who did it. #}
+    <p class="signal">
+        {% if row.answer_by %}
+            <span class="eyebrow">Answered by</span> {{ row.answer_by }}
+            {% if row.answer_because %} — {{ row.answer_because }}{% endif %}
+            {% if row.answer_held == false %}
+                <span class="tag bad">the claim did not hold</span>
+            {% endif %}
+        {% elif row.declined_because %}
+            <span class="eyebrow">Declined</span> {{ row.declined_because }}
+        {% else %}
+            <span class="muted">Settled, with no answer recorded.</span>
+        {% endif %}
+    </p>
+    <p class="signal"><span class="eyebrow">Raised</span> <span class="mono">{{ row.when }}</span></p>
+    {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

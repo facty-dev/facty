@@ -1660,3 +1660,55 @@ details.doc-section summary .doc-num {
 .policy td {
     font-size: var(--t-meta);
 }
+
+/* The inbox: a question, what would settle it, and the two things a person can do. */
+.inbox-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+    max-width: var(--measure);
+    margin: var(--s-3) 0;
+}
+
+.inbox-form textarea,
+.inbox-form input[type="text"] {
+    font: inherit;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: var(--s-2);
+    margin-bottom: var(--s-2);
+}
+
+.inbox-form textarea:focus,
+.inbox-form input[type="text"]:focus {
+    outline: 2px solid var(--accent-line);
+    outline-offset: 1px;
+}
+
+.inbox-actions {
+    display: flex;
+    gap: var(--s-2);
+}
+
+.inbox-actions button {
+    font: inherit;
+    font-weight: 600;
+    color: var(--paper);
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: var(--s-2) var(--s-4);
+    cursor: pointer;
+}
+
+.inbox-actions button.secondary {
+    color: var(--ink-soft);
+    background: var(--surface);
+    border-color: var(--line);
+}
+
+.inbox-actions button:hover {
+    filter: brightness(1.05);
+}

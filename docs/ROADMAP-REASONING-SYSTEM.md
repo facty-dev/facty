@@ -365,8 +365,16 @@ executor's log, because an operator checks that rather than the recommendation.
 The ontology page shows the layer stack — who read what, where, and who accepted it — and the
 disposition policy, and reads its shape from `resolved()` rather than the raw fields.
 
-What this stage still owes: the Postgres projection of sections and findings, and the inbox,
-tree browser and policy pages as separate screens.
+What this stage still owes: the Postgres projection of sections and findings, and the tree
+browser and policy pages as separate screens.
+
+**The inbox screen (2026-12-15).** `/inbox` lists the questions the gate could not answer, each
+with what would settle it, and two writes behind it: answer (`the claim holds` / `it does not`,
+with what you saw and your name) and decline (with a reason). Both go through the same store as
+`facty answer`, so the page and the terminal cannot disagree about who settled what. A settled
+question stays on the page as a record rather than a request. Reading the rendered page found two
+faults: the falsifier was printed twice — in the question and again beneath it — and a settled
+question still asked what it would take, in the present tense, months after the answer.
 
 ## Stage 12 — calibration and the first auto-merge (MVP)
 

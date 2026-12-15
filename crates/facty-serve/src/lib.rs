@@ -4,6 +4,7 @@ pub mod config;
 mod console;
 pub mod events;
 pub mod http;
+pub mod inbox;
 pub mod interview;
 pub mod jobs;
 pub mod listeners;
