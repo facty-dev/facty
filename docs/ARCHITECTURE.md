@@ -5,6 +5,10 @@
 > and pydantic-ai (ADR-0019 and the Rust port). The triadic runtime (ADR-0010) was
 > proposed and never built. What shipped is below, and the last section says what
 > did not.
+>
+> **This page is the implementation.** For the same system at stack granularity —
+> which choices are invariants and which are this tree's ecosystem picks, and what a
+> cleanroom port must reproduce — read [STACK.md](STACK.md).
 
 ## The shape
 

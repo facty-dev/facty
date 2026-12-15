@@ -718,6 +718,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 | [docs/research/interview-as-slots-2026-12-14.md](docs/research/interview-as-slots-2026-12-14.md) | the interview as slot filling: questions depend on slots, the order is derived, and the engine is for fact patterns |
 | [docs/research/pack-evidence-2026-12-13.md](docs/research/pack-evidence-2026-12-13.md) | what "evidence" means for each pack kind, and why a catalogue count needs a question |
 | [docs/research/product-strategy-ux-2026-12-12.md](docs/research/product-strategy-ux-2026-12-12.md) | the strategy half: how Aha!, Jira Product Discovery, Productboard, ProdPad, Maze and Dovetail treat an opportunity, and which patterns the tree should borrow |
+| [docs/STACK.md](docs/STACK.md) | the stack layer by layer: each contract, its realization here, and whether a choice is an invariant or this ecosystem's pick, with the port checklist |
 | [docs/research/deps-log.md](docs/research/deps-log.md) | dependency docs log (rule 8): versions, what was read, live-verified divergences |
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | install, adopt, shadow mode, enabling and disabling merge |
 | [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) | the roadmap to public launch, slice by slice |

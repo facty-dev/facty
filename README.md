@@ -258,6 +258,7 @@ self-admitted debt to fmt and clippy.
 | [docs/ONTOLOGY-LAYERS.md](docs/ONTOLOGY-LAYERS.md) | the layered ontology, and why merge is the spearhead |
 | [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) | why determinism, and where the model belongs |
 | [docs/adr/](docs/adr/) | the decisions, with their tradeoffs |
+| [docs/STACK.md](docs/STACK.md) | the stack layer by layer: what is invariant, what is this ecosystem's pick |
 | [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) | what is built, what is next |
 | [facty-dev/facty-bench](https://github.com/facty-dev/facty-bench) | the benchmark, the corpora, every raw run |
 

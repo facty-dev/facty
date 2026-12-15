@@ -6,7 +6,9 @@ and [ADR-0028](adr/0028-engine-internals-one-matcher-three-modes.md) bind those
 roles to decisions; which language implements them is a separate question and none
 of the structure below depends on the answer.
 
-**Companion reading:** [ROADMAP-REASONING-SYSTEM.md](ROADMAP-REASONING-SYSTEM.md) (the
+**Companion reading:** [STACK.md](STACK.md) (the same system at stack granularity:
+which choices are invariants, which are this ecosystem's picks), 
+[ROADMAP-REASONING-SYSTEM.md](ROADMAP-REASONING-SYSTEM.md) (the
 order in which this becomes real), [ONTOLOGY-LAYERS.md](ONTOLOGY-LAYERS.md) (why ontology is
 layered), [ASSET-MODEL.md](ASSET-MODEL.md) (the artifact types),
 [ADR-0024](adr/0024-a-judgement-is-claims-and-falsifiers.md) (how a judgement is
