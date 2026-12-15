@@ -27,7 +27,7 @@ The knowledge base is layered, and the layers are of two kinds:
    ratchet: every case starts from the base, senses what is missing,
    and commits what it learned back as a reviewable ontology layer.
 
-The [factory loop](../adr/0017-gate-factory-transfer-protocol.md)
+The [factory loop](adr/0017-gate-factory-transfer-protocol.md)
 (research → calibrate → gate → replay) is this ratchet made procedural,
 and the fork preview
 ([fork-replay-2026.md](research/fork-replay-2026.md)) is its evidence
@@ -88,11 +88,15 @@ fields.
 
 ## The persistence layer is measured, not assumed
 
-The symbolic persistence layer — today TerminusDB, chosen for
-branch-based cases, schema-as-ontology, and logic queries — is a
-substrate claim, and substrate claims are empirical. The bake-off
-([persistence-bakeoff-2026.md](research/persistence-bakeoff-2026.md))
-holds everything else equal and measures the alternatives: the
-auto-ontology element model, TrustGraph, LadybugDB. Whichever wins on
-measured grounds becomes config, not religion — the same rule the
-model layer already follows.
+The symbolic persistence layer is a substrate claim, and substrate claims are
+empirical. Two candidates have since been retired on that basis — TerminusDB with
+[ADR-0019](adr/0019-git-system-of-record-ladybug-query-view.md), and LadybugDB's
+query view with [ADR-0027](adr/0027-datalog-facts-and-a-rete-shaped-orchestrator.md),
+which leaves git as the system of record and entailments as a cache. The bake-off
+([persistence-bakeoff-2026.md](research/persistence-bakeoff-2026.md)) holds
+everything else equal and measures the alternatives: the auto-ontology element
+model, TrustGraph, LadybugDB. Whichever wins on measured grounds becomes config,
+not religion — the same rule the model layer already follows.
+
+What a layer *is*, and how a sensed one becomes committed, is specified in
+[ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md).

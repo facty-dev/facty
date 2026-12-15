@@ -75,7 +75,7 @@ Nine things exist. Everything else is a view of these.
 | Entity | What it is | Identity | Lives in |
 |---|---|---|---|
 | **Bundle** | a signed pack: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
-| **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions | content hash | inside a bundle |
+| **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions, each layer carrying its provenance ([ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md)) | content hash | inside a bundle, resolved per case |
 | **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a bundle |
 | **Fact** | `subject, predicate, value`, with confidence and a source | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
 | **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, premises)` | decision trace, Postgres |
@@ -164,6 +164,64 @@ stale it is.
 Recursive CTEs are the explainability device: a closure query over `facts` and
 `derivations` reads as a proof, and a reviewer can follow it without running the
 engine. The database computes *views* of reasoning; it never computes the verdict.
+
+### 4.3 The four tables that do not exist yet
+
+The dashboard's migrations already own users, sessions, cache, jobs, the intent tree
+and judgement frames. The substrate adds four tables, and specifying them here keeps
+the shape from being invented twice:
+
+```sql
+create table index_keys (
+  key           text primary key,        -- sha256(tree ⊕ ontology ⊕ rules ⊕ pack ids)
+  built_at      timestamptz not null,
+  fact_count    integer not null,
+  closure_count integer not null,
+  census        jsonb not null           -- what was measured, by which sensor version
+);
+
+create table facts (
+  index_key  text not null references index_keys(key) on delete cascade,
+  id         text not null,
+  subject    text not null,              -- "crates/facty-gate/src/sense.rs#post"
+  predicate  text not null,              -- "cyclomatic"
+  val_str    text,                       -- exactly one of the three is set,
+  val_bool   boolean,                    -- which is how absence stays absent
+  val_num    double precision,
+  confidence real not null,
+  source     text not null,              -- "codemetrics 0.13.0"
+  primary key (index_key, id),
+  check (num_nonnulls(val_str, val_bool, val_num) <= 1)
+);
+create index facts_lookup on facts (index_key, subject, predicate);
+create index facts_predicate on facts (index_key, predicate);
+
+create table rules (
+  pack_id  text not null,
+  rule_id  text not null,
+  version  integer not null,             -- schemaVersion, so v1 and v2 both load
+  salience integer not null default 0,
+  ast      jsonb not null,               -- atoms; GIN makes containment a query
+  primary key (pack_id, rule_id)
+);
+create index rules_ast on rules using gin (ast jsonb_path_ops);
+
+create table derivations (
+  index_key text not null,
+  fact_id   text not null,
+  rule_id   text not null,
+  via       text[] not null default '{}', -- the premises, in canonical order
+  depth     integer not null,
+  primary key (index_key, fact_id, rule_id, via)
+);
+create index derivations_via on derivations using gin (via);
+```
+
+Two details carry invariants rather than convenience. The `check` on `facts` is the
+relational form of "a field that is absent is a field nobody stated": a value is one
+of three shapes or none, never two. And the primary key on `derivations` includes
+`via`, so two proofs of one fact coexist instead of the first one winning, which is
+what makes corroboration a query.
 
 ## 5. The engine
 
@@ -317,6 +375,8 @@ modes are enumerated rather than prevented:
 
 - a sensor is missing → the census says so, and rules see coverage rather than
   silence;
+- a layer was never ratified → it does not judge, and the report names it as
+  proposed;
 - a rule is wrong → the derivation names it, and a fixture can replay it;
 - a projection is stale → the row carries its key and digest, and the page says
   which;
