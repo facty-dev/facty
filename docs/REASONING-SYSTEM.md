@@ -800,6 +800,40 @@ costs seconds and a wrong verdict costs trust.
 The **census fact** is load-bearing at scale. A missing relation must read as "not
 measured", never as "absent", or the engine will reason confidently from silence.
 
+### 6.1 Hydration: text, symbols and edges all arrive together
+
+The index passes through three states and only the last one reasons: **documents** on disk,
+**facts** under a key, and **hydrated state** in the engine. Hydration is the step from the
+second to the third, and it is one operation, because the matcher joins across all three
+levels of fact:
+
+| Level | Hydrates as | Why it must be in memory |
+|---|---|---|
+| symbols and edges | the full relation set | every rule joins on them, and closure walks them |
+| text | a pointer: source, offsets, hash | a citation needs the span, but not every span needs to be loaded |
+| ontology layers | resolved, in authority order | validation runs first, so a rule cannot read a layer the loader rejected |
+
+**Text hydrates as a reference and materialises on citation.** Span bodies are the only part
+of the index whose size is measured in documents rather than in records — a hundred thousand
+of them is gigabytes. So hydration loads their metadata, and the body is fetched when a
+decision actually cites it, which is the same set the `findings` and `credibility` sections
+will name. A bounded decision is what keeps memory bounded.
+
+**Hydration is atomic and refusing.** Every fact is schema-checked on the way in. A fact that
+fails is not dropped — dropping one silently changes a verdict — the whole hydration refuses
+and names the fact, its key and the layer it came from. Half an index is worse than none,
+because a rule reading it would conclude from absence.
+
+**Hydration is deterministic and measured.** The same key produces the same hydrated state in
+the same order, so the step can be cached and compared. Its cost is a number worth keeping,
+because it is the one number that decides whether a session starts in a second or a minute,
+and it is the reason §6.1 exists at all: hydration time is where the index's size stops being
+theoretical.
+
+**What it means for "no resident state".** Hydration is the state that exists during a session
+and is gone after it. Nothing survives that was not re-derivable from artifacts, which is why
+the phrase holds even though a session is now genuinely stateful while it runs.
+
 ## 7. Boundaries, and what crosses them
 
 | Component | Owns | Boundary | What crosses |
