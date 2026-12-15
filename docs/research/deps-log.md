@@ -1438,3 +1438,60 @@ Consequences we adopted rather than worked around:
   that shares the connection between the test body and the request would make those
   assertions possible; until then, writing one would be writing a test that fails for a
   reason unrelated to the code.
+
+## 2026-12-15 — `pgvector` 0.8.0, built for Postgres 17 (stage 9 unblocked)
+
+The blocker recorded above is lifted. Read: pgvector's `README.md` (the *Getting started*,
+*Querying* and *Indexing* sections) and its `Makefile`, plus Homebrew's formula for the
+version that is currently bottled.
+
+`brew install pgvector` pours `pgvector 1.0.0`, and that bottle ships extension files for
+**postgresql@18 and @19 only** — `/opt/homebrew/Cellar/pgvector/1.0.0/share/postgresql@18`.
+This host runs `postgresql@17` (17.10), so `CREATE EXTENSION vector` failed with
+`Could not open extension control file …/postgresql@17/extension/vector.control`. The
+divergence between the bottle and the server is exactly the kind rule 8 asks to record.
+
+Fixed by building the tag for 17 from source:
+
+```bash
+git clone --depth 1 --branch v0.8.0 https://github.com/pgvector/pgvector.git /tmp/pgvector-src
+cd /tmp/pgvector-src
+make PG_CONFIG=/opt/homebrew/opt/postgresql@17/bin/pg_config
+make install PG_CONFIG=/opt/homebrew/opt/postgresql@17/bin/pg_config
+psql "postgres://$(whoami)@localhost/facty" -c "create extension if not exists vector"
+```
+
+Two things about that command are load-bearing: `PG_CONFIG` must point at the *17*
+formula, or the `.dylib` is compiled against another major's `postgres.h` and Postgres
+will refuse to load it; and the extension lives outside the repository, so every machine
+that runs the dashboard tests needs it too. Where it came from, and how to remove it:
+
+- `/opt/homebrew/lib/postgresql@17/vector.dylib`
+- `/opt/homebrew/share/postgresql@17/extension/vector*`
+
+Verified live, on the database the dashboard uses:
+
+```
+$ psql "postgres://$(whoami)@localhost/facty" -tAc "select extversion from pg_extension where extname='vector'"
+0.8.0
+$ psql … -tAc "select '[1,2,3]'::vector <-> '[1,2,4]'::vector"
+1
+```
+
+Facts that touch our code, taken from the docs and then confirmed on the server:
+
+- `<=>` is cosine *distance* (0 for identical vectors, rising to 2), so `order by … limit k`
+  is nearest-first and a smaller number is closer. The service sorts by it and never
+  compares the value.
+- `hnsw` indexes need `vector_cosine_ops` for `<=>`; the operator and the opclass have to
+  agree or the index is silently unused. `EXPLAIN` on a three-row table shows a sequential
+  scan, which is correct — the index is what makes the query scale, not what makes it
+  correct.
+- a vector literal is its text form, `'[0.1,0.2]'::vector`, so a column can be written
+  from a string parameter without a binary protocol. That is how `retrieval::upsert` writes
+  one.
+- `vector(n)` fixes the width, and a distance between vectors of two different models is a
+  number that means nothing — which is why the width is in the schema and the model is in
+  the provenance.
+- `create extension vector` is a trusted extension, so the database owner may create it
+  without a superuser; the dashboard's migration does, on every test copy.

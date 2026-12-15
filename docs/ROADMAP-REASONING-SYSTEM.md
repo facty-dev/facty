@@ -314,6 +314,25 @@ under judgement is rejected; a replay with the same key reproduces the neighbour
 
 **Retires.** The risk that the statistical route quietly becomes the reasoning route.
 
+**Built (2026-12-15).** `pgvector` 0.8.0 is installed for this host's Postgres 17, built
+from source because the Homebrew bottle targets 18 and 19 (the commands and the reasoning
+are in the deps log). `facty_gate::prior` is the judge and `app::services::retrieval` is the
+query: a corpus of settled work products with a `vector(1024)` column and an HNSW index, the
+`<=>` pass that excludes the subject *in* the query, a corpus digest, and a pinned pass keyed
+by subject, model, snapshot and `k`.
+
+The three exit criteria, each proved by a test that would fail if it were removed. A
+prior-shaped fact that offers a distance is dropped before any rule sees it and named in the
+trace (`facty-gate/tests/prior.rs`, through `decide`); a neighbour set containing the subject
+is refused, as is one a model settled or one that lists fewer neighbours than `k` promised
+(`prior.rs`); and a replay reads the pinned set instead of recomputing it
+(`facty-serve/tests/retrieval.rs`, against the real index).
+
+What is not built: the embedding call itself. A row with no vector is a work product that is
+not in the neighbourhood, which ADR-0033 §5 requires to be visible rather than filled
+silently — so the corpus fills by an explicit embed step, and adding it is the next slice of
+this stage rather than a gap in it.
+
 ## Stage 10 — the tree and the slice lifecycle (MVP)
 
 **What.** The feature lifecycle from §12.4, visible: proposed, shaped, in hand, in review,
@@ -432,9 +451,18 @@ roadmap names, with false rejections measured from the sample and the two it can
 stated as gaps with the step that would fill them. A report that omitted the third would read as
 though it had been measured.
 
-Not built: the calibration of *weights* against merged history (stage 7's classes are declared
-rather than fitted), and `attention per merge`, which needs the settled-work joins the review
-store does not yet carry.
+*The third number, and the table behind it (2026-12-15).* `attention per merge` is measured over
+the sample the other two numbers use — `(blocked + unproven) / sampled` — because every pull
+request in that sample is merged by construction, so the denominator is merges and not reviews.
+The report also gained the measurement stage 7's declared weights were waiting for: per class,
+how many decisions believed it and how many of those refused work that shipped, with the
+declared weight beside the measured rate. The two columns are deliberately different columns,
+because the weight is the same in every repository and the rate is what believing that class
+cost *here* — and changing it is a policy edit, so the verdicts re-derive rather than being
+rewritten. Claims are named the same way, in the registry's words with the slug beside them.
+
+What stays a gap: the corpus half of the first number whenever no labelled corpus is passed,
+and any weight that would be fitted from a sample smaller than the one the report prints.
 
 ---
 
