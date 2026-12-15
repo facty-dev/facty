@@ -152,34 +152,23 @@
 <h2>What a finding obliges</h2>
 {% if dispositions | length == 0 %}
     <p class="signal">
-        This repository has stated no policy, so the defaults hold: a claim whose falsifier
-        fired withholds the merge, evidence nobody could read asks for it, a risk observation
-        is said out loud, and a note needs no order.
+        This repository has stated no disposition policy, so the defaults hold: a claim whose
+        falsifier fired withholds the merge, evidence nobody could read asks for it, and a
+        note needs no order.
     </p>
 {% else %}
     <p class="signal">
-        What this repository decided a finding of each kind obliges. A rule establishes a
-        finding; this decides what follows, which is how a growing rule set does not quietly
-        block more work.
+        This repository stated {{ dispositions | length }} disposition(s) of its own: a
+        finding of that kind obliges what it says here rather than the default.
     </p>
-    <table class="policy">
-        <thead>
-            <tr><th scope="col">Finding</th><th scope="col">Obliges</th></tr>
-        </thead>
-        <tbody>
-        {% for row in dispositions %}
-            <tr>
-                <td><span class="chip mono">{{ row.kind }}</span></td>
-                <td>{{ row.disposition }}</td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-    <p class="signal">
-        <span class="mono">hard</span> cannot be moved: a claim whose falsifier fired withholds
-        whatever the document says.
+    <p class="chips">
+        {% for row in dispositions %}<span class="chip mono">{{ row.kind }} → {{ row.disposition }}</span>{% endfor %}
     </p>
 {% endif %}
+    <p class="where">
+        Who may act on a finding, which verbs need which authority, and whether merging is
+        licensed: <a href="/policy">the policy page</a>.
+    </p>
 </section>
 
 <section>

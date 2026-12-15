@@ -6,6 +6,11 @@
 //! summary — carries the plain-language condition instead (AGENTS.md rule 10).
 
 /// What passing a check means, keyed by the reason slug and by the trace code.
+///
+/// Four functions, one entry per check: `title` is what a screen shows, `condition` is
+/// the claim stated positively, `falsifier` is what would settle it, `remedy` is what to
+/// do. A check the gate writes and this file does not name reaches a person as a slug,
+/// which is why a test walks every one of them.
 pub fn condition(code_or_slug: &str) -> &str {
     match code_or_slug {
         "unparseable-changeset" | "R9" => "Changeset parses",
@@ -54,6 +59,9 @@ pub fn remedy(code_or_slug: &str) -> &str {
         "contradicts-settled" => {
             "Say in the description what is different from the earlier decision, or bring the change into line with it."
         }
+        "config-only-exemption" => {
+            "The change touches code, so an exemption that only covers configuration does not apply to it. Nothing to fix unless the code is unintended."
+        }
         other => other,
     }
 }
@@ -71,6 +79,7 @@ pub fn title(code_or_slug: &str) -> &str {
         "no-suite" => "No test file could be indexed",
         "partial-index" => "Some files could not be read",
         "contradicts-settled" => "A change re-touches code an earlier verdict refused",
+        "config-only-exemption" => "A change nobody has said is only configuration",
         other => other,
     }
 }
@@ -100,6 +109,7 @@ pub fn falsifier(code_or_slug: &str) -> &str {
         }
         "blast-radius" => "nothing else importing the file",
         "no-suite" => "a test file the index can read",
+        "config-only-exemption" => "every changed path matching a configuration pattern",
         "partial-index" => "every file the walk finds parsing, so nothing is left unread",
         "contradicts-settled" => "a settled verdict on that path that agreed with this change",
         other => other,
@@ -110,21 +120,34 @@ pub fn falsifier(code_or_slug: &str) -> &str {
 mod tests {
     use super::*;
 
+    /// Every check the gate can record, by the name it records. This list is the test's
+    /// own, not scraped from the code, so adding a check without adding it here fails the
+    /// census below — which is the point: an unregistered check reaches a screen as a slug
+    /// (AGENTS.md rule 10).
+    const CHECKS: [&str; 11] = [
+        "unparseable-changeset",
+        "hollow-test",
+        "description-mismatch",
+        "uncovered-source-change",
+        "unexplained-file",
+        "untested-change",
+        "blast-radius",
+        "no-suite",
+        "partial-index",
+        "contradicts-settled",
+        "config-only-exemption",
+    ];
+
+    /// A registry entry that falls back to the slug is a missing entry, not a style
+    /// choice: the fallback exists so an unknown name is visible as unknown, and a name
+    /// the gate itself writes must never take it.
     #[test]
-    fn every_slug_has_a_title_and_a_remedy() {
-        for slug in [
-            "unparseable-changeset",
-            "hollow-test",
-            "description-mismatch",
-            "uncovered-source-change",
-            "unexplained-file",
-            "untested-change",
-            "blast-radius",
-            "no-suite",
-            "partial-index",
-            "contradicts-settled",
-        ] {
-            assert!(!title(slug).is_empty());
+    fn every_check_has_all_four_words() {
+        for slug in CHECKS {
+            assert_ne!(title(slug), slug, "{slug} has no title");
+            assert_ne!(condition(slug), slug, "{slug} has no condition");
+            assert_ne!(remedy(slug), slug, "{slug} has no remedy");
+            assert_ne!(falsifier(slug), slug, "{slug} has no falsifier");
             assert!(remedy(slug).len() > 20, "{slug}");
             assert!(
                 falsifier(slug).len() > 20,

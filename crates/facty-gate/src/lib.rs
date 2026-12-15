@@ -1563,7 +1563,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
         assert!(
             decision
                 .summary
-                .starts_with("Block — 1 claim(s) did not hold:"),
+                .starts_with("Block — 1 claim did not hold:"),
             "{}",
             decision.summary
         );

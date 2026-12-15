@@ -56,7 +56,7 @@ expression: value
     {
       "idempotencyKey": "",
       "licence": "pack:review-gate",
-      "reason": "1 claim(s) did not hold; the comment names the evidence and the remedy",
+      "reason": "1 claim did not hold; the comment names the evidence and the remedy",
       "target": "",
       "verb": "comment"
     },
@@ -74,7 +74,7 @@ expression: value
   "reasons": [
     "unparseable-changeset"
   ],
-  "summary": "Block — 1 claim(s) did not hold: The changeset does not parse. The reasoning below names the evidence and what would change it.",
+  "summary": "Block — 1 claim did not hold: The changeset does not parse. The reasoning below names the evidence and what would change it.",
   "tokens": 0,
   "trace": [
     "R9 fires: added lines orphan closers — the post-patch file cannot parse (src/facty/formatting.py: added -1 vs deleted 0); no sensing needed"

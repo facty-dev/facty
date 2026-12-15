@@ -29,7 +29,12 @@ pub struct ReviewRow {
     /// The gate's own one-line summary, which was written for a person.
     pub headline: String,
     /// Why, in the registry's words.
+    /// The reasons this row prints: the ones whose title the headline does not already
+    /// say in full.
     pub reasons: Vec<ReasonRow>,
+    /// What to do about every reason the record names, printed or not. A list may skip
+    /// a chip its headline repeats; it may not skip the remedy.
+    pub remedies: Vec<String>,
     /// The same instant, phrased for a table cell. `at` stays exact.
     pub when: String,
     pub at: String,
@@ -275,22 +280,37 @@ fn severity_name(severity: Severity) -> &'static str {
 }
 
 fn row(record: &ReviewRecord) -> ReviewRow {
+    let headline = record.decision.summary.clone();
+    // Sentence case is not a difference in meaning: a summary that opens "Blocked: the
+    // tests assert nothing" already says what the reason's title says.
+    let said = headline.to_lowercase();
     ReviewRow {
         key: record.key(),
         repo: record.repo.clone(),
         number: record.number,
         verdict: record.decision.verdict.clone(),
         tone: tone(&record.decision.verdict),
-        headline: record.decision.summary.clone(),
+        // A reason the headline already says in full is not repeated beside it: the row
+        // is one line of a list, and a list whose every row says the same thing twice
+        // reads as boilerplate. The remedies are collected from the whole set, because
+        // the chip is the claim and the remedy is what a person does about it.
+        remedies: record
+            .decision
+            .reasons
+            .iter()
+            .map(|slug| reasons::remedy(slug).to_string())
+            .collect(),
         reasons: record
             .decision
             .reasons
             .iter()
+            .filter(|slug| !said.contains(&human(slug).to_lowercase()))
             .map(|slug| ReasonRow {
                 title: human(slug),
                 remedy: reasons::remedy(slug).to_string(),
             })
             .collect(),
+        headline,
         when: crate::strategy::when(&record.at),
         at: record.at.clone(),
         waiting: record.decision.verdict != "ready",

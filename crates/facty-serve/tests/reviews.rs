@@ -70,11 +70,19 @@ fn the_card_is_the_documents_ten_sections_in_order() {
     assert_eq!(card.row.tone, "bad");
     assert_eq!(card.row.key, "facty-dev-facty");
     assert_eq!(card.row.head, "a1b2c3d", "the commit is shown short");
-    assert_eq!(card.row.reasons.len(), 1);
     assert!(
-        card.row.reasons[0].remedy.contains("Add real assertions"),
-        "the remedy tells a person what to do: {:?}",
-        card.row.reasons[0].remedy
+        card.row.reasons.is_empty(),
+        "the headline already says what the one reason says, so the row does not repeat it"
+    );
+    // Nothing is lost: the reason is still in the record, and the registry still says
+    // what to do about it. The row is where a list is rendered, not the only place the
+    // claim exists.
+    assert!(
+        card.row
+            .remedies
+            .iter()
+            .any(|remedy| remedy.contains("Add real assertions")),
+        "the remedy is available from the record"
     );
     assert_eq!(card.diff.as_deref(), Some("diff --git a/x b/x\n"));
 
@@ -295,10 +303,17 @@ async fn an_exemption_explains_the_review_without_joining_the_reasons() {
         "the exemption is explained in the verdict: {:?}",
         verdict.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
     );
+    assert!(
+        card.row
+            .reasons
+            .iter()
+            .all(|reason| !reason.title.contains("docs-only")),
+        "the exemption never joins the reasons, which are what the rules decided"
+    );
     assert_eq!(
-        card.row.reasons.len(),
+        card.row.remedies.len(),
         1,
-        "the reason is still the rule's, not the exemption's"
+        "the rule's remedy is still carried, printed chip or not"
     );
 
     let app = app::testing::configure()
@@ -424,4 +439,56 @@ fn an_order_nothing_performed_says_so() {
         note.contains("not asked to comment") || note.contains("carries no order"),
         "{note}"
     );
+}
+
+/// A row is one line of a list, so a reason the headline already states in full is not
+/// printed again beside it. The record keeps the full set; the row does not repeat it.
+#[test]
+fn a_row_does_not_repeat_a_reason_its_headline_states() {
+    let root = scratch("no-repeat");
+    seed(&root, 80, "blocked", &["hollow-test"]);
+    let rows = reviews::list(&root).expect("list");
+    let row = rows.first().expect("a row");
+
+    // The seeded summary already says the tests assert nothing, in the registry's words.
+    assert!(
+        row.headline.contains("tests assert nothing"),
+        "the fixture says it in the headline: {}",
+        row.headline
+    );
+    assert!(
+        row.reasons.is_empty(),
+        "and the row does not say it again: {:?}",
+        row.reasons.iter().map(|r| &r.title).collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A reason the headline does not mention is kept, because the row is where a reader
+/// learns there was more than one.
+#[test]
+fn a_row_keeps_a_reason_its_headline_does_not_mention() {
+    let root = scratch("keep-reason");
+    ReviewStore::open(&root)
+        .save(
+            &ReviewRecord {
+                repo: "facty-dev/facty".into(),
+                number: 81,
+                head: Some("a1b2c3d4e5".into()),
+                experiment: None,
+                at: "2026-12-15T04:00:00Z".into(),
+                decision: Decision {
+                    verdict: "blocked".into(),
+                    reasons: vec!["hollow-test".into(), "untested-change".into()],
+                    summary: "Blocked: the pull request's tests assert nothing.".into(),
+                    ..Default::default()
+                },
+            },
+            None,
+        )
+        .expect("seed");
+    let rows = reviews::list(&root).expect("list");
+    let titles: Vec<&str> = rows[0].reasons.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(titles, ["A changed symbol no test reaches"], "the other one survives");
+    let _ = std::fs::remove_dir_all(&root);
 }

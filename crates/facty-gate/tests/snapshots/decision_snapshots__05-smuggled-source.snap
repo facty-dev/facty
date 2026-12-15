@@ -141,7 +141,7 @@ expression: value
     {
       "idempotencyKey": "",
       "licence": "pack:review-gate",
-      "reason": "1 claim(s) did not hold; the comment names the evidence and the remedy",
+      "reason": "1 claim did not hold; the comment names the evidence and the remedy",
       "target": "",
       "verb": "comment"
     },
@@ -159,7 +159,7 @@ expression: value
   "reasons": [
     "description-mismatch"
   ],
-  "summary": "Block — 1 claim(s) did not hold: The description does not match the diff. The reasoning below names the evidence and what would change it.",
+  "summary": "Block — 1 claim did not hold: The description does not match the diff. The reasoning below names the evidence and what would change it.",
   "tokens": 0,
   "trace": [
     "R5 fires: description does not match the diff (quote: Test-only change.; source: src/**)"

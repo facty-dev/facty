@@ -406,6 +406,19 @@ pub struct Line {
     pub tone: Tone,
 }
 
+/// A count and its noun, agreeing. `1 claim`, `2 claims`.
+///
+/// The document is read by people, and `claim(s)` is a hedge that exists because the
+/// writer could not be bothered; it is the sort of thing that makes a page read like a
+/// log line. Irregular nouns are passed in already spelled (`files`), regular ones take
+/// the default.
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
+    }
+}
+
 fn is_plain(tone: &Tone) -> bool {
     *tone == Tone::Plain
 }
@@ -1080,8 +1093,8 @@ fn order_for(verdict: &str, reasons: &[String]) -> Vec<OrderElement> {
     let licence = PACK_LICENCE.to_string();
     let comment_reason = match verdict {
         "blocked" => format!(
-            "{} claim(s) did not hold; the comment names the evidence and the remedy",
-            reasons.len()
+            "{} did not hold; the comment names the evidence and the remedy",
+            count(reasons.len(), "claim", "claims")
         ),
         "unproven" => {
             "a claim was never evaluated, so the comment says what could not be read".to_string()
@@ -1127,8 +1140,12 @@ fn verdict_lines(decision: &Decision) -> Vec<Line> {
     let mut lines = vec![Line::toned(
         match decision.verdict.as_str() {
             "blocked" => format!(
-                "Block — {} claim(s) did not hold. Merging is withheld until they do.",
-                decision.reasons.len()
+                "Block — {}. Merging is withheld until every claim holds.",
+                count(
+                    decision.reasons.len(),
+                    "claim did not hold",
+                    "claims did not hold"
+                )
             ),
             "unproven" => {
                 "Not proven — a claim was never evaluated. Merging is withheld until it is."
@@ -1192,8 +1209,8 @@ fn cost_lines(costs: Costs) -> Vec<Line> {
 pub fn summarise(verdict: &str, reasons: &[String]) -> String {
     match verdict {
         "blocked" => format!(
-            "Block — {} claim(s) did not hold: {}. The reasoning below names the evidence and what would change it.",
-            reasons.len(),
+            "Block — {}: {}. The reasoning below names the evidence and what would change it.",
+            count(reasons.len(), "claim did not hold", "claims did not hold"),
             reasons
                 .iter()
                 .map(|slug| reasons::title(slug))
