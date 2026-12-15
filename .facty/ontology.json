@@ -2,12 +2,14 @@
   "version": "1",
   "repo": "facty",
   "source": {
-    "path_pattern": "{.agents/**,crates/**}",
-    "language": "rust"
+    "path_pattern": "{.agents/**,cmd/**,crates/**,internal/**}",
+    "language": "rust and go"
   },
   "tests": {
     "path_pattern": "crates/**/tests/**",
-    "extra_patterns": [],
+    "extra_patterns": [
+      "**/*_test.go"
+    ],
     "framework": "cargo test",
     "assertion_tokens": [
       "assert!",
@@ -17,7 +19,11 @@
       "#[laravel::test]",
       ".assert_see(",
       ".assert_dont_see(",
-      ".assert_ok("
+      ".assert_ok(",
+      "t.Error(",
+      "t.Errorf(",
+      "t.Fatal(",
+      "t.Fatalf("
     ]
   },
   "config": {
@@ -39,6 +45,8 @@
       "docs/**",
       "Cargo.toml",
       "Cargo.lock",
+      "go.mod",
+      "go.sum",
       "README.md",
       "rust-toolchain.toml",
       "AGENTS.md"
@@ -51,6 +59,7 @@
     "demos/**",
     "specs/**",
     ".agentic/**",
-    "scripts/**"
+    "scripts/**",
+    "testdata/**"
   ]
 }
