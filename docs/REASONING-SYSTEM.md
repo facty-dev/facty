@@ -232,11 +232,47 @@ Recursive CTEs are the explainability device: a closure query over `facts` and
 `derivations` reads as a proof, and a reviewer can follow it without running the
 engine. The database computes *views* of reasoning; it never computes the verdict.
 
-### 4.3 The four tables that do not exist yet
+### 4.3 Retrieval, which is sensing rather than reasoning
+
+Three native features do the work, and none of them computes a verdict
+([ADR-0033](adr/0033-retrieval-is-evidence-not-confidence.md)):
+
+```sql
+create table spans (                    -- what a sensor or a model actually read
+  id       text primary key,            -- sha256 of the normalised text
+  source   text not null,               -- "docs/contract.pdf#clause-4"
+  text     text not null,
+  embedder text,                        -- "mistral-embed-2026-11", null until embedded
+  vector   vector(1024)
+);
+create index spans_hnsw on spans using hnsw (vector vector_cosine_ops);
+create index spans_tsv  on spans using gin (to_tsvector('english', text));
+create index spans_trgm on spans using gin (text gin_trgm_ops);
+
+create table retrievals (               -- one row per pass, pinned by the index key
+  index_key text not null,
+  purpose   text not null,              -- prior | context | dedup
+  query     text not null,
+  method    text not null,              -- knn | ts_rank | trigram
+  k         integer not null,
+  floor     real,
+  hits      jsonb not null              -- [{span, score, outcome?}]
+);
+```
+
+The division of labour is the point. kNN runs during the build and turns settled
+outcomes into observed facts with a sample; lexical ranking and trigrams find and
+collapse spans before anything is counted; the engine only ever reads what the build
+wrote. A similarity is stored as provenance and never compared by a rule, and the case
+under judgement is excluded from its own neighbour set, so an argument cannot cite
+itself.
+
+### 4.4 The substrate tables
 
 The dashboard's migrations already own users, sessions, cache, jobs, the intent tree
-and judgement frames. The substrate adds four tables, and specifying them here keeps
-the shape from being invented twice:
+and judgement frames. The substrate adds six tables: `spans` and `retrievals` in
+§4.3, and the four below. Specifying them here keeps the shape from being invented
+twice:
 
 ```sql
 create table index_keys (
@@ -353,6 +389,10 @@ write:        disk, plus the Postgres projection for operators
 invalidate:   the key changes, or nothing
 ```
 
+Retrieval happens here rather than in the matcher: a kNN pass over settled outcomes
+becomes an observed fact during the build, which is why the engine needs no database
+connection and a replay re-runs nothing.
+
 The key is coarse on purpose. Tracking which row invalidates which entailment is
 the version of this that produces a stale verdict without saying so; a rebuild
 costs seconds and a wrong verdict costs trust.
@@ -365,7 +405,7 @@ measured", never as "absent", or the engine will reason confidently from silence
 | Component | Owns | Boundary | What crosses |
 |---|---|---|---|
 | **sensors** | measurement | in-process library | facts, with the tool and version named |
-| **sensing** | reading ambiguous text | HTTP to one provider | typed proposals, cached by prompt hash, logged per call |
+| **sensing** | reading ambiguous text, and embedding it | HTTP to one provider | typed proposals and vectors, cached by prompt hash, logged per call |
 | **engine** | entailment and the verdict | in-process, no network, no clock | entailments and derivations |
 | **store** | artifacts | filesystem and `git` subprocess | documents |
 | **projection** | operator queries | Postgres | rows, always derived |
@@ -407,6 +447,8 @@ second run is a rebuild or a hit, never a guess.
 | Relevance is calibrated, not asserted | priors carry a rate, a sample and a source; `problems()` rejects a rate without a sample |
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
+| A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
+| Retrieval is pinned by the index key | method, model, corpus snapshot and k are inputs to the key, so a replay repeats the same search |
 | An id depends only on its identity tuple | no clock, no mutable field, no description, no "what else exists"; a test fixes the tuple |
 | A label is minted once and frozen, and allocation is a lookup | re-running a producer yields the same labels; a duplicate is a validation error, never a suffix |
 | Every record explains itself | `title` and `description` are required at creation, and a description names what would falsify the record |
@@ -445,7 +487,6 @@ for the backward direction.
 | Incremental matching (memories, retraction) | naive re-derivation is deterministic and adequate at case scale | a code index where a cycle exceeds the test loop's budget |
 | Semi-naive deltas in `closure` | recursion length is modest today | import or call-graph closure over a large tree |
 | Constraint solving for test selection | greedy selection is within a log factor | large hypothesis sets with expensive tests |
-| Embeddings for retrieval | lexical matching covers current evidence | messy corpora where similarity beats keywords |
 | Aggregation inside recursion | reducers are staged outside the recursive term | rules that need a fixpoint over an aggregate |
 
 ## 12. What "sound" means here
