@@ -410,7 +410,8 @@ history is required for either half.
 
 ### 5.2 History is not a criterion
 
-Three legitimate uses of what happened before, and one forbidden one.
+What happened before is evidence of a ranked kind rather than the criterion itself, and
+the ranking is what decides how much it may move a verdict.
 
 | Use | The statement it produces | Kind |
 |---|---|---|
@@ -418,11 +419,27 @@ Three legitimate uses of what happened before, and one forbidden one.
 | **contradiction** | this decision conflicts with a settled one at `<ref>` | a fact about two records |
 | **calibration** | a rate with a sample, measured from settled work products | measured, with a denominator |
 
-**Resemblance is never a reason.** A verdict whose reason reads "similar to pull request
-#48" is a bug: the criterion is the semantic validity of the work product — whether each
-claim maps to evidence that can be checked and each falsifier was actually evaluated.
-Nothing about a neighbour changes that, and a neighbour may only ever appear as a fact,
-which is then judged like any other fact.
+**Resemblance is the weakest admitted ground, and never a sufficient one.** Analogy to
+past work is evidence in every practice that uses it — weak, rebuttable and ageing — so a
+verdict may weigh it as *custom*, with a declared decay. What it may never do is retire a
+hypothesis or establish one alone. The criterion stays the semantic validity of the work
+product: whether each claim maps to evidence that can be checked and each falsifier was
+actually evaluated ([ADR-0034](adr/0034-preponderance-weighs-the-survivors.md)).
+
+**Two operations, not one.** Falsification *removes* a hypothesis; preponderance *selects*
+among the ones left. Removal needs a fired falsifier and nothing else. Selection needs a
+standard, and the standard here is preponderance — a merge gate asks whether a change is
+more likely safe than not, which is the civil measure and not proof beyond doubt. The
+verdict states the classes it weighed, the arithmetic, and whether it cleared the bar, so
+a reader can argue with a weight instead of a number that appeared from nowhere.
+
+| Class | It is | May establish | May remove | May tip |
+|---|---|---|---|---|
+| direct | a measurement by a named analyser, or a span retrievable in the artifact | yes | no | yes |
+| corroborated | direct, confirmed by an independent source after deduplication | yes, more | no | yes |
+| expert | a model's reading, with the span it read | yes, less than direct | no | yes |
+| custom | similarity to settled work, with recency decay | no, alone | no | yes |
+| hearsay | a summary of a source not in the record | no | no | no, it prompts a question |
 
 **Contradiction is the sharpest of the three and the first worth building.** *This
 decision says the change is safe; the settled decision on `#48` says the same code path
@@ -513,7 +530,8 @@ second run is a rebuild or a hit, never a guess.
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
 | A similarity is never arithmetic | only rates and counts written at build time enter a rule; a score is provenance, and a rule comparing one is rejected |
-| Resemblance is never a reason | a decision's reasons are claims and evidence; a neighbour may appear as a fact and is judged like one |
+| Resemblance is the weakest admitted ground | evidence classes carry declared weights, and custom may tip a balance but never remove or establish |
+| A model cannot promote its own class | a fact whose declared class disagrees with its provenance is rejected; weight comes from the ontology |
 | Settledness is recorded, not assumed | each historical work product carries an outcome and who settled it, and an unsettled one never labels |
 | Only a fired falsifier eliminates | numbers may order questions and never retire a hypothesis; a rule that discards on a score is rejected |
 | A verdict names the grade that carried it | each hypothesis records whether it was deduced, measured or stated |
