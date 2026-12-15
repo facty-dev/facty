@@ -1,7 +1,8 @@
 //! `adopt`: take a checkout from "never seen by facty" to "gated and measured".
 //!
 //! Three outputs, all on disk so a person can read and diff them:
-//! `.facty/ontology.json` (what the repo looks like), `.facty/calibration.json`
+//! `.facty/ontology.json` (what the repo looks like, as a **proposed** layer),
+//! `.facty/calibration.json`
 //! (what the gate decided on its merged history), and `adopt-report.md` (the
 //! prose a maintainer reads, ending with the exact next command).
 //!
@@ -24,13 +25,11 @@ pub struct Adopted {
 impl Adopted {
     /// The one-line summary `adopt` prints when it finishes.
     pub fn summary(&self) -> String {
-        match &self.calibration {
-            Some(cal) => format!("adopted {} — {}", self.dir, cal.headline()),
-            None => format!(
-                "adopted {} — ontology induced (no calibration: pass --remote owner/repo)",
-                self.dir
-            ),
-        }
+        let found = match &self.calibration {
+            Some(cal) => cal.headline().to_string(),
+            None => "ontology induced (no calibration: pass --remote owner/repo)".to_string(),
+        };
+        format!("adopted {} — {found}", self.dir)
     }
 }
 
@@ -134,17 +133,67 @@ pub fn render_report(adopted: &Adopted) -> String {
             .to_string(),
     );
     out.push(String::new());
+    out.push("## The layer this wrote, and whether it acts".to_string());
+    out.push(String::new());
+    out.push(
+        "`.facty/ontology.json` holds one layer: what the induction read, where it read it, and \
+         whether anyone has accepted it. Until a person ratifies it the gate reports the layer \
+         and does not judge with it, because a reading is not a convention."
+            .to_string(),
+    );
+    out.push(String::new());
+    out.push("```bash".to_string());
+    out.push(format!(
+        "facty ontology ratify --ontology {}/.facty/ontology.json --layer <name> --by <you>",
+        adopted.dir
+    ));
+    out.push("```".to_string());
+    out.push(String::new());
     out.join("\n")
 }
 
+/// The induced conventions, as a layer that says where it came from and whether
+/// anyone has accepted it.
+pub fn proposed_layer(onto: &Ontology, ratified_by: Option<&str>) -> facty_gate::Layer {
+    let mut layer = onto.as_layer(
+        &format!("{}-conventions", onto.repo),
+        "shape",
+        facty_gate::Provenance {
+            from: facty_gate::From::Sensed,
+            source: ".".into(),
+            sensor: format!("adopt {}", env!("CARGO_PKG_VERSION")),
+            at: jiff::Timestamp::now().to_string(),
+            by: String::new(),
+        },
+    );
+    if let Some(by) = ratified_by {
+        layer.status = facty_gate::Status::Ratified;
+        layer.provenance.by = by.to_string();
+    }
+    layer
+}
+
 /// Write the three artifacts under `<dir>/.facty` and return the report path.
-pub fn write_outputs(adopted: &Adopted, dir: &Path) -> anyhow::Result<std::path::PathBuf> {
+///
+/// The ontology is written as a **proposed** layer (ADR-0030): induction is a
+/// reading, and a reading judges nothing until a person ratifies it. `ratified_by`
+/// is that person's name, and passing one is the acceptance.
+pub fn write_outputs(
+    adopted: &Adopted,
+    dir: &Path,
+    ratified_by: Option<&str>,
+) -> anyhow::Result<std::path::PathBuf> {
     let facty_dir = dir.join(".facty");
     std::fs::create_dir_all(&facty_dir)?;
-    let ontology_json = serde_json::to_string_pretty(&adopted.ontology)?;
+    let layer = proposed_layer(&adopted.ontology, ratified_by);
+    let document = serde_json::json!({
+        "version": adopted.ontology.version,
+        "repo": adopted.ontology.repo,
+        "layers": [layer],
+    });
     std::fs::write(
         facty_dir.join("ontology.json"),
-        format!("{ontology_json}\n"),
+        format!("{}\n", serde_json::to_string_pretty(&document)?),
     )?;
     if let Some(cal) = &adopted.calibration {
         let value = serde_json::json!({
@@ -256,12 +305,12 @@ mod tests {
             ontology: onto(),
             calibration: Some(clean()),
         };
-        let report = write_outputs(&adopted, &dir).expect("write");
+        let report = write_outputs(&adopted, &dir, None).expect("write");
         assert!(report.exists());
         assert!(dir.join(".facty/ontology.json").exists());
         assert!(dir.join(".facty/calibration.json").exists());
         let first = std::fs::read_to_string(&report).unwrap();
-        write_outputs(&adopted, &dir).expect("write again");
+        write_outputs(&adopted, &dir, None).expect("write again");
         assert_eq!(first, std::fs::read_to_string(&report).unwrap());
         std::fs::remove_dir_all(&dir).ok();
     }

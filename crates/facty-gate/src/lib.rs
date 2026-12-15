@@ -35,8 +35,8 @@ pub(crate) use diff::balance;
 pub use facts::facts_from_diff;
 pub(crate) use ontology::*;
 pub use ontology::{
-    Build, ConfigTree, Exemption, Issue, Ontology, OntologyClaim, Prior, Scope, TestTree,
-    claims_missing, glob_match, induce_ontology,
+    Build, ConfigTree, Exemption, From, Issue, Layer, Ontology, OntologyClaim, Prior, Provenance,
+    Scope, Statements, Status, TestTree, claims_missing, glob_match, induce_ontology,
 };
 
 use std::path::Path;
@@ -557,6 +557,9 @@ pub fn decide(
     let diff_path = ev.join("diff.patch");
     let diff = read_normalized(&diff_path)?;
     let paths = diff_paths(&diff);
+    // Judge with the view, not the document: a proposed layer is reported and never
+    // used, so it cannot change a verdict (ADR-0030 §3).
+    let onto = &onto.resolved();
     let mut facts = facts_from_diff(&diff, onto);
     // Facts a caller measured elsewhere — complexity over the tree, the index from
     // stage 4 on — join the ones the patch carries. The gate never runs an analyzer

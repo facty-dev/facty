@@ -148,6 +148,22 @@ committed layers is an error naming both.
 
 **Retires.** The risk that the ratchet is a story rather than a state machine.
 
+**Built (2026-12-15).** `Layer` carries provenance (`from`, `source`, `sensor`, `at`, `by`),
+status, and statements whose fields are optional; `Ontology::resolved()` overlays the layers
+that are in force in specificity order, and `decide` judges with that view. `problems()` gained
+the cross-layer half: nobody ratified a sensed layer, a sensed layer with no source, two layers
+with one name, and a same-provenance contradiction naming both layers.
+
+The example was run end to end: `adopt` on a scratch repository wrote a proposed layer; the
+gate then read a changed `src/app.py` as a file outside every tree and blocked; `ontology
+ratify --by chart` put the layer in force; the same gate call then read the change as a source
+change and said `unproven`. A contradiction was refused with *`rival` and `third` both state
+`tests` and disagree, and both are sensed layers*.
+
+One fault was found and fixed by running it: `problems()` validated the raw document, so a
+document whose conventions live in a layer reported itself as having none, and ratification
+was impossible. It now validates the resolved view (ADR-0030 §6).
+
 ## Stage 4 — the index, one language (proof of concept)
 
 **What.** Structure, imports and test facts at symbol level for the language this repository

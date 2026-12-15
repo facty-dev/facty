@@ -161,6 +161,9 @@ enum Cmd {
         live: bool,
         #[arg(long, default_value = "20")]
         limit: u64,
+        /// Accept the induced conventions now, recording who did (a name, not a machine)
+        #[arg(long, value_name = "NAME")]
+        ratify: Option<String>,
     },
     /// Calibrate the gate on a repo's own merged PRs: every block is a false rejection
     CalibratePrs {
@@ -955,6 +958,17 @@ enum OntologyCmd {
         #[arg(long)]
         changeset: Option<PathBuf>,
     },
+    /// Put a layer in force, recording who did it (ADR-0030: a model proposes, a person commits)
+    Ratify {
+        #[arg(long)]
+        ontology: PathBuf,
+        /// Which layer, by name
+        #[arg(long)]
+        layer: String,
+        /// The person accepting it. A ratification that names nobody is not one.
+        #[arg(long, value_name = "NAME")]
+        by: String,
+    },
     /// Propose what a written exemption covers, as path globs (one typed question; nothing written)
     Scope {
         #[arg(long)]
@@ -1232,12 +1246,14 @@ fn main() -> Result<()> {
             cache,
             live,
             limit,
+            ratify,
         } => adopt(AdoptArgs {
             dir,
             remote,
             cache,
             live,
             limit,
+            ratify,
         }),
         Cmd::CalibratePrs {
             repo,
@@ -2109,6 +2125,76 @@ fn cmd_author(cmd: AuthorCmd) -> Result<()> {
 
 fn cmd_ontology(cmd: OntologyCmd) -> Result<()> {
     match cmd {
+        OntologyCmd::Ratify {
+            ontology,
+            layer,
+            by,
+        } => {
+            let text = std::fs::read_to_string(&ontology)?;
+            let mut document: serde_json::Value = serde_json::from_str(&text)?;
+            let layers = document["layers"].as_array_mut().ok_or_else(|| {
+                anyhow::anyhow!("{} carries no layers to ratify", ontology.display())
+            })?;
+            let found = layers
+                .iter_mut()
+                .find(|candidate| candidate["name"].as_str() == Some(layer.as_str()));
+            match found {
+                None => {
+                    let names: Vec<&str> = layers
+                        .iter()
+                        .filter_map(|candidate| candidate["name"].as_str())
+                        .collect();
+                    anyhow::bail!(
+                        "no layer called `{layer}` in {}; it holds {}",
+                        ontology.display(),
+                        match names.is_empty() {
+                            true => "none".to_string(),
+                            false => names.join(", "),
+                        }
+                    );
+                }
+                Some(entry) => {
+                    let before = entry["status"].as_str().unwrap_or("ratified").to_string();
+                    entry["status"] = serde_json::json!("ratified");
+                    entry["provenance"]["by"] = serde_json::json!(by);
+                    // Validate before writing: a ratification that produces a document
+                    // `problems()` rejects is a change to refuse, not to commit.
+                    let candidate: Ontology = serde_json::from_value(document.clone())?;
+                    let problems = candidate.problems();
+                    if !problems.is_empty() {
+                        anyhow::bail!(
+                            "ratifying `{layer}` would leave the document with {} problem(s): {}",
+                            problems.len(),
+                            problems
+                                .iter()
+                                .map(|issue| format!("{}: {}", issue.field, issue.detail))
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        );
+                    }
+                    std::fs::write(
+                        &ontology,
+                        format!("{}\n", serde_json::to_string_pretty(&document)?),
+                    )?;
+                    println!(
+                        "ratified `{layer}` — {before} → ratified, by {by}; {}",
+                        ontology.display()
+                    );
+                    // The resolved view is what the gate now judges with, so say how
+                    // many layers that is rather than leaving it to be discovered.
+                    let committed = candidate
+                        .layers
+                        .iter()
+                        .filter(|entry| entry.status == facty_gate::Status::Ratified)
+                        .count();
+                    println!(
+                        "{} layer(s) in force; a proposed layer is reported and never used",
+                        committed
+                    );
+                }
+            }
+            Ok(())
+        }
         OntologyCmd::Extend {
             repo,
             ontology,
@@ -2279,6 +2365,7 @@ struct AdoptArgs {
     cache: Option<PathBuf>,
     live: bool,
     limit: u64,
+    ratify: Option<String>,
 }
 
 fn adopt(args: AdoptArgs) -> Result<()> {
@@ -2288,6 +2375,7 @@ fn adopt(args: AdoptArgs) -> Result<()> {
         cache,
         live,
         limit,
+        ratify,
     } = args;
 
     let ontology = induce_ontology(&dir)?;
@@ -2310,7 +2398,7 @@ fn adopt(args: AdoptArgs) -> Result<()> {
         ontology,
         calibration,
     };
-    let report = adopt::write_outputs(&adopted, &dir)?;
+    let report = adopt::write_outputs(&adopted, &dir, ratify.as_deref())?;
     println!("{}", adopted.summary());
     println!("report: {}", report.display());
     println!(

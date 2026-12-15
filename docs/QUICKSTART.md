@@ -59,12 +59,28 @@ of those shipped, so any `blocked` verdict on them is a false rejection. The
 command writes three files:
 
 - `.facty/ontology.json` — what facty found: where the source, tests and side
-  trees live.
+  trees live, as a **proposed layer**.
 - `.facty/calibration.json` — the sample and the verdicts, machine-readable.
 - `.facty/adopt-report.md` — the same in prose, with the next commands.
 
 Leave `--remote` off when you have no network or no token. Adopt still induces
 the ontology and writes the report; it just cannot calibrate.
+
+### Ratify what it read
+
+The layer arrives `proposed`, and a proposed layer is reported and never used:
+a reading is not a convention. Until you accept it, the gate cannot tell your
+`src/` from a stray directory, and a change reads as a file outside every tree.
+
+```bash
+facty ontology ratify --ontology .facty/ontology.json \
+  --layer <name from the file> --by your-name
+```
+
+That is a one-line edit to a committed file, which is the point: the acceptance
+is in git, it names who did it, and `git log` on `.facty/ontology.json` is the
+history of what this repository has agreed to. `facty adopt --ratify your-name`
+does both steps when you are the person adopting.
 
 Reading structured claims is the only thing that costs model calls, and those
 are cached on disk. A replay costs nothing.

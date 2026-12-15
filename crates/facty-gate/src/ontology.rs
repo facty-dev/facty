@@ -140,9 +140,280 @@ pub struct Ontology {
     /// `hard` cannot be moved — a falsified invariant is not a risk appetite.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dispositions: BTreeMap<String, String>,
+    /// The layers this document is a projection of (ADR-0030).
+    ///
+    /// Authoritative when present: the flat fields above are then the resolved view
+    /// over the layers that may judge, and `resolved()` is the one place that
+    /// computes it. A version 1 document has none, and loads as the single base
+    /// layer it always was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+}
+
+/// Who wrote a layer, which decides whether it may judge.
+///
+/// The three are not interchangeable. A signed bundle is the ground; a person's edit
+/// is an authority; a sensor's reading is a claim until somebody accepts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum From {
+    /// The signed bundle. Always the base of the stack.
+    #[default]
+    Base,
+    /// A sensor or a model, reading an input source.
+    Sensed,
+    /// A person, editing the artifact.
+    Stated,
+}
+
+impl From {
+    /// How specific this provenance is, and therefore how late it applies. The order
+    /// is total, which is what lets a contradiction be reported rather than resolved
+    /// by luck.
+    fn rank(self) -> u8 {
+        match self {
+            From::Base => 0,
+            From::Sensed => 1,
+            From::Stated => 2,
+        }
+    }
+}
+
+/// Where a layer is in the ratchet: proposed, ratified, retired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Read, reported, and never used to judge (ADR-0030 §3).
+    Proposed,
+    /// In force. A ratification records who.
+    #[default]
+    Ratified,
+    /// Was in force, no longer is, and is never deleted: a verdict that relied on it
+    /// must still be able to explain itself.
+    Retired,
+}
+
+/// Where a layer came from, so a reader can check the claim it makes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct Provenance {
+    #[serde(default)]
+    pub from: From,
+    /// The input source it was read from: a path, a manifest, a config file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    /// What read it — a tool and its version, not a model's opinion of itself.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sensor: String,
+    /// When it was read. Absent is honest for a hand-written layer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub at: String,
+    /// Who ratified it. Required the moment a sensed layer is ratified.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+}
+
+/// What a layer says. Every field is optional, and absent means the layer says
+/// nothing about it rather than saying it is empty.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Statements {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceTree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tests: Option<TestTree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ConfigTree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<Build>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priors: Option<Vec<Prior>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exemptions: Option<Vec<Exemption>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispositions: Option<BTreeMap<String, String>>,
+}
+
+impl Statements {
+    /// Each field this layer states, as a name and a canonical value, so two layers
+    /// can be compared without eight hand-written comparisons per pair.
+    pub fn stated(&self) -> Vec<(&'static str, serde_json::Value)> {
+        let encode = |value: Option<serde_json::Value>| value;
+        let pairs: [(&'static str, Option<serde_json::Value>); 8] = [
+            (
+                "source",
+                encode(
+                    self.source
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "tests",
+                encode(
+                    self.tests
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "config",
+                encode(
+                    self.config
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "other",
+                encode(
+                    self.other
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "build",
+                encode(
+                    self.build
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "priors",
+                encode(
+                    self.priors
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "exemptions",
+                encode(
+                    self.exemptions
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+            (
+                "dispositions",
+                encode(
+                    self.dispositions
+                        .as_ref()
+                        .and_then(|v| serde_json::to_value(v).ok()),
+                ),
+            ),
+        ];
+        pairs
+            .into_iter()
+            .filter_map(|(name, value)| value.map(|value| (name, value)))
+            .collect()
+    }
+}
+
+/// One unit of the knowledge base, with the provenance a reader needs to judge it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Layer {
+    pub name: String,
+    /// `shape`, `conventions`, `priors`, `measures` or `exemptions`. Named rather than
+    /// typed so a document can carry a kind this build does not read yet.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub provenance: Provenance,
+    #[serde(default)]
+    pub status: Status,
+    #[serde(default)]
+    pub statements: Statements,
+}
+
+impl Layer {
+    /// Whether this layer is in force. One rule, and it is `status`: a base layer is
+    /// written `ratified` like any other, so nothing judges by accident.
+    pub fn judges(&self) -> bool {
+        self.status == Status::Ratified
+    }
 }
 
 impl Ontology {
+    /// This document as a layer: what `adopt` writes when it proposes conventions
+    /// rather than asserting them.
+    ///
+    /// The statements are copied, not referenced, because a layer is a record of what
+    /// was sensed at one moment and the document it came from may change.
+    pub fn as_layer(&self, name: &str, kind: &str, provenance: Provenance) -> Layer {
+        Layer {
+            name: name.to_string(),
+            kind: kind.to_string(),
+            provenance,
+            status: Status::Proposed,
+            statements: Statements {
+                source: (!self.source.path_pattern.is_empty()).then(|| self.source.clone()),
+                tests: (!self.tests.path_pattern.is_empty()).then(|| self.tests.clone()),
+                config: (!self.config.path_patterns.is_empty()).then(|| self.config.clone()),
+                other: Some(self.other.clone()).filter(|other| !other.is_empty()),
+                build: Some(self.build.clone()),
+                priors: (!self.priors.is_empty()).then(|| self.priors.clone()),
+                exemptions: (!self.exemptions.is_empty()).then(|| self.exemptions.clone()),
+                dispositions: (!self.dispositions.is_empty()).then(|| self.dispositions.clone()),
+            },
+        }
+    }
+
+    /// The view the engine judges with: this document, overlaid by every layer that is
+    /// in force, in specificity order (ADR-0030 §2).
+    ///
+    /// The one place resolution happens. A document with no layers is its own
+    /// resolved view, which is what makes a version 1 ontology load as the single
+    /// base layer it always was.
+    pub fn resolved(&self) -> Ontology {
+        if self.layers.is_empty() {
+            return self.clone();
+        }
+        let mut view = Ontology {
+            layers: Vec::new(),
+            ..self.clone()
+        };
+        let mut judges: Vec<&Layer> = self.layers.iter().filter(|layer| layer.judges()).collect();
+        // Total and deterministic: the provenance rank, then the name. Two layers of
+        // the same rank and name cannot exist, because `problems()` says so.
+        judges.sort_by_key(|layer| (layer.provenance.from.rank(), layer.name.clone()));
+        for layer in judges {
+            view.apply(&layer.statements);
+        }
+        view
+    }
+
+    /// Overlay one layer's statements. A field the layer does not state is left alone:
+    /// silence from a layer is not an assertion that the value is empty.
+    fn apply(&mut self, statements: &Statements) {
+        if let Some(source) = &statements.source {
+            self.source = source.clone();
+        }
+        if let Some(tests) = &statements.tests {
+            self.tests = tests.clone();
+        }
+        if let Some(config) = &statements.config {
+            self.config = config.clone();
+        }
+        if let Some(other) = &statements.other {
+            self.other = other.clone();
+        }
+        if let Some(build) = &statements.build {
+            self.build = build.clone();
+        }
+        if let Some(priors) = &statements.priors {
+            self.priors = priors.clone();
+        }
+        if let Some(exemptions) = &statements.exemptions {
+            self.exemptions = exemptions.clone();
+        }
+        if let Some(dispositions) = &statements.dispositions {
+            self.dispositions = dispositions.clone();
+        }
+    }
+
     /// The disposition policy this document states, or the documented default.
     pub fn disposition_policy(&self) -> crate::judgment::DispositionPolicy {
         crate::judgment::DispositionPolicy::from_pairs(
@@ -261,6 +532,18 @@ impl Ontology {
     /// says what it knows and nothing it says contradicts itself — not that it
     /// knows everything.
     pub fn problems(&self) -> Vec<Issue> {
+        // The resolved view, then the stack behind it. A document whose conventions
+        // live in a ratified layer has them, and checking the raw fields would report
+        // a layered document as empty — the exact opposite of what it says.
+        let mut issues = self.resolved().document_problems();
+        issues.extend(self.layer_issues());
+        issues
+    }
+
+    /// What is wrong with this document read as one flat statement of conventions.
+    ///
+    /// `problems()` is the whole question; this is the half that reads a single view.
+    fn document_problems(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
         let mut flag = |field: &str, detail: String| {
             issues.push(Issue {
@@ -379,6 +662,150 @@ impl Ontology {
         !self.source.path_pattern.trim().is_empty()
             && !self.tests.path_pattern.trim().is_empty()
             && !self.tests.framework.trim().is_empty()
+    }
+}
+
+/// What the layer stack says about itself (ADR-0030 §5).
+///
+/// Split from `problems()` because it asks a different question: the rest of that
+/// function reads one resolved document, and this reads the stack of claims behind it.
+impl Ontology {
+    fn layer_issues(&self) -> Vec<Issue> {
+        let mut issues = self.layer_names();
+        for layer in &self.layers {
+            issues.extend(layer_issues_of(layer));
+        }
+        if !self.layers.is_empty() && !self.layers.iter().any(Layer::judges) {
+            issues.push(issue(
+                "layers",
+                "no layer is in force, so nothing judges: a proposed layer is reported, never used",
+            ));
+        }
+        issues.extend(self.contradictions());
+        issues
+    }
+
+    /// Two layers called the same thing, or one called nothing: either way a trace
+    /// cannot say which layer judged.
+    fn layer_names(&self) -> Vec<Issue> {
+        let mut seen: Vec<&str> = Vec::new();
+        let mut issues = Vec::new();
+        for layer in &self.layers {
+            if layer.name.trim().is_empty() {
+                issues.push(issue(
+                    "layers",
+                    "a layer has no name, so nothing can cite it",
+                ));
+            } else if seen.contains(&layer.name.as_str()) {
+                issues.push(issue(
+                    "layers",
+                    format!(
+                        "two layers are called `{}`, so a trace cannot say which judged",
+                        layer.name
+                    ),
+                ));
+            } else {
+                seen.push(&layer.name);
+            }
+        }
+        issues
+    }
+
+    /// Committed layers of the same provenance that state one field differently. A
+    /// stated layer beating a sensed one is the order working; two of a kind is a
+    /// contradiction a person has to settle.
+    fn contradictions(&self) -> Vec<Issue> {
+        let judges: Vec<&Layer> = self.layers.iter().filter(|layer| layer.judges()).collect();
+        let mut issues = Vec::new();
+        for (index, first) in judges.iter().enumerate() {
+            for second in judges.iter().skip(index + 1) {
+                if first.provenance.from == second.provenance.from {
+                    issues.extend(disagreements(first, second));
+                }
+            }
+        }
+        issues
+    }
+}
+
+/// Where two layers of one provenance state the same field and differ.
+fn disagreements(first: &Layer, second: &Layer) -> Vec<Issue> {
+    let theirs = second.statements.stated();
+    first
+        .statements
+        .stated()
+        .into_iter()
+        .filter_map(|(field, value)| {
+            let (_, other) = theirs.iter().find(|(name, _)| *name == field)?;
+            (other != &value).then(|| {
+                issue(
+                    "layers",
+                    format!(
+                        "`{}` and `{}` both state `{field}` and disagree, and both are {} layers",
+                        first.name,
+                        second.name,
+                        match first.provenance.from {
+                            From::Base => "base",
+                            From::Sensed => "sensed",
+                            From::Stated => "stated",
+                        }
+                    ),
+                )
+            })
+        })
+        .collect()
+}
+
+/// What one layer has to say for itself before it may act.
+fn layer_issues_of(layer: &Layer) -> Vec<Issue> {
+    let mut issues = Vec::new();
+    if !matches!(
+        layer.kind.as_str(),
+        "shape" | "conventions" | "priors" | "measures" | "exemptions"
+    ) {
+        issues.push(issue(
+            "layers",
+            format!(
+                "`{}` is not a layer kind: they are shape, conventions, priors, measures and exemptions",
+                layer.kind
+            ),
+        ));
+    }
+    let sensed = layer.provenance.from == From::Sensed;
+    if sensed && layer.provenance.source.trim().is_empty() {
+        issues.push(issue(
+            "layers",
+            format!(
+                "the sensed layer `{}` does not name the source it was sensed from, so a reader cannot check it",
+                layer.name
+            ),
+        ));
+    }
+    if sensed && layer.judges() && layer.provenance.by.trim().is_empty() {
+        issues.push(issue(
+            "layers",
+            format!(
+                "the sensed layer `{}` is in force and nobody ratified it: a ratification records who",
+                layer.name
+            ),
+        ));
+    }
+    if layer.judges() && layer.statements.stated().is_empty() {
+        issues.push(issue(
+            "layers",
+            format!(
+                "the layer `{}` is in force and states nothing, so it is a ratification of nothing",
+                layer.name
+            ),
+        ));
+    }
+    issues
+}
+
+fn issue(field: &str, detail: impl Into<String>) -> Issue {
+    Issue {
+        field: field.to_string(),
+        detail: detail.into(),
     }
 }
 
@@ -761,6 +1188,9 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
         // Induction proposes conventions; what a finding obliges is a decision, and
         // it enters through a person's edit.
         dispositions: BTreeMap::new(),
+        // Induction produces a flat document, which resolves as one layer. A caller
+        // that wants it as a proposed layer wraps it (`Ontology::as_layer`).
+        layers: Vec::new(),
         other,
         repo: root
             .file_name()

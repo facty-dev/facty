@@ -343,6 +343,25 @@ recorded rather than absorbed.
 | three renderings | two: comment and CLI | the dashboard page is stage 11 |
 | `order` derived then performed | the executor is `facty-gate/src/order.rs`, reached through an `Actions` trait | the decision stays pure; the side effect lives at the edge, in `facty-cli/src/act.rs` |
 
+**Layers (stage 3).** `Ontology.layers` holds `Layer`s with `provenance {from, source,
+sensor, at, by}`, a `status` of `proposed | ratified | retired`, and `statements` whose every
+field is optional: a layer that says nothing about the test tree leaves it alone. `resolved()`
+is the one place the view is computed — base, then sensed, then stated, each sorted by name so
+the order is total — and `decide` judges with that view, which is what makes "a proposed layer
+changes no verdict" a property rather than a promise.
+
+Two things came out differently from the plan. **Ratifying is one edit, not a rebuild**:
+`facty ontology ratify` sets the status, records who, refuses to write a document `problems()`
+would reject, and prints how many layers are in force. And **`problems()` validates the
+resolved view, not the raw fields** — the first version read the document, which reported a
+document whose conventions lived in a layer as empty, so ratifying anything was impossible.
+That was the right failure to have early: it is the exact inconsistency ADR-0030 §6 warns
+about, and validating one view is what closed it.
+
+An `adopt` that produces a proposed layer is a real workflow change, and it is the one this
+section predicted: `adopt` then `ratify`, with the second step a committed line naming a
+person. `adopt --ratify <name>` does both for the person doing the adopting.
+
 **The executor (stage 2).** `order::execute` takes the action set, the layers in force, an
 `Actions` implementor, a completion log and the body a comment speaks, and returns one
 record per element. It checks the licence against the *verb* before it touches anything, so
