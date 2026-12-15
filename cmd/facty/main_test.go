@@ -96,3 +96,15 @@ func TestAnUnknownCommandIsRefused(t *testing.T) {
 		t.Fatal("an unknown command was accepted")
 	}
 }
+
+// The registry as a person reads it: one row per operation, saying whether a
+// model may call it and whether it may spend.
+func TestOpsPrintsTheRegistry(t *testing.T) {
+	out := runCaptured(t, "ops")
+	if !strings.Contains(out, "gate\ttrue\ttrue\tgate") {
+		t.Fatalf("the table does not carry the gate operation:\n%s", out)
+	}
+	if !strings.Contains(runCaptured(t, "ops", "--json"), `"name": "gate"`) {
+		t.Fatal("the JSON table does not carry the gate operation")
+	}
+}

@@ -14,7 +14,9 @@ import (
 
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
+	"facty.dev/facty/internal/mcp"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/ops"
 	"facty.dev/facty/internal/selftest"
 	"facty.dev/facty/internal/sense"
 )
@@ -37,6 +39,14 @@ func run(args []string) error {
 		return gateCommand(args[1:])
 	case "selftest":
 		return selftestCommand(args[1:])
+	case "ops":
+		return opsCommand(args[1:])
+	case "mcp":
+		server := &mcp.Server{
+			In: os.Stdin, Out: os.Stdout,
+			MaxSpend: mcp.MaxSpendsFromEnv(os.Getenv("FACTY_MAX_MODEL_CALLS")),
+		}
+		return server.Serve()
 	case "--version", "-V", "version":
 		fmt.Println(version)
 		return nil
@@ -57,11 +67,35 @@ func usage() error {
       Replay every signed bundle to its expected verdict. This is the
       acceptance contract, and it never reaches a provider.
 
+  facty ops [--json]
+      The operation registry: every operation, its CLI path, whether a model may
+      call it, and whether it may spend.
+
+  facty mcp
+      Serve the model-callable operations on stdio. tools/list and tools/call
+      are the registry's, and a call that may spend is capped per session.
+
   facty version
       Say which build answered.
 
 A case directory holds evidence/: diff.patch, title.txt and body.md. The
 ontology names where the repository's source, tests and config live.`)
+	return nil
+}
+
+// opsCommand prints the operation registry.
+func opsCommand(args []string) error {
+	for _, arg := range args {
+		if arg == "--json" {
+			encoded, err := ops.JSON()
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(encoded))
+			return nil
+		}
+	}
+	fmt.Print(ops.Table())
 	return nil
 }
 
