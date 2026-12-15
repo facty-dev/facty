@@ -261,6 +261,7 @@ mod tests {
                 evidence: Vec::new(),
             }],
             experiments: vec![Experiment {
+                landed_at: None,
                 id: "EXP-1".into(),
                 solution: "SOL-1".into(),
                 statement: "a veto can be found after the fact".into(),

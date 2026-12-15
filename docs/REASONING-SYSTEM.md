@@ -362,6 +362,20 @@ An `adopt` that produces a proposed layer is a real workflow change, and it is t
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
 
+**The slice lifecycle (stage 10).** `facty-store/src/phase.rs` derives a slice's phase from
+the artifacts that exist — proposed, shaped, in hand, in review, landed, measured, retired —
+so the only way to move a slice is to produce the artifact the next state means. The two gates
+are enforced by construction: *in review* needs a decision whose `order` is not empty, because
+a verdict that concludes nothing has not reached a reviewer, and *measured* needs the pass
+signal read.
+
+Two consequences worth naming. A merge is the one state no other artifact implies — a passing
+review says the gate would merge, not that anybody did — so `Experiment.landed_at` records it,
+written by the merge path, and a failure to write it is reported without pretending the merge
+failed. And `abandoned` is the tree's word for a bet it closed, so it retires its slices.
+`Story` answers the operator's question in one line: how many are in hand, waiting, settled.
+`facty strategy tree` prints it above the tree, and the slice page leads with the phase.
+
 **The inbox (stage 8).** A claim nobody evaluated is a question, and `facty-gate/src/questions.rs`
 gives it a life: `open → asked → answered | declined | superseded | expired`. The question names
 the claim, the registry's words for it, and the falsifier that would settle it — so the sentence a

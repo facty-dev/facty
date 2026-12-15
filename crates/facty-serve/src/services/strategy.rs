@@ -115,6 +115,7 @@ pub async fn sync(root: &Path) -> Result<Synced, String> {
                 threshold_number: number,
                 threshold_text: text.as_deref(),
                 signal_source: &experiment.pass_signal.source,
+                landed_at: experiment.landed_at.as_deref(),
                 outcome_at: outcome.map(|o| o.at.as_str()),
                 outcome_measured: outcome.map(|o| o.measured.as_str()),
                 outcome_status: outcome.map(|o| o.status.as_str()),

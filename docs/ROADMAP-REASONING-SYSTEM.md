@@ -327,6 +327,21 @@ opening a pull request.
 
 **Retires.** The risk that the OST is a diagram rather than a workflow.
 
+**Built (2026-12-15).** `facty-store/src/phase.rs` derives the seven states from artifacts:
+a spec makes a slice shaped, a run record puts it in hand, a decision *with an order* puts it
+in review, `landed_at` makes it landed, an outcome makes it measured, and an abandoned bet
+retires it. `Story` counts what is in hand and what is waiting; `facty strategy tree` prints
+that line above the tree, and the dashboard's slice page leads with the phase.
+
+The exit was demonstrated as the roadmap asks — one slice through every state — with the two
+gates asserted at the moment they refuse: a decision whose order was cleared leaves the slice
+in hand, and only the same decision with an order moves it to in review. On this repository the
+tree reads *8 slice(s): 0 in hand, 4 waiting, 4 settled*.
+
+Two things the work needed that the design did not name: `Experiment.landed_at`, because a
+merge is the one state no other artifact implies, and a `landed_at` column with its migration,
+because the projection census refuses a model field with no column.
+
 ## Stage 11 — the projection and the five surfaces (MVP)
 
 **What.** Postgres projection of sections and findings; the review page, the inbox, the tree

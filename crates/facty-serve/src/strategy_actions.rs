@@ -329,7 +329,23 @@ pub fn merge_slice(root: &Path, experiment: &str) -> Result<String, String> {
     let all: Vec<&str> = said.lines().collect();
     let tail = all[all.len().saturating_sub(2)..].join(" ");
     match said.to_lowercase().contains("merged") || said.to_lowercase().contains("ready") {
-        true => Ok(format!("{} #{}: {}", slug, pull.number, tail)),
+        // The one lifecycle state no other artifact implies: a passing decision says the
+        // gate would merge, not that anybody did. Recording it is what moves the slice
+        // from `in review` to `landed` on the tree.
+        true => {
+            let landed = store(root).edit(|tree| {
+                if let Some(slice) = tree.experiments.iter_mut().find(|slice| slice.id == experiment) {
+                    slice.landed_at = Some(jiff::Timestamp::now().to_string());
+                }
+                Ok(String::new())
+            });
+            if let Err(error) = landed {
+                // The merge happened; the tree is a record of it and a failure to write
+                // that record must not read as a failed merge.
+                eprintln!("merged, but the tree could not record it: {error}");
+            }
+            Ok(format!("{} #{}: {}", slug, pull.number, tail))
+        }
         false => Err(format!(
             "the gate judged {} #{} and did not merge: {tail}",
             slug, pull.number

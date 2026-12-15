@@ -154,6 +154,13 @@ pub struct ExperimentView {
     pub stage_word: String,
     /// Which half of the loop it is in, in words: "Diverging" or "Converging".
     pub mode: String,
+    /// Where it is in the feature lifecycle, in the words §12.4 uses: "in hand",
+    /// "in review", "landed", "measured". Derived from the artifacts, so it cannot be
+    /// edited into being — producing the artifact is the only way to move a slice.
+    pub phase: String,
+    /// Whether this slice is somebody's work right now, which is the question the
+    /// page exists to answer.
+    pub in_hand: bool,
     /// The half it would move to, in words, so the button says what it does.
     pub mode_next: String,
     /// The measure, the threshold and where the value is read from, in one
@@ -446,7 +453,7 @@ fn solution_view(
         evidence: evidence_views(&solution.evidence, reviews),
         experiments: experiments
             .iter()
-            .map(|experiment| experiment_view(experiment, reviews, records, runs))
+            .map(|experiment| experiment_view(root, tree, experiment, reviews, records, runs))
             .collect(),
         stages,
         reached,
@@ -479,6 +486,8 @@ fn ladder(experiments: &[&Experiment]) -> (Vec<StageCount>, Option<String>) {
 }
 
 fn experiment_view(
+    root: &Path,
+    tree: &OstTree,
     experiment: &Experiment,
     reviews: &ReviewStore,
     records: &[ReviewRecord],
@@ -493,6 +502,8 @@ fn experiment_view(
         stage_word: experiment.stage.as_str().to_string(),
         mode: experiment.mode.wording().to_string(),
         mode_next: experiment.mode.other().wording().to_string(),
+        phase: facty_store::phase::of(root, tree, experiment).name().to_string(),
+        in_hand: facty_store::phase::of(root, tree, experiment).in_hand(),
         tone: match experiment.status {
             ExperimentStatus::Met => "ok",
             ExperimentStatus::Missed => "bad",
@@ -647,6 +658,7 @@ mod tests {
                 spec: None,
                 status: ExperimentStatus::Missed,
                 outcome: None,
+                landed_at: None,
                 evidence: Vec::new(),
             }],
         }
@@ -887,6 +899,7 @@ mod tests {
             spec: None,
             status: ExperimentStatus::Running,
             outcome: None,
+            landed_at: None,
             evidence: Vec::new(),
         });
         StrategyStore::open(&dir).save(&tree).unwrap();
@@ -1042,7 +1055,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
     let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();
 
     page.present = true;
-    page.experiment = Some(experiment_view(experiment, &reviews, &records, &runs));
+    page.experiment = Some(experiment_view(root, &tree, experiment, &reviews, &records, &runs));
     page.runs = runs.iter().filter(|run| run.experiment == id).map(run_view).collect();
     page.reviews = served_by(experiment, &records);
 

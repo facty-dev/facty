@@ -1388,6 +1388,7 @@ RS"#;
             spec: None,
             status: facty_model::ost::ExperimentStatus::Planned,
             outcome: None,
+            landed_at: None,
             evidence: Vec::new(),
         });
         assert!(ready(&tree).is_empty());

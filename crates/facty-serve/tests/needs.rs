@@ -70,6 +70,7 @@ fn slice(id: &str, statement: &str) -> Experiment {
         spec: None,
         status: ExperimentStatus::Running,
         outcome: None,
+        landed_at: None,
         evidence: Vec::new(),
     }
 }

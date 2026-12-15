@@ -22,12 +22,16 @@ fn store(root: &Path) -> StrategyStore {
 /// A screen reads this as groups; a terminal reads it as indentation. Both show
 /// the statement first, because that is what a person recognises, with the id
 /// beside it as the key they quote.
-pub fn render(tree: &OstTree) -> String {
-    let mut out = vec![format!("{}  {}", tree.goal.id, tree.goal.statement)];
+pub fn render(root: &Path, tree: &OstTree) -> String {
+    let story = facty_store::phase::Story::of(root, tree);
+    let mut out = vec![
+        format!("{}  {}", tree.goal.id, tree.goal.statement),
+        format!("  {}", story.headline()),
+    ];
     if let Some(measure) = &tree.goal.measure {
         out.push(format!("    how we will know: {measure}"));
     }
-    walk(tree, None, 1, &mut out);
+    walk(root, tree, None, 1, &mut out);
     let problems = tree.problems();
     if !problems.is_empty() {
         out.push(String::new());
@@ -39,7 +43,7 @@ pub fn render(tree: &OstTree) -> String {
     out.join("\n")
 }
 
-fn walk(tree: &OstTree, parent: Option<&str>, depth: usize, out: &mut Vec<String>) {
+fn walk(root: &Path, tree: &OstTree, parent: Option<&str>, depth: usize, out: &mut Vec<String>) {
     let pad = "  ".repeat(depth);
     for opportunity in tree
         .opportunities
@@ -52,7 +56,7 @@ fn walk(tree: &OstTree, parent: Option<&str>, depth: usize, out: &mut Vec<String
             opportunity.statement,
             opportunity.effective_status().as_str()
         ));
-        walk(tree, Some(&opportunity.id), depth + 1, out);
+        walk(root, tree, Some(&opportunity.id), depth + 1, out);
         for solution in tree.solutions_for(&opportunity.id) {
             out.push(format!(
                 "{pad}  {}  {}  [{}]",
@@ -61,10 +65,12 @@ fn walk(tree: &OstTree, parent: Option<&str>, depth: usize, out: &mut Vec<String
                 solution.status.as_str()
             ));
             for experiment in tree.experiments_for(&solution.id) {
+                let phase = facty_store::phase::of(root, tree, experiment);
                 out.push(format!(
-                    "{pad}    {}  {}  [{} · {} · {}] — passes when {} {}",
+                    "{pad}    {}  {}  [{} · {} · {} · {}] — passes when {} {}",
                     experiment.id,
                     experiment.statement,
+                    phase.name(),
                     experiment.status.as_str(),
                     experiment.stage.as_str(),
                     experiment.mode.as_str(),
@@ -87,7 +93,7 @@ pub fn tree(root: &Path, json: bool) -> Result<String, String> {
     if json {
         return serde_json::to_string_pretty(&tree.to_doc()).map_err(|e| e.to_string());
     }
-    Ok(render(&tree))
+    Ok(render(root, &tree))
 }
 
 pub fn goal_create(

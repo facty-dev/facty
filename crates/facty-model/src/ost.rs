@@ -483,6 +483,11 @@ pub struct Experiment {
     pub status: ExperimentStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
+    /// When the work reached the trunk. A merge is an event the tree records, because
+    /// it is the one lifecycle state no other artifact implies: a passing review says a
+    /// decision, not that somebody merged it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed_at: Option<String>,
     #[serde(default)]
     pub evidence: Vec<Evidence>,
 }
@@ -809,6 +814,7 @@ impl OstTree {
             spec: None,
             status: ExperimentStatus::Planned,
             outcome: None,
+            landed_at: None,
             evidence: Vec::new(),
         });
         Ok(id)
@@ -1116,6 +1122,7 @@ mod tests {
             spec: None,
             status: ExperimentStatus::Planned,
             outcome: None,
+            landed_at: None,
             evidence: Vec::new(),
         }
     }

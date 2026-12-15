@@ -67,6 +67,7 @@ fn tree() -> OstTree {
             spec: None,
             status: ExperimentStatus::Planned,
             outcome: None,
+            landed_at: None,
             evidence: Vec::new(),
         }],
     }

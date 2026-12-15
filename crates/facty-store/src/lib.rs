@@ -29,6 +29,7 @@
 //! uses, no C dependency, and the working tree stays inspectable. A later
 //! slice can swap the plumbing for gitoxide without changing this surface.
 
+pub mod phase;
 pub mod questions;
 pub mod review;
 pub mod run;

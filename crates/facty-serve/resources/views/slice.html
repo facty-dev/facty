@@ -29,7 +29,8 @@
     </div>
     <div class="slice-tags">
         <span class="tag {{ experiment.tone }} big">{{ experiment.status }}</span>
-        <span class="tag mute big">{{ experiment.stage }} · {{ experiment.mode }}</span>
+        <span class="tag {% if experiment.in_hand %}ok{% else %}mute{% endif %} big">{{ experiment.phase }}</span>
+        <span class="tag mute">{{ experiment.stage }} · {{ experiment.mode }}</span>
     </div>
 </div>
 

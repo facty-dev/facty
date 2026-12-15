@@ -103,6 +103,10 @@ pub struct StrategyExperiment {
     /// The committed artifact that carries the value.
     pub signal_source: String,
 
+    /// When the work reached the trunk, if it has. A merge is an event, and the
+    /// lifecycle reads it: `in review` is a decision, `landed` is a merge.
+    pub landed_at: Option<String>,
+
     /// The outcome, once the signal has been read.
     pub outcome_at: Option<String>,
     pub outcome_measured: Option<String>,
