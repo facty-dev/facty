@@ -276,3 +276,89 @@ it would not be this architecture.
 | 3–6 | yes | from stage 5, `untested change` over this repository's own pull requests |
 | 7–9 | yes | advisories only; nothing blocks on credibility or a prior |
 | 10–12 | yes | the tree is used for its own remaining slices; auto-merge is licensed last |
+
+---
+
+## Appendix A — the starting state, so nothing is rebuilt
+
+What exists today and is good: `facty-model` (typed artifacts, serde as the schema gate,
+`schemars` for JSON Schema), `facty-engine` (chain, prune, rank, verdict; a purity test that
+fails the build on a network, clock or random dependency), `facty-bundle` (Ed25519 signing and
+verification), `facty-store` (git-backed case and review records), `facty-git` (subprocess
+`git`, worktrees), `facty-gate` (diff parsing, ontology, facts, the sensing client, the `pmat`
+sensor, the reason registry, `decide`), `facty-author`, `facty-forge` (GitHub REST),
+`facty-cli` (ops registry, `run` loop, hook handler, `adopt`, `calibrate`), `facty-serve`
+(dashboard, Postgres, migrations) and `xtask`.
+
+What does not exist, by stage:
+
+| Stage | Missing piece to build |
+|---|---|
+| 0 | `Decision` has `reasons`/`checks`/`trace`, not sections; the comment renderer composes its own prose |
+| 1 | finding kinds and the disposition policy |
+| 2 | order-as-actions, the executor, idempotency records, licence checks |
+| 3 | layers with provenance and status; cross-layer `problems()` |
+| 4 | any structure, import or test fact; the census at that scale |
+| 5 | rules over an index; the richness rules |
+| 6 | the index key, the on-disk cache, hydration, incremental |
+| 7 | evidence classes in the document; authorities from settled work |
+| 8 | the question lifecycle and any inbox |
+| 9 | spans, embeddings, retrieval |
+| 10 | the slice lifecycle as states |
+| 11 | sections in Postgres; the five surfaces |
+| 12 | calibrated weights; a policy layer licensing verbs |
+
+## Appendix B — the decisions this plan implements
+
+| ADR | What it settles | Stages |
+|---|---|---|
+| [0027](adr/0027-datalog-facts-and-a-rete-shaped-orchestrator.md) | facts and rules as data, the orchestrator owns abduction, entailments as a cache | 4, 6 |
+| [0028](adr/0028-engine-internals-one-matcher-three-modes.md) | one matcher, three modes, naive until measured | 6, 9 |
+| [0029](adr/0029-condition-vocabulary-atoms-operators-measures.md) | atoms, operators, declared measures, stratified negation | 4, 5 |
+| [0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md) | layers, provenance, the ratchet as a state machine | 3 |
+| [0031](adr/0031-numbers-name-their-reference-class.md) | numbers name a reference class; model output is categorical; three grades of justification | 1, 7, 8, 9 |
+| [0032](adr/0032-identity-and-labels.md) | identity, labels, 96-bit hashes | everywhere |
+| [0033](adr/0033-retrieval-is-evidence-not-confidence.md) | retrieval is sensing; a score is never arithmetic | 9 |
+| [0034](adr/0034-preponderance-weighs-the-survivors.md) | falsification removes, preponderance selects, five evidence classes | 7, 12 |
+| [0035](adr/0035-the-verdict-reads-as-a-judgment.md) | the decision's sections and the verdict vocabulary | 0, 1 |
+| [0036](adr/0036-an-order-is-a-list-of-actions.md) | the order as licensed actions with an executor outside the engine | 2 |
+
+## Appendix C — running this unattended
+
+**Read order.** This document, then [REASONING-SYSTEM.md](REASONING-SYSTEM.md) §4 through §6,
+then the ADRs in Appendix B, then `AGENTS.md` for the repo's own rules. Do not read the whole
+architecture document first; stages 0–2 need §4.1 and ADR-0035/0036 only.
+
+**Work one stage at a time, in order.** Stage 0 completely, then 1, then 2. If time remains,
+take 3 or 4 — not both. Finishing two stages with their exit criteria met beats starting four.
+
+**Definition of done for a stage**, all four:
+
+1. the exit criterion in its block is demonstrated, with the command output or test name that
+   shows it;
+2. behaviour changes have covering tests — the gate blocks a changeset whose source changes
+   are not accounted for by tests;
+3. `cargo xtask lint` is clean (fmt, clippy with warnings denied, the complexity and debt
+   ceilings, which must not be raised);
+4. the architecture doc is updated where reality differs from it, and the difference is named
+   rather than quietly absorbed.
+
+**Stop and report, rather than decide, when:**
+
+- the exit criterion cannot be met without changing an ADR — decisions are the PO's;
+- stage 0 shows the section shape is wrong — that is the most valuable finding available, and
+  it must not be papered over;
+- a dependency is needed: read its official docs first (rule 8), log it in
+  `docs/research/deps-log.md`, and prefer the one already in the workspace;
+- a test fails for reasons that predate the stage — record it, do not paper over it.
+
+**Guardrails.** Commit as you go, one commit per coherent step, message naming the stage. Do
+not merge anything; merging is a person's decision. Do not push. Do not edit `AGENTS.md`'s
+rules, `docs/adr/`, `docs/prd/` or `docs/discovery/` — those are decisions, and this plan is
+subordinate to them. Do not add a model call anywhere outside `facty-gate/src/sense.rs`; that
+is the one client, and a second one is a bug.
+
+**Report at the end**, per stage attempted: what was built, the evidence that the exit
+criterion was met, what was not done and why, and anything that surprised you. A stage that
+was started and not finished is reported as started and not finished, with the reason — that
+is more useful than a claim.
