@@ -203,6 +203,22 @@ supports. A repository with no tests at all produces `unproven` rather than `blo
 
 **Retires.** The risk that the rules are portable in theory and parochial in practice.
 
+**Built (2026-12-15).** `facty-gate/src/rules.rs` implements *untested change*, *blast
+radius*, *no suite* and *partial index* over the index's facts, with `touched_lines` supplying
+the line-level join from the patch. `facty gate --repo-dir <checkout>` indexes and hands the
+facts in; without a checkout the rules say nothing rather than concluding from an absence.
+
+The exit was demonstrated three ways. A crate whose test was deleted, judged from its own
+patch: *src/lib.rs#build lost its test: tests/it.rs was deleted, and it reached this code
+through `demo`* — symbol, test and claim in one sentence. A repository with no tests at all
+produces `unproven` on a richness finding and nothing hard. And reach is an import edge: a
+test file named after the symbol that imports nothing does not count, while one that imports
+the module does, both asserted in `tests/rules.rs`.
+
+Not built, and named: the *hollow test* index rule. The diff-level check already establishes
+that claim, so a second rule would double-report one defect. When the matcher lands and the
+rules move into a pack, the two become one rule with two premises.
+
 ## Stage 6 — hydration, then incremental (proof of concept)
 
 **What.** The keyed cache, full hydration, and incremental hydration scoped by reverse closure

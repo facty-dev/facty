@@ -56,6 +56,35 @@ impl Index {
     pub fn complete(&self) -> bool {
         self.census.unread.is_empty()
     }
+
+    /// The facts, plus what the census counted.
+    ///
+    /// A rule that concludes from absence has to know whether the index ran at all: an
+    /// index that saw no tests and an index nobody built are the same shape, and they
+    /// mean opposite things (§4.7, "no suite" versus "we never measured this").
+    pub fn with_census(&self) -> Vec<Fact> {
+        let mut facts = self.facts.clone();
+        let mut count = |predicate: &str, value: usize| {
+            facts.push(Fact {
+                id: format!("index:census:{predicate}"),
+                kind: Some("index".into()),
+                subject: "index".into(),
+                predicate: predicate.into(),
+                values: Values {
+                    value_num: Some(value as f64),
+                    ..Default::default()
+                },
+                confidence: Some(1.0),
+                source: Some("syn 3".into()),
+                observed_at: None,
+            })
+        };
+        count("files", self.census.files);
+        count("parsed", self.census.parsed);
+        count("unread", self.census.unread.len());
+        count("unresolved_imports", self.census.unresolved_imports);
+        facts
+    }
 }
 
 /// Index every Rust file under `root`, skipping what is not source.

@@ -13,6 +13,10 @@ pub fn condition(code_or_slug: &str) -> &str {
         "description-mismatch" | "R5-desc" => "Description matches the diff",
         "uncovered-source-change" | "R5-coverage" => "Source changes are covered",
         "unexplained-file" => "Every changed file belongs to a known tree",
+        "untested-change" => "Tests reach the code they cover",
+        "blast-radius" => "A change stays small enough to review on its own",
+        "no-suite" => "The repository has a test suite",
+        "partial-index" => "The index read every file",
         "config-only-exemption" => "Genuine code changes (not just config)",
         other => other,
     }
@@ -34,6 +38,18 @@ pub fn remedy(code_or_slug: &str) -> &str {
             "A changed source file is exercised by no changed test and is not part of the described change. Cover it or take it out."
         }
         "unexplained-file" => "Move it under a known tree, or say in the description what it is.",
+        "untested-change" => {
+            "Add a test that reaches the symbol, or say in the description why it needs none. The reach is an import edge, so naming the symbol in a test is not enough."
+        }
+        "blast-radius" => {
+            "Ask for a reviewer who knows the callers, or split the change so the shared symbol moves on its own."
+        }
+        "no-suite" => {
+            "Name the test tree and the files in it. Until a test file parses, whether a change is tested is unknown rather than false."
+        }
+        "partial-index" => {
+            "Fix the file that would not parse, or the parser. An absence claim over a file nobody read is a guess."
+        }
         other => other,
     }
 }
@@ -46,6 +62,10 @@ pub fn title(code_or_slug: &str) -> &str {
         "description-mismatch" | "R5-desc" => "The description does not match the diff",
         "uncovered-source-change" | "R5-coverage" => "A source change is not accounted for",
         "unexplained-file" => "A code file sits outside every tree the repository has",
+        "untested-change" => "A changed symbol no test reaches",
+        "blast-radius" => "A change to a symbol many files import",
+        "no-suite" => "No test file could be indexed",
+        "partial-index" => "Some files could not be read",
         other => other,
     }
 }
@@ -70,6 +90,12 @@ pub fn falsifier(code_or_slug: &str) -> &str {
         "unexplained-file" => {
             "a path under a tree the repository knows, or a description that names the file"
         }
+        "untested-change" => {
+            "a test that imports the module, or names the package, the symbol is in"
+        }
+        "blast-radius" => "nothing else importing the file",
+        "no-suite" => "a test file the index can read",
+        "partial-index" => "every file the walk finds parsing, so nothing is left unread",
         other => other,
     }
 }
@@ -86,6 +112,10 @@ mod tests {
             "description-mismatch",
             "uncovered-source-change",
             "unexplained-file",
+            "untested-change",
+            "blast-radius",
+            "no-suite",
+            "partial-index",
         ] {
             assert!(!title(slug).is_empty());
             assert!(remedy(slug).len() > 20, "{slug}");

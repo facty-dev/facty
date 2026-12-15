@@ -826,7 +826,18 @@ fn gate_decision(args: &Value) -> Result<String, String> {
         .get("mechanical_only")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    crate::gate_decision(&case, &ontology, Some(&cache), live, mechanical_only)
+    // The tool answers about a case directory it was given; the checkout is the
+    // workspace the caller is in, and a rule that needs the index says nothing when
+    // there is none.
+    let repo_dir = optional_arg(args, "repo_dir").map(std::path::PathBuf::from);
+    crate::gate_decision(
+        &case,
+        &ontology,
+        Some(&cache),
+        live,
+        mechanical_only,
+        repo_dir.as_deref(),
+    )
 }
 
 fn why(args: &Value) -> Result<String, String> {

@@ -22,6 +22,7 @@ pub mod order;
 pub mod pmat;
 pub mod propose;
 pub mod reasons;
+pub mod rules;
 pub mod scope;
 pub mod sense;
 pub mod slices;
@@ -32,7 +33,8 @@ mod diff;
 mod facts;
 mod ontology;
 
-pub(crate) use diff::balance;
+pub use diff::Touched;
+pub(crate) use diff::{balance, touched_lines};
 pub use facts::facts_from_diff;
 pub(crate) use ontology::*;
 pub use ontology::{
@@ -308,7 +310,7 @@ fn unpinned_decision(
         ..Default::default()
     };
     // An abstention has no facts: it is the decision not to form one.
-    decision.fill_sections(&judgment::DispositionPolicy::default(), &[]);
+    decision.fill_sections(&judgment::DispositionPolicy::default(), &[], &[]);
     decision
 }
 
@@ -455,6 +457,12 @@ struct Ledger {
     /// never enters the surviving claims: an explanation is not a reason to
     /// pass.
     explanations: Vec<Explanation>,
+    /// Findings a rule established over the index, which the document composes as
+    /// evidence it did not gather itself.
+    cited: Vec<judgment::Finding>,
+    /// The facts a reader would want as notes: the patch's own counts, and never the
+    /// index's thousands.
+    notes: Vec<facty_model::Fact>,
 }
 
 impl Ledger {
@@ -494,11 +502,7 @@ impl Ledger {
 
     /// The document, once the claims have been settled. The verdict is not an
     /// argument: it is what the findings oblige under the policy in force.
-    fn decision(
-        &mut self,
-        policy: &judgment::DispositionPolicy,
-        facts: &[facty_model::Fact],
-    ) -> Decision {
+    fn decision(&mut self, policy: &judgment::DispositionPolicy) -> Decision {
         let mut decision = Decision {
             checks: std::mem::take(&mut self.checks),
             trace: std::mem::take(&mut self.trace),
@@ -507,7 +511,9 @@ impl Ledger {
             explanations: std::mem::take(&mut self.explanations),
             ..Default::default()
         };
-        decision.fill_sections(policy, facts);
+        let notes = std::mem::take(&mut self.notes);
+        let cited = std::mem::take(&mut self.cited);
+        decision.fill_sections(policy, &notes, &cited);
         decision
     }
 }
@@ -570,7 +576,14 @@ pub fn decide(
     facts.sort_by(|a, b| a.predicate.cmp(&b.predicate));
     facts.dedup_by(|a, b| a.id == b.id);
     let policy = onto.disposition_policy();
-    let mut ledger = Ledger::default();
+    // What a rule can establish over the index the caller built. No index means no
+    // findings from this layer: "we did not look" is not "there is nothing there".
+    let cited = rules::findings(&diff, sensed_elsewhere, onto);
+    let mut ledger = Ledger {
+        cited,
+        notes: facts_from_diff(&diff, onto),
+        ..Default::default()
+    };
 
     // What this repository already knows about a change like this one. An
     // exemption that covers every changed path explains the verdict; it does not
@@ -614,7 +627,7 @@ pub fn decide(
         ledger.note(format!(
             "R9 fires: added lines orphan closers — the post-patch file cannot parse ({detail}); no sensing needed"
         ));
-        return Ok(ledger.decision(&policy, &facts));
+        return Ok(ledger.decision(&policy));
     }
     ledger.eliminated();
 
@@ -634,7 +647,7 @@ pub fn decide(
             "EXEMPT: all {} file(s) match config patterns — no rules apply",
             paths.len()
         ));
-        let mut decision = ledger.decision(&policy, &facts);
+        let mut decision = ledger.decision(&policy);
         decision.summary = "Ready — config-only changes, no rules apply.".into();
         return Ok(decision);
     }
@@ -715,7 +728,7 @@ pub fn decide(
                 "no API key, so the description was not read",
             );
             if ledger.surviving.is_empty() {
-                let mut decision = ledger.decision(&policy, &facts);
+                let mut decision = ledger.decision(&policy);
                 decision.calls = 0;
                 decision.tokens = 0;
                 return Ok(decision);
@@ -725,13 +738,12 @@ pub fn decide(
             let judged = Judged {
                 paths: &paths,
                 diff: &diff,
-                facts: &facts,
             };
             return finish_sensed(case_dir, onto, judged, cache, ledger, &policy);
         }
     }
 
-    let mut decision = ledger.decision(&policy, &facts);
+    let mut decision = ledger.decision(&policy);
     decision.tokens = sensed.map(|cache| cache.tokens()).unwrap_or(0);
     Ok(decision)
 }
@@ -744,7 +756,6 @@ pub fn decide(
 struct Judged<'a> {
     paths: &'a [String],
     diff: &'a str,
-    facts: &'a [facty_model::Fact],
 }
 
 /// The sensed half of the run: the two claims whose falsifiers need the model.
@@ -760,7 +771,7 @@ fn finish_sensed(
     mut ledger: Ledger,
     policy: &judgment::DispositionPolicy,
 ) -> Result<Decision, GateError> {
-    let Judged { paths, diff, facts } = judged;
+    let Judged { paths, diff } = judged;
     // R5: a claimed contradiction must quote the description, and a second
     // narrow check must confirm it before it can block.
     let prompt = sense::description_prompt(case_dir)?;
@@ -910,7 +921,7 @@ fn finish_sensed(
         }
     }
 
-    let mut decision = ledger.decision(policy, facts);
+    let mut decision = ledger.decision(policy);
     decision.tokens = cache.tokens();
     Ok(decision)
 }

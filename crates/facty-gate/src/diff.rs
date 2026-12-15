@@ -330,3 +330,156 @@ mod balance_tests {
         assert_eq!(b("rust", "}"), -1);
     }
 }
+
+/// One file's changed lines, in the two numberings a unified diff carries.
+///
+/// `added` counts positions in the post-patch file and `removed` in the pre-patch
+/// one. They are different numbers on purpose: a symbol's span comes from the file
+/// as it is now, and a deleted line is not in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Touched {
+    /// The post-patch path: the file a reader opens.
+    pub path: String,
+    /// Line numbers in the post-patch file that the patch adds.
+    pub added: Vec<u32>,
+    /// Line numbers in the pre-patch file that the patch takes away.
+    pub removed: Vec<u32>,
+}
+
+impl Touched {
+    /// Whether any added line falls in this inclusive range, which is how a symbol's
+    /// span is matched against a change.
+    pub fn touches(&self, start: u32, end: u32) -> bool {
+        self.added
+            .iter()
+            .any(|line| (*line >= start) && (*line <= end))
+    }
+}
+
+/// Every file the patch touches, with the line numbers on each side.
+///
+/// A hunk header is the only place the numbering comes from: `@@ -a,b +c,d @@` means
+/// the old file resumes at `a` and the new one at `c`, and every following line
+/// advances one of them. Anything that is not a hunk body is ignored, including the
+/// `\ No newline at end of file` marker, which belongs to no line.
+pub(crate) fn touched_lines(diff: &str) -> Vec<Touched> {
+    let mut files: Vec<Touched> = Vec::new();
+    let mut cursor = Cursor::default();
+    for line in diff.lines() {
+        if line.starts_with("diff --git") {
+            files.push(Touched {
+                path: line.split(" b/").last().unwrap_or(line).to_string(),
+                added: Vec::new(),
+                removed: Vec::new(),
+            });
+            cursor.in_hunk = false;
+        } else if line.starts_with("@@") {
+            cursor.hunk(line);
+        } else if cursor.in_hunk
+            && let Some(file) = files.last_mut()
+        {
+            cursor.line(line, file);
+        }
+    }
+    files.retain(|file| !file.added.is_empty() || !file.removed.is_empty());
+    files
+}
+
+/// Where in the two numberings the scan has reached.
+#[derive(Default)]
+struct Cursor {
+    old: u32,
+    new: u32,
+    in_hunk: bool,
+}
+
+impl Cursor {
+    /// Start counting from a hunk header, or stop if the header does not parse.
+    fn hunk(&mut self, line: &str) {
+        match hunk_header(line) {
+            Some((old, new)) => {
+                self.old = old;
+                self.new = new;
+                self.in_hunk = true;
+            }
+            None => self.in_hunk = false,
+        }
+    }
+
+    /// Advance past one line of a hunk body, recording the one it belongs to.
+    fn line(&mut self, line: &str, file: &mut Touched) {
+        if line.starts_with("+++") || line.starts_with("---") {
+            return;
+        }
+        match line.chars().next() {
+            Some('+') => {
+                file.added.push(self.new);
+                self.new += 1;
+            }
+            Some('-') => {
+                file.removed.push(self.old);
+                self.old += 1;
+            }
+            Some(' ') => {
+                self.old += 1;
+                self.new += 1;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The two starting line numbers in `@@ -a,b +c,d @@`.
+fn hunk_header(line: &str) -> Option<(u32, u32)> {
+    let body = line.trim_start_matches('@').trim();
+    let mut parts = body.split_whitespace();
+    let old = parts.next()?.trim_start_matches('-');
+    let new = parts.next()?.trim_start_matches('+');
+    let start = |spec: &str| spec.split(',').next()?.parse::<u32>().ok();
+    Some((start(old)?, start(new)?))
+}
+
+#[cfg(test)]
+mod touched_tests {
+    use super::*;
+
+    const PATCH: &str = "diff --git a/src/lib.rs b/src/lib.rs\n\
+                         --- a/src/lib.rs\n\
+                         +++ b/src/lib.rs\n\
+                         @@ -10,3 +10,4 @@\n\
+                         \x20line ten\n\
+                         -line eleven\n\
+                         +line eleven, edited\n\
+                         +line twelve, added\n\
+                         \x20line thirteen\n";
+
+    /// Two numberings, because a symbol's span is read from the file as it is now and
+    /// a deleted line is not in it.
+    #[test]
+    fn a_patch_gives_both_numberings() {
+        let files = touched_lines(PATCH);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "src/lib.rs");
+        assert_eq!(files[0].added, vec![11, 12], "post-patch lines");
+        assert_eq!(files[0].removed, vec![11], "pre-patch lines");
+    }
+
+    /// The span match is inclusive and per line, which is how a hunk lands on a
+    /// symbol rather than on a file.
+    #[test]
+    fn a_range_is_touched_only_by_a_line_inside_it() {
+        let files = touched_lines(PATCH);
+        assert!(files[0].touches(9, 11));
+        assert!(files[0].touches(12, 20));
+        assert!(!files[0].touches(1, 8));
+    }
+
+    /// A file with no hunks is not a change, and a header that does not parse is not
+    /// a crash: a patch that says nothing is a patch that touched nothing.
+    #[test]
+    fn a_rename_with_no_lines_is_not_a_touched_file() {
+        let files = touched_lines("diff --git a/old.rs b/new.rs\nsimilarity index 100%\n");
+        assert!(files.is_empty());
+        assert!(touched_lines("@@ nonsense @@\n+orphan\n").is_empty());
+    }
+}

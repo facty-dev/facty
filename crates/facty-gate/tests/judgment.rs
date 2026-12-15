@@ -36,7 +36,7 @@ fn decision(hollow: bool, described: bool) -> Decision {
         trace: vec!["R1 examined the test files".into()],
         ..Default::default()
     };
-    decision.fill_sections(&DispositionPolicy::default(), &[]);
+    decision.fill_sections(&DispositionPolicy::default(), &[], &[]);
     decision
 }
 

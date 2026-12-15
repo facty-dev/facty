@@ -362,6 +362,25 @@ An `adopt` that produces a proposed layer is a real workflow change, and it is t
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
 
+**Rules over the index (stage 5).** `facty-gate/src/rules.rs` reads the index's facts and
+nothing else. Four rules, each with the claim it bears on in the registry:
+*untested change* (a touched symbol no test reaches, or one whose test this patch deleted),
+*blast radius* (a touched symbol with three or more importers), *no suite* and *partial
+index* (both `richness`, both making the verdict `unproven` rather than blocking).
+
+Two things decide whether they are honest, and both are structure rather than care. **Reach
+is an import edge**, never a name that looks similar: a test reaches a symbol when it imports
+the module or names the package. And **an absence claim is only made over a complete index**:
+`files`, `parsed` and `unread` travel as census facts, and where a file could not be read the
+richness finding stands in place of every conclusion the rules would otherwise draw.
+
+The `diff` side of the join is line numbers: `touched_lines` reads a hunk header and gives
+both numberings, because a symbol's span is post-patch and a deleted line is not in it.
+
+`dispositions` makes these rules a repository's choice rather than the pack's fate: `soft`
+defaults to a comment, and a repository that wants untested changes withheld states
+`{"soft": "withhold"}` in its ontology.
+
 **The page (stage 0's third rendering).** `crates/facty-serve` reads the same
 `Decision::sections()` the comment and the CLI render, so all three now show one document.
 Two things are the page's own and no more: the question each section answers (carried on

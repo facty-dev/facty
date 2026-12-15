@@ -379,8 +379,21 @@ impl Decision {
     /// what the findings oblige, through the policy, which is the separation §4.8
     /// asks for. `facts` are the mechanical facts the decision was formed over; an
     /// abstention passes none.
-    pub fn fill_sections(&mut self, policy: &DispositionPolicy, facts: &[facty_model::Fact]) {
+    pub fn fill_sections(
+        &mut self,
+        policy: &DispositionPolicy,
+        facts: &[facty_model::Fact],
+        cited: &[Finding],
+    ) {
         self.findings = findings_from(&self.checks, facts);
+        // Findings a rule established over the index, cited as they stand: this
+        // function composes the document, and it does not second-guess evidence it
+        // did not gather.
+        self.findings.extend_from_slice(cited);
+        // Grouped by what they oblige, then in the order they were found: a reader
+        // meets what blocked, then what is at risk, then what could not be read, and
+        // the counts last.
+        self.findings.sort_by_key(|finding| rank(finding.kind));
         self.issues = self.checks.iter().filter_map(issue).collect();
         self.analysis = self
             .checks
@@ -399,7 +412,7 @@ impl Decision {
                 evidence: check.detail.clone(),
             })
             .collect();
-        self.credibility = credibility(facts);
+        self.credibility = credibility(facts, cited);
         self.authorities = Vec::new();
         // The verdict is what the findings oblige, and the reasons are the claims
         // that did not hold. Neither is a caller's opinion.
@@ -433,7 +446,7 @@ impl Decision {
         );
         // No facts: a record that predates the sections never carried them, and
         // inventing findings would be inventing evidence.
-        self.fill_sections(policy, &[]);
+        self.fill_sections(policy, &[], &[]);
         self.verdict = recorded.0;
         self.reasons = recorded.1;
         self.summary = recorded.2;
@@ -779,6 +792,16 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// How urgently a kind of finding asks to be read.
+fn rank(kind: Kind) -> u8 {
+    match kind {
+        Kind::Hard => 0,
+        Kind::Soft => 1,
+        Kind::Richness => 2,
+        Kind::Note => 3,
+    }
+}
+
 /// The tone a finding of this kind wears.
 fn tone_of(kind: Kind) -> Tone {
     match kind {
@@ -873,19 +896,22 @@ fn issue(check: &Check) -> Option<Issue> {
 /// Every source is `direct` here: a mechanical fact is the thing itself, and the
 /// evidence classes that discriminate between sources arrive with the credibility
 /// work, not before it. A decision that read nothing weighs nothing.
-fn credibility(facts: &[facty_model::Fact]) -> Vec<Credibility> {
-    let mut seen: Vec<&str> = Vec::new();
-    for fact in facts {
-        if let Some(source) = fact.source.as_deref()
-            && !source.is_empty()
-            && !seen.contains(&source)
-        {
-            seen.push(source);
+fn credibility(facts: &[facty_model::Fact], cited: &[Finding]) -> Vec<Credibility> {
+    let mut seen: Vec<String> = Vec::new();
+    let sources = facts
+        .iter()
+        .filter_map(|fact| fact.source.as_deref())
+        // A finding the index established rests on the index, and that source is
+        // weighed like any other.
+        .chain(cited.iter().map(|finding| finding.source.as_str()));
+    for source in sources {
+        if !source.is_empty() && !seen.iter().any(|seen| seen == source) {
+            seen.push(source.to_string());
         }
     }
     seen.into_iter()
         .map(|source| Credibility {
-            source: source.to_string(),
+            source,
             class: "direct".into(),
             corroborated: false,
             discount: String::new(),
@@ -1084,7 +1110,7 @@ mod tests {
             ..Default::default()
         };
         let facts = vec![fact("assertion_calls", 2.0)];
-        decision.fill_sections(&DispositionPolicy::default(), &facts);
+        decision.fill_sections(&DispositionPolicy::default(), &facts, &[]);
         decision
     }
 
@@ -1187,7 +1213,7 @@ mod tests {
             checks: vec![hollow],
             ..Default::default()
         };
-        with.fill_sections(&DispositionPolicy::default(), &[]);
+        with.fill_sections(&DispositionPolicy::default(), &[], &[]);
         assert_eq!(with.verdict, "blocked");
         assert_eq!(with.reasons, vec!["hollow-test"]);
 
@@ -1195,7 +1221,7 @@ mod tests {
             checks: vec![clean],
             ..Default::default()
         };
-        without.fill_sections(&DispositionPolicy::default(), &[]);
+        without.fill_sections(&DispositionPolicy::default(), &[], &[]);
         assert_eq!(
             without.verdict, "ready",
             "the same decision without the finding passes"
@@ -1217,7 +1243,7 @@ mod tests {
             checks: vec![check("hollow-test", true, true, "0 assertion call(s)")],
             ..Default::default()
         };
-        decision.fill_sections(&policy, &[]);
+        decision.fill_sections(&policy, &[], &[]);
         assert_eq!(decision.verdict, "blocked");
     }
 
@@ -1260,7 +1286,7 @@ mod tests {
     fn a_note_is_rendered_and_decides_nothing() {
         let mut decision = Decision::default();
         let facts = vec![fact("assertion_calls", 2.0)];
-        decision.fill_sections(&DispositionPolicy::default(), &facts);
+        decision.fill_sections(&DispositionPolicy::default(), &facts, &[]);
         assert_eq!(decision.verdict, "ready");
         assert_eq!(decision.findings.len(), 1);
         assert_eq!(decision.findings[0].kind, Kind::Note);

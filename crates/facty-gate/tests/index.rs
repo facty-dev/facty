@@ -226,3 +226,22 @@ use super::nothing;
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The census travels with the facts, so a rule can tell an index that saw nothing
+/// from an index nobody built.
+#[test]
+fn the_census_travels_with_the_facts() {
+    let dir = tree("census-facts");
+    let index = index_tree(&dir).expect("index");
+    let facts = index.with_census();
+    let count = |predicate: &str| {
+        facts
+            .iter()
+            .find(|fact| fact.predicate == predicate)
+            .and_then(|fact| fact.values.value_num)
+    };
+    assert_eq!(count("files"), Some(4.0));
+    assert_eq!(count("parsed"), Some(3.0));
+    assert_eq!(count("unread"), Some(1.0), "the broken file is counted");
+    let _ = std::fs::remove_dir_all(&dir);
+}

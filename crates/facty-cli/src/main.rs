@@ -103,6 +103,9 @@ enum Cmd {
         /// Live sensing: fetch cache misses from the model (needs MISTRAL_API_KEY)
         #[arg(long)]
         live: bool,
+        /// The checkout to index, so the rules can see what the tests reach
+        #[arg(long)]
+        repo_dir: Option<PathBuf>,
     },
     /// Gate one pull request: fetch its evidence, decide, comment, label, merge
     GatePr {
@@ -1501,6 +1504,7 @@ fn main() -> Result<()> {
             mechanical_only,
             print_prompts,
             live,
+            repo_dir,
         } => gate(GateArgs {
             case,
             ontology,
@@ -1508,6 +1512,7 @@ fn main() -> Result<()> {
             mechanical_only,
             print_prompts,
             live,
+            repo_dir,
         }),
         Cmd::Store { cmd } => cmd_store(cmd),
         Cmd::Case { cmd } => cmd_case(cmd),
@@ -2329,6 +2334,25 @@ struct GateArgs {
     mechanical_only: bool,
     print_prompts: bool,
     live: bool,
+    repo_dir: Option<PathBuf>,
+}
+
+/// The index, when a checkout is available.
+///
+/// No checkout is no index, and the rules say nothing rather than concluding from an
+/// absence nobody measured. A tree that will not walk is the same: the gate still has
+/// the patch, and a missing index is not a finding.
+fn index_facts(repo_dir: Option<&Path>) -> Vec<facty_model::Fact> {
+    let Some(dir) = repo_dir else {
+        return Vec::new();
+    };
+    match facty_gate::index::index_tree(dir) {
+        Ok(index) => index.with_census(),
+        Err(error) => {
+            eprintln!("not indexed: {error}");
+            Vec::new()
+        }
+    }
 }
 
 fn gate(args: GateArgs) -> Result<()> {
@@ -2339,6 +2363,7 @@ fn gate(args: GateArgs) -> Result<()> {
         mechanical_only,
         print_prompts,
         live,
+        repo_dir,
     } = args;
 
     let onto = Ontology::load(&ontology)?;
@@ -2365,8 +2390,15 @@ fn gate(args: GateArgs) -> Result<()> {
         );
         return Ok(());
     }
-    let decision = gate_decision(&case, &ontology, cache.as_deref(), live, mechanical_only)
-        .map_err(anyhow::Error::msg)?;
+    let decision = gate_decision(
+        &case,
+        &ontology,
+        cache.as_deref(),
+        live,
+        mechanical_only,
+        repo_dir.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?;
     println!("{decision}");
     Ok(())
 }
@@ -2382,6 +2414,7 @@ pub(crate) fn gate_decision(
     cache: Option<&std::path::Path>,
     live: bool,
     mechanical_only: bool,
+    repo_dir: Option<&std::path::Path>,
 ) -> Result<String, String> {
     let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
     let sensed = if mechanical_only {
@@ -2395,7 +2428,8 @@ pub(crate) fn gate_decision(
         cache.op = "gate".into();
         Some(cache)
     };
-    let decision = decide(case, &onto, sensed.as_ref(), &[]).map_err(|e| e.to_string())?;
+    let measured = index_facts(repo_dir);
+    let decision = decide(case, &onto, sensed.as_ref(), &measured).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())
 }
 
@@ -2482,7 +2516,11 @@ mod render_tests {
             }],
             ..Default::default()
         };
-        decision.fill_sections(&facty_gate::judgment::DispositionPolicy::default(), &[]);
+        decision.fill_sections(
+            &facty_gate::judgment::DispositionPolicy::default(),
+            &[],
+            &[],
+        );
         decision
     }
 
