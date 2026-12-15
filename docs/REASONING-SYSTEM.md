@@ -569,6 +569,43 @@ the same as a rule that never fires.
 This is the guard against overfitting: the question is never "what else could we block", it is
 "what does this catch that a person would have caught, and what does it wrongly stop".
 
+### 4.9 Rules about the tree: the intent is an artifact, so coherence is checkable
+
+Because the OST lives in the ontology rather than in a slide deck, the relations between its
+nodes are facts, and the rules over them are language-agnostic in the strongest sense: they
+read the tree, the spec, the diff and the tests, and nothing about syntax at all.
+
+That makes them useful in two places the gate cannot reach. During development they run
+beside linting, typechecking and the high-level test, where a finding costs a minute rather
+than a review cycle. And at review they confirm the change still means what its slice says.
+`facty run` already has one of these — *a change touching neither the ontology's source nor
+its tests is not ready* — and the rest are the same shape.
+
+| Rule | Reads | Says | Finding |
+|---|---|---|---|
+| **anchored** | tree | a slice names a bet, the bet names a problem, the problem is reachable from the goal | hard — an unanchored slice has no outcome to serve |
+| **problem exists** | tree | a solution names a problem that exists | hard — the tree's own invariant |
+| **surface** | spec, diff | the diff stays inside the surface the spec declared | soft, or hard where the spec is signed |
+| **bears on its signal** | slice | the pass signal is something this change can affect | soft — a slice its own change cannot test |
+| **scope** | slice, diff | the change is one slice's worth, not a solution's | soft — the split was wrong, which is worth knowing |
+| **test names the slice** | tests, tree | a golden-journey test exists that names this experiment | richness — a claim with no test |
+| **no orphans** | tree | no dangling experiment, no unattached solution after the change | hard |
+| **evidence sits with the problem** | tree | the bet's evidence is about the problem, not the slice | note |
+
+The `surface` rule is the general form of the check the gate already makes between a pull
+request's description and its diff, with the slice's spec standing in for the description and
+the tree giving it a reason to be believed.
+
+**Anchored is the one that keeps the rest honest.** If a slice cannot be walked up to the
+goal, then every rule below it is judging work that has no stated purpose, and the analysis
+section would be explaining a change nobody asked for. That is a hard finding because it is
+the failure the whole apparatus exists to prevent, and it is cheap: it reads one artifact.
+
+**Two of these are deliberately soft.** Scope and bearing are judgements about how work was
+cut, and the person who cut it may have had a reason the tree does not record. A soft finding
+says so, the analysis section carries the reasoning, and the disposition policy decides
+whether it warrants a comment.
+
 ## 5. The engine
 
 One matcher, three modes, one semantics:
