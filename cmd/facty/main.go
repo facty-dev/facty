@@ -15,6 +15,7 @@ import (
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/selftest"
 	"facty.dev/facty/internal/sense"
 )
 
@@ -34,6 +35,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "gate":
 		return gateCommand(args[1:])
+	case "selftest":
+		return selftestCommand(args[1:])
 	case "--version", "-V", "version":
 		fmt.Println(version)
 		return nil
@@ -50,11 +53,40 @@ func usage() error {
       Judge one changeset and print the judgment document. With --cache the
       claims that need a reading are answered from pinned answers.
 
+  facty selftest [--bundles <dir>]
+      Replay every signed bundle to its expected verdict. This is the
+      acceptance contract, and it never reaches a provider.
+
   facty version
       Say which build answered.
 
 A case directory holds evidence/: diff.patch, title.txt and body.md. The
 ontology names where the repository's source, tests and config live.`)
+	return nil
+}
+
+// selftestCommand replays the signed bundles: every one, deterministically.
+func selftestCommand(args []string) error {
+	bundles := "bundles"
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--bundles" && i+1 < len(args) {
+			bundles = args[i+1]
+			i++
+		}
+	}
+	failures := 0
+	for _, outcome := range selftest.Run(bundles) {
+		if outcome.Err != nil {
+			failures++
+			fmt.Printf("FAIL %s: %v\n", outcome.Name, outcome.Err)
+			continue
+		}
+		fmt.Printf("PASS %s\n", outcome.Name)
+	}
+	if failures > 0 {
+		return fmt.Errorf("SELFTEST FAIL — %d case(s) did not replay", failures)
+	}
+	fmt.Println("SELFTEST PASS — every signed bundle replays to its expected verdict, deterministically")
 	return nil
 }
 

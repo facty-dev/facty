@@ -63,6 +63,24 @@ func TestTheGateCommandReportsAnExemption(t *testing.T) {
 	}
 }
 
+// The acceptance command: seven PASS lines and the sentence that says what was
+// proved. It reads the bundles from disk and never reaches a provider.
+func TestSelftestReplaysEverySignedBundle(t *testing.T) {
+	out := runCaptured(t, "selftest", "--bundles", filepath.Join("..", "..", "bundles"))
+	passes := 0
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "PASS ") {
+			passes++
+		}
+	}
+	if passes != 7 {
+		t.Fatalf("expected 7 PASS lines, got %d:\n%s", passes, out)
+	}
+	if !strings.Contains(out, "SELFTEST PASS") {
+		t.Fatalf("the run did not say what it proved:\n%s", out)
+	}
+}
+
 func TestVersionAndHelpAnswer(t *testing.T) {
 	if got := strings.TrimSpace(runCaptured(t, "version")); got != version {
 		t.Fatalf("version printed %q", got)
