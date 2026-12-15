@@ -522,27 +522,68 @@ func (d *Decision) FillSections(policy DispositionPolicy, facts []model.Fact, ci
 	d.Summary = Summarise(d.Verdict, d.Reasons)
 }
 
-// credibility is the sources read, one row each. Every source is direct here:
-// a mechanical fact is the thing itself, and the evidence classes that
-// discriminate between sources arrive with the credibility work.
+// Authority staleness: thirty days is a declared number, not a hidden one.
+const StaleAfterDays = 30
+
+// IsStale says whether a precedent is old enough to be read as history rather
+// than as current practice.
+func (a Authority) IsStale() bool {
+	return a.AgeDays != nil && *a.AgeDays > StaleAfterDays
+}
+
+// credibility is the sources the decision read, weighed: one row per source,
+// because the section answers "which sources did I believe", not "how many".
+//
+// Every source named by a fact is direct here — a mechanical fact is the thing
+// itself, and the evidence classes that discriminate between sources arrive
+// with the credibility work. Two sources get their own rows because they are
+// not the same kind: the index is a parsed structure, and settled history is
+// custom, and weighing both as direct is the flattening the classes prevent.
 func credibility(facts []model.Fact, cited []Finding, authorities []Authority) []Credibility {
-	counts := map[string]int{}
-	var order []string
+	var seen []string
+	weigh := func(source string) {
+		if source == "" || source == "index" || source == "history" {
+			return
+		}
+		for _, known := range seen {
+			if known == source {
+				return
+			}
+		}
+		seen = append(seen, source)
+	}
 	for _, fact := range facts {
-		source := ""
 		if fact.Source != nil {
-			source = *fact.Source
+			weigh(*fact.Source)
 		}
-		if _, seen := counts[source]; !seen {
-			order = append(order, source)
+	}
+	for _, finding := range cited {
+		weigh(finding.Source)
+	}
+	var rows []Credibility
+	for _, finding := range cited {
+		if finding.Source == "index" {
+			rows = append(rows, Credibility{Source: "index", Class: "direct"})
+			break
 		}
-		counts[source]++
 	}
-	out := make([]Credibility, 0, len(order))
-	for _, source := range order {
-		out = append(out, Credibility{Source: source, Class: "direct", Corroborated: counts[source] > 1})
+	if len(authorities) > 0 {
+		discount := ""
+		for _, authority := range authorities {
+			if authority.IsStale() {
+				discount = "age"
+				break
+			}
+		}
+		rows = append(rows, Credibility{
+			Source: "settled history", Class: "custom",
+			Corroborated: len(authorities) > 1, Discount: discount,
+		})
 	}
-	return out
+	for _, source := range seen {
+		rows = append(rows, Credibility{Source: source, Class: "direct"})
+	}
+	return rows
 }
 
 // Sections is the document as sections, ready for either rendering.
