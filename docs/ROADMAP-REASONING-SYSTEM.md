@@ -366,7 +366,7 @@ The ontology page shows the layer stack — who read what, where, and who accept
 disposition policy, and reads its shape from `resolved()` rather than the raw fields.
 
 What this stage still owes: the Postgres projection of sections and findings, and the tree
-browser and policy pages as separate screens.
+browser as a screen.
 
 **The inbox screen (2026-12-15).** `/inbox` lists the questions the gate could not answer, each
 with what would settle it, and two writes behind it: answer (`the claim holds` / `it does not`,
@@ -375,6 +375,16 @@ with what you saw and your name) and decline (with a reason). Both go through th
 question stays on the page as a record rather than a request. Reading the rendered page found two
 faults: the falsifier was printed twice — in the question and again beneath it — and a settled
 question still asked what it would take, in the present tense, months after the answer.
+
+**The policy page (2026-12-15).** `/policy` states the four kinds of rule the gate enforces:
+what a finding becomes (the dispositions, each marked as stated by this document or in force by
+default), which verbs need an authority and who holds it, whether merging is licensed and by
+whom, and the five evidence classes with their weights and which of them may eliminate a
+hypothesis. It reads `facty_gate::Ontology`, so the page cannot disagree with the gate about what
+a rule means. Rendering it found two faults, both fixed: with no ontology the disposition table
+was empty, which reads as *nothing is permitted* when in fact every default is in force; and the
+meaning column described a disposition's consequence rather than its kind, so a repository that
+stated `soft: withhold` contradicted its own row.
 
 ## Stage 12 — calibration and the first auto-merge (MVP)
 
