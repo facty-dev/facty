@@ -11,6 +11,7 @@ pub mod listeners;
 pub mod models;
 pub mod needs;
 pub mod ontology;
+pub mod policy;
 pub mod proposals;
 pub mod reviews;
 pub mod root;

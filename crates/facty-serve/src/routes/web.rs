@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{bundles, interview, needs, ontology, questions, reviews, strategy};
+use crate::http::handlers::{bundles, interview, needs, ontology, policy, questions, reviews, strategy};
 
 pub fn routes(route: &mut Router) {
     route.get("/", needs::show);
@@ -23,6 +23,7 @@ pub fn routes(route: &mut Router) {
     route.post("/strategy/interview/slice", interview::post_slice);
     route.post("/strategy/interview/pick-problem", interview::post_pick_problem);
     route.post("/strategy/interview/pick-bet", interview::post_pick_bet);
+    route.get("/policy", policy::show);
     route.get("/inbox", questions::index);
     route.post("/inbox/answer", questions::answer);
     route.post("/inbox/decline", questions::decline);
