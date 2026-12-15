@@ -103,6 +103,9 @@ Two more structures are compositions rather than entities:
   questions, and the decisions reached. A case is a branch in git (ADR-0019).
 - **Tree** — goal → opportunities → solutions → experiments. Intent, stated by a
   person, outliving any single case.
+- **Action** and **execution record** — the elements of an order and what became of each.
+  Both live and die with the decision that ordered them, which is why they are records
+  rather than entities ([ADR-0036](adr/0036-an-order-is-a-list-of-actions.md)).
 
 The relations that matter:
 
@@ -808,6 +811,7 @@ measured", never as "absent", or the engine will reason confidently from silence
 | **projection** | operator queries | Postgres | rows, always derived |
 | **surfaces** | CLI, MCP, dashboard | MCP over stdio; HTTP for the dashboard | the same ops table on every surface |
 | **harness** | the model's tool loop | process boundary, `MCP` plus hooks | operations in, structured results out |
+| **executor** | performing an order | the forge API, over a network | the action set in, a per-element record out |
 
 One declaration drives three surfaces: an operation is declared once and rendered
 as a CLI path, an MCP tool, and a dashboard action, so they cannot disagree about
@@ -896,7 +900,60 @@ for the backward direction.
 | Constraint solving for test selection | greedy selection is within a log factor | large hypothesis sets with expensive tests |
 | Aggregation inside recursion | reducers are staged outside the recursive term | rules that need a fixpoint over an aggregate, such as fan-in over a closure |
 
-## 12. What "sound" means here
+## 12. Operations, from the person's side
+
+High level on purpose: this says what a person experiences and what the system promises, not
+how any of it is implemented. Each promise becomes an ADR when it is built.
+
+### 12.1 Five surfaces, one verb each
+
+| Surface | Shows | The one verb |
+|---|---|---|
+| review | the judgment, in sections | read it; overrule with a reason |
+| inbox | open questions, each with what it would cost | answer, decline, or reassign |
+| tree | intent, statuses, and which problems are `unproven` | edit a node, attach evidence |
+| ontology | what the system knows, by layer and provenance | ratify or retire a proposed layer |
+| policy | which findings bite and which verbs are licensed | tune a disposition, license a verb |
+
+One surface per job is the whole UX argument. A reviewer never needs the inbox, and an
+operator answering questions never sees an order.
+
+### 12.2 Five things that happen while nobody is watching
+
+| Activity | What it does | How a person sees it |
+|---|---|---|
+| execute | performs the order's elements, once each | a per-element record on the review page; a failure is shown, never silently retried forever |
+| index | rebuilds the fact cache when the key changes | the key and its age, plus census coverage |
+| project | copies documents into Postgres | the sync watermark, with the lag it implies |
+| expire | retires questions nobody answered, ages precedent | the inbox shows age; `credibility` names a discount and its size |
+| spend | counts model calls against a declared budget | the `costs` section, and a refusal when the budget is gone |
+
+### 12.3 Seven promises, and how each is kept
+
+| Promise | Kept by |
+|---|---|
+| nothing acts unlicensed | every order element names its licence, and the executor refuses one above its layer |
+| nothing shows stale without saying | rows carry their key and digest; the page shows the sync watermark and the index age |
+| nothing changes under you | a final decision is immutable; an overrule is a new decision that names the old one |
+| nothing crosses a project boundary | indexes and retrieval are scoped to a pack lineage, and a cross-project precedent is not admissible |
+| nothing is deleted silently | retention is a recorded state, and a purge names what it removed, vectors included |
+| two agents never collide | one writer per case, allocation by lookup inside it, and a duplicate label is a validation error |
+| spend is bounded and visible | a run declares a budget, questions and calls are refused past it, and `costs` reports what was used |
+
+Three of these are worth more than the machinery behind them. *Nothing changes under you* is
+what makes a stored verdict quotable six months later. *Nothing crosses a project boundary*
+is the one that fails invisibly if it fails at all. And *spend is bounded* is what lets a
+person leave a run unattended.
+
+### 12.4 What is deliberately unspecified here
+
+The write model's exact locking, the failure taxonomy in detail, schema versioning mechanics,
+and where a budget is enforced. Those are implementation decisions with narrow blast radius,
+and writing them now would fix choices that a first implementation is better placed to make.
+The promises above are the parts a person would notice, which is why they are the parts
+settled first.
+
+## 13. What "sound" means here
 
 A design is sound if each part fails in a way the system can name. The failure
 modes are enumerated rather than prevented:
