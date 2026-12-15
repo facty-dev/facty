@@ -165,6 +165,15 @@ enum Cmd {
         #[arg(long, value_name = "NAME")]
         ratify: Option<String>,
     },
+    /// Index a checkout: the symbols, imports and tests a rule can read (§4.5)
+    Index {
+        /// The checkout to index
+        #[arg(default_value = ".")]
+        repo: PathBuf,
+        /// Write the facts here as JSON (default: stdout)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Calibrate the gate on a repo's own merged PRs: every block is a false rejection
     CalibratePrs {
         /// owner/repo
@@ -1255,6 +1264,39 @@ fn main() -> Result<()> {
             limit,
             ratify,
         }),
+        Cmd::Index { repo, out } => {
+            let index = facty_gate::index::index_tree(&repo)?;
+            let facts = serde_json::to_string_pretty(&index.facts)?;
+            match out {
+                Some(path) => std::fs::write(&path, format!("{facts}\n"))?,
+                None => println!("{facts}"),
+            }
+            // The census goes to stderr so a pipeline reading the facts on stdout is
+            // not broken by the one line a person needs to see.
+            eprintln!(
+                "{} file(s), {} parsed, {} fact(s), {} unresolved import(s){}",
+                index.census.files,
+                index.census.parsed,
+                index.facts.len(),
+                index.census.unresolved_imports,
+                match index.census.unread.is_empty() {
+                    true => String::new(),
+                    false => format!(
+                        "; {} not read: {}",
+                        index.census.unread.len(),
+                        index
+                            .census
+                            .unread
+                            .iter()
+                            .take(3)
+                            .map(|gap| format!("{} ({})", gap.path, gap.why))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                }
+            );
+            Ok(())
+        }
         Cmd::CalibratePrs {
             repo,
             ontology,

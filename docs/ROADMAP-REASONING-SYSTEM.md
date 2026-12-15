@@ -178,6 +178,17 @@ unparsed file; a symbol's span resolves to the right lines.
 **Retires.** The risk that the index is either too coarse to answer anything or too fine to
 afford.
 
+**Built (2026-12-15).** `facty-gate/src/index.rs` indexes Rust with `syn` and produces
+`defines`, `kind`, `span`, `package`, `imports`, `uses`, `test`, `test_fn`, `asserts` and
+`unresolved_import`; `facty index <dir>` runs it. Measured on this repository: 134 files, all
+parsed, 7,104 facts, 1.2 s wall, two runs byte-identical, every fact id unique.
+
+The exit was demonstrated on a fixture tree whose line numbers are known by hand (a `struct`
+on lines 3-5, a `fn` on 7-9) with a deliberately broken file, so the census had something to
+name. Reading syn's own source changed the code twice: a statement macro reaches
+`visit_stmt_macro` rather than `visit_expr_macro` (assertions counted zero until fixed), and
+`Visit` is not a default feature. Both are in `docs/research/deps-log.md`.
+
 ## Stage 5 — rules over the index (proof of concept)
 
 **What.** `untested change`, `blast radius`, `hollow test`, and the richness rules, over the

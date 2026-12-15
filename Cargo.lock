@@ -998,10 +998,12 @@ dependencies = [
  "facty-model",
  "insta",
  "jiff 1.1.1",
+ "proc-macro2",
  "regex",
  "serde",
  "serde_json",
  "sha2",
+ "syn 3.0.10",
  "thiserror",
  "ureq",
 ]

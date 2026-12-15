@@ -1347,3 +1347,36 @@ one addition worth reconsidering if a schema ever has to be derived from a Rust
 type rather than written by hand — but note it breaks from the 0.8 line much of
 the ecosystem still uses, so a stray 0.8 dependency would put two of them in the
 graph.
+
+## 2026-12-15 — `syn` 3.0.10 and `proc-macro2` 1.0.107 (the code index, stage 4)
+
+Read from the crate source in the local registry (`~/.cargo/registry/src/…/syn-3.0.10`),
+which rule 8 treats as the client source rather than as a blog post. What was read, and the
+facts that touched our code:
+
+- `src/lib.rs:1108` — `pub fn parse_file(&str) -> Result<File>`, gated on the `parsing` and
+  `full` features. It strips a BOM and a shebang before parsing, which is why a file with a
+  `#!` line still parses.
+- `src/file.rs:80` — `File { shebang, frontmatter, attrs, items }`. `frontmatter` is new in
+  syn 3 and is why a document with YAML front matter does not fail.
+- `src/item.rs:34` — the `Item` variants we match: `Fn`, `Struct`, `Enum`, `Trait`, `Mod`,
+  `Impl`, `Use`. `Item::Mod` with `content: None` is `mod name;`, which is Rust's import edge
+  to another file and the only one that reaches a crate's own modules.
+- `src/gen/visit.rs` — the generated visitor. **Two facts here changed the code.** A macro
+  invocation as a statement (`assert!(x);`) is `Stmt::Macro` and reaches `visit_stmt_macro`,
+  not `visit_expr_macro`; counting only the latter found 0 assertions in every test in the
+  repository. And `Visit` is behind the `visit` feature, which is not in `default`.
+- `proc-macro2` `Cargo.toml` — `span-locations` is the feature that makes `Span::start()`
+  and `Span::end()` return `LineColumn { line, column }`, 1-based. Without it `span(sym, …)`
+  is not a fact we can produce at all.
+
+Versions: `syn` 3.0.10, `proc-macro2` 1.0.107, both already in the local registry, so the
+build stays offline. Chosen over `tree-sitter` because the only language indexed so far is
+Rust, and over a hand-rolled scanner because a scanner's failure mode is a *missing* symbol,
+and a missing symbol reads as "nothing untested here" — the exact inference §4.7 exists to
+prevent.
+
+Measured on this repository: 134 files, all parsed, 7,104 facts, 1.2 s wall, byte-identical
+across two runs. 76 imports are recorded as unresolved (item-level `use crate::Type;`, which
+names an item rather than a file); they are counted rather than guessed, and a rule that
+needs them treats their absence as a richness gap.

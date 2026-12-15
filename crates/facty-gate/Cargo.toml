@@ -12,6 +12,12 @@ facty-model = { path = "../facty-model" }
 facty-engine = { path = "../facty-engine" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The code index parses Rust rather than guessing at it (§4.5). A hand-rolled
+# scanner would be cheaper and would be wrong in the direction that matters: a rule
+# concluding "nothing untested here" from a bad parse is the failure the index exists
+# to prevent. `span-locations` is what makes `span(sym, …)` a fact at all.
+syn = { version = "3", features = ["full", "parsing", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 regex = "1"
 sha2 = { workspace = true }
 thiserror = { workspace = true }

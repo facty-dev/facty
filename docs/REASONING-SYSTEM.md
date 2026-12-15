@@ -550,6 +550,29 @@ symbols, and from that silence a rule would conclude "nothing untested here". So
 carries per-family coverage, and an unparsed file is a recorded gap rather than an absence —
 the same rule the sensor census already follows at smaller scale.
 
+**As built (stage 4).** `facty-gate/src/index.rs` produces the structure, imports and
+test families for Rust with `syn`, and `facty index <dir>` runs it. On this repository:
+134 files, all parsed, 7,104 facts, 1.2 s, byte-identical across two runs.
+
+Three things the writing found that the design did not say:
+
+- **A statement macro is not an expression macro.** `assert!(x);` parses as `Stmt::Macro`
+  and reaches `visit_stmt_macro`; counting only expressions found zero assertions in every
+  test in the repository. A count of zero is indistinguishable from "no test asserts", which
+  is exactly the wrong answer to be wrong about.
+- **One fact per id.** The store's primary key is `(index_key, id)`, and two `use super::…`
+  lines in one file produced the same id twice. A second proof of one fact belongs in
+  `derivations`; the index deduplicates.
+- **`use crate::A::B;` often names an item, not a file.** 76 of this repository's imports
+  resolve to no file and are recorded as `unresolved_import` and counted in the census rather
+  than pointed at `src/lib.rs`, which would make every file look like it depends on the crate
+  root. What resolves is enough for the edge stage 5 needs: a test that names the package it
+  exercises.
+
+The census carries `files`, `parsed`, `unread` (with a reason per gap) and
+`unresolved_imports`, and `Index::complete()` is the predicate a rule checks before making an
+absence claim.
+
 **Four things deliberately not indexed.** Type information, because it is a compiler's job
 and a partial one misleads. Control flow within a function, because the measures summarise
 what the rules ask about. Embeddings of code, because retrieval covers that where it is
