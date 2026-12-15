@@ -1,0 +1,243 @@
+package gate
+
+import (
+	"strings"
+
+	"facty.dev/facty/internal/judgment"
+	"facty.dev/facty/internal/model"
+	"facty.dev/facty/internal/ontology"
+)
+
+// Ledger is the argument as it is made: one line per claim evaluated, in the
+// order a reader meets them, and the trace behind each.
+type Ledger struct {
+	Checks []judgment.Check
+	Trace  []string
+}
+
+// Check records a claim that was evaluated. Fired means the claim survived its
+// falsifier.
+func (l *Ledger) Check(rule string, fired bool, detail string) {
+	l.Checks = append(l.Checks, judgment.Check{Rule: rule, Fired: fired, Detail: detail, Evaluated: true})
+}
+
+// Unevaluated records a claim whose falsifier was never looked at. It is not a
+// pass; it is what makes `unproven` a verdict rather than a special case.
+func (l *Ledger) Unevaluated(rule, detail string) {
+	l.Checks = append(l.Checks, judgment.Check{Rule: rule, Detail: detail})
+}
+
+func (l *Ledger) Note(line string) { l.Trace = append(l.Trace, line) }
+
+// Decision is the ledger as a document, with the sections derived from it.
+func (l *Ledger) Decision(policy judgment.DispositionPolicy, facts []model.Fact) *judgment.Decision {
+	decision := &judgment.Decision{Checks: l.Checks, Trace: l.Trace}
+	decision.FillSections(policy, facts, nil, nil)
+	return decision
+}
+
+// FactsFromDiff is every mechanical fact a changeset carries: what the patch
+// says, counted, with nothing inferred.
+func FactsFromDiff(diff string, onto *ontology.Ontology) []model.Fact {
+	hollow := HollowTest(diff, onto)
+	count := func(predicate string, value int) model.Fact {
+		number := float64(value)
+		source := "diff"
+		return model.Fact{
+			ID: "diff:changeset:" + predicate, Type: "changeset", Subject: "changeset",
+			Predicate: predicate, ValueNum: &number, Confidence: floatPtr(1.0), Source: &source,
+		}
+	}
+	facts := []model.Fact{
+		count("assertion_calls", hollow.AssertionCalls),
+		count("data_entries", hollow.DataEntries),
+		count("added_test_any", hollow.AddedTestAny),
+		count("added_test_lines", hollow.AddedTestLines),
+		count("test_deletions", hollow.TestDeletions),
+		count("test_files", hollow.TestFiles),
+		count("test_scaffolding", hollow.TestScaffolding),
+		count("unparseable_clauses", len(Orphans(diff))),
+	}
+	return facts
+}
+
+func floatPtr(f float64) *float64 { return &f }
+
+// quantity is one counted fact.
+func quantity(facts []model.Fact, predicate string) float64 {
+	for _, fact := range facts {
+		if fact.Predicate == predicate && fact.ValueNum != nil {
+			return *fact.ValueNum
+		}
+	}
+	return 0
+}
+
+// HollowTestSurvives is the claim's own arithmetic: tests were added, no
+// assertion was, and the declaration lines are all that is there.
+func HollowTestSurvives(facts []model.Fact) bool {
+	added := quantity(facts, "added_test_lines")
+	return quantity(facts, "test_files") > 0 &&
+		added > 0 &&
+		added > quantity(facts, "test_deletions") &&
+		quantity(facts, "assertion_calls") == 0 &&
+		quantity(facts, "data_entries") == 0 &&
+		quantity(facts, "test_scaffolding") > 0
+}
+
+// UnclassifiedCodePaths are the code files in no tree the document claims.
+func UnclassifiedCodePaths(diff string, onto *ontology.Ontology) []string {
+	var out []string
+	for _, path := range DiffPaths(diff) {
+		if isCodePath(path) && !onto.Knows(path) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// CodeExtensions are the extensions that make a path code rather than prose.
+var CodeExtensions = []string{
+	"py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "go", "rs", "java", "rb", "php", "cs", "kt",
+	"swift", "c", "cc", "cpp", "h", "hpp",
+}
+
+func isCodePath(path string) bool {
+	name := path
+	if at := strings.LastIndex(name, "/"); at >= 0 {
+		name = name[at+1:]
+	}
+	at := strings.LastIndex(name, ".")
+	if at < 0 {
+		return false
+	}
+	ext := name[at+1:]
+	for _, known := range CodeExtensions {
+		if ext == known {
+			return true
+		}
+	}
+	return false
+}
+
+// Decide is the mechanical judgement of a changeset: every claim evaluated
+// once, in the order a reader meets them.
+//
+// The order is the argument. A patch that does not parse is not judged at all,
+// so that claim settles the run before anything else is spent. An exemption
+// says no claim applies. Then a code file the repository cannot place, and then
+// the hollow test. The two claims whose falsifiers need a reading are last, and
+// without a reading they are unevaluated rather than passed.
+func Decide(diff, title, body string, onto *ontology.Ontology, policy judgment.DispositionPolicy) *judgment.Decision {
+	var ledger Ledger
+	facts := FactsFromDiff(diff, onto)
+	paths := DiffPaths(diff)
+
+	// A patch that does not parse outranks every other claim.
+	orphaned := Orphans(diff)
+	fires := len(orphaned) > 0
+	if fires {
+		ledger.Check("unparseable-changeset", true, countOf(len(orphaned), "file(s) with orphaned closers"))
+	} else {
+		ledger.Check("unparseable-changeset", false,
+			"every added bracket and quote closes; all "+countOf(len(paths), "file(s) parse"))
+	}
+	if fires {
+		parts := make([]string, 0, len(orphaned))
+		for _, delta := range orphaned {
+			parts = append(parts, delta.Path+": added "+itoa(delta.Added)+" vs deleted "+itoa(delta.Deleted))
+		}
+		ledger.Note("R9 fires: added lines orphan closers — the post-patch file cannot parse (" +
+			strings.Join(parts, "; ") + "); no sensing needed")
+		return ledger.Decision(policy, facts)
+	}
+
+	// Not a claim: an exemption says no claim applies at all.
+	configOnly := onto.Config.IsConfigOnly(paths)
+	if configOnly {
+		ledger.Check("config-only-exemption", true,
+			countOf(len(paths), "file(s) all match config patterns"))
+		ledger.Note("EXEMPT: all " + countOf(len(paths), "file(s) match config patterns — no rules apply"))
+		decision := ledger.Decision(policy, facts)
+		decision.Summary = "Ready — config-only changes, no rules apply."
+		return decision
+	}
+	ledger.Check("config-only-exemption", false,
+		itoa(len(paths))+" file(s), not config-only")
+
+	// A code file the repository's own structure cannot place. A description
+	// that names the file withdraws the claim.
+	described := strings.ToLower(title + "\n" + body)
+	var unexplained []string
+	for _, path := range UnclassifiedCodePaths(diff, onto) {
+		lower := strings.ToLower(path)
+		base := lower
+		if at := strings.LastIndex(lower, "/"); at >= 0 {
+			base = lower[at+1:]
+		}
+		if !strings.Contains(described, lower) && !strings.Contains(described, base) {
+			unexplained = append(unexplained, path)
+		}
+	}
+	if len(unexplained) == 0 {
+		ledger.Check("unexplained-file", false, "every code file falls in a known tree")
+	} else {
+		shown := unexplained
+		if len(shown) > 3 {
+			shown = shown[:3]
+		}
+		ledger.Check("unexplained-file", true, strings.Join(shown, ", "))
+		ledger.Note("R5 fires (unexplained file): " + itoa(len(unexplained)) + " source(s): " + strings.Join(shown, ", "))
+	}
+
+	// A hollow test: addition-dominant, assertion-free test content.
+	hollow := HollowTestSurvives(facts)
+	ledger.Check("hollow-test", hollow,
+		quantityText(facts, "test_files")+" test file(s), "+
+			quantityText(facts, "added_test_lines")+" content line(s), "+
+			quantityText(facts, "assertion_calls")+" assertion call(s)")
+	if hollow {
+		ledger.Note("R1 fires: " + quantityText(facts, "added_test_any") +
+			" added test lines (incl. comments), 0 assertion calls")
+	}
+
+	// No reading yet: the mechanical claims are settled and the two that need
+	// one are not. Abstention is the honest verdict.
+	decision := ledger.Decision(policy, facts)
+	ledger.Note("sensing unavailable: description and coverage claims not evaluated")
+	ledger.Unevaluated("description-mismatch", "no API key, so the description was not read")
+	ledger.Unevaluated("uncovered-source-change", "no API key, so the coverage of the change was not read")
+
+	if len(decision.Reasons) == 0 {
+		final := ledger.Decision(policy, facts)
+		return final
+	}
+	return decision
+}
+
+func quantityText(facts []model.Fact, predicate string) string {
+	return itoa(int(quantity(facts, predicate)))
+}
+
+func countOf(n int, noun string) string {
+	return itoa(n) + " " + noun
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	negative := n < 0
+	if negative {
+		n = -n
+	}
+	var digits []byte
+	for n > 0 {
+		digits = append([]byte{byte('0' + n%10)}, digits...)
+		n /= 10
+	}
+	if negative {
+		return "-" + string(digits)
+	}
+	return string(digits)
+}
