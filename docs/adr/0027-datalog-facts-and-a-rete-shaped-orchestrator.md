@@ -113,7 +113,31 @@ record; the view it named is replaced here),
 [ADR-0018](0018-harness-invoked-verification.md) (verification between turns),
 [ADR-0026](0026-facty-coordinates-the-model-is-a-client.md) (the model as a client).
 
+## Update (2026-12-14): two principles the substrate has to satisfy
+
+**Reasoning is first; the store is chosen per need.** A storage-first system lets
+the store's query language decide what can be expressed — WOQL, Cypher, whatever
+the engine offers — and reasoning becomes what fits inside it. That is why graph
+databases were rejected: storage first, with reasoning bolted on. The test is one
+line: can the store be replaced without editing a rule? If a rule has to be
+written in the store's dialect, reasoning is not first. Postgres holds the triples
+and the operator projection, git holds the artifacts, and a keyed cache holds the
+entailments, because each is chosen to serve the model rather than to define it.
+
+**Choose a dependency boundary by coupling times frequency.** Anything the engine
+touches per fact or per rule activation belongs in-process, which means a
+directly linkable library rather than a subprocess: the matcher, the rule AST,
+canonical ordering, and an analyser that emits facts for the ontology directly.
+Anything coarse or hazardous belongs across a process boundary, where the boundary
+is a feature rather than a constraint: `git`, a whole-repository analyser run, a
+model call. The point of the rule is that a process boundary at high coupling
+constrains the interface for no gain, and a process boundary at low coupling is
+free.
+
 ## Revision History
 
 - 2026-12-14 — created, replacing the LadybugDB view and defining the substrate
   the orchestrator reasons over.
+- 2026-12-14 — recorded the reasoning-first criterion and the linkage rule of
+  thumb.
+
