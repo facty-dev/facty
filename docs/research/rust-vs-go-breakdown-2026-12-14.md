@@ -1,7 +1,7 @@
 # Rust versus Go — capability, developer experience and CI
 
-**Date:** 2026-12-14 · **Status:** research comparison on branch
-`spike/go-comparison`; no decision, no port · **Companions:**
+**Date:** 2026-12-14 · **Status:** research comparison on `main`; no decision, no
+port · **Companions:**
 [go-dependencies-2026-12-14.md](go-dependencies-2026-12-14.md) (the module
 survey), [go-spike-2026-12-14.md](go-spike-2026-12-14.md) (five claims measured
 in code), [rust-factory-evaluation-2026.md](rust-factory-evaluation-2026.md)
@@ -54,7 +54,7 @@ supply chain, scanning and release. A tie means the work is the same either way.
 | 15 | Mechanical rules over the diff | Tie | Tie | both RE2 |
 | 16 | Ontology load and `problems()` | Rust | Rust | absence is the type-level problem from row 1 |
 | 17 | Sensing client, cache, ledger | Tie | Go | one fewer third-party HTTP dependency |
-| 18 | External analyser sensor | Tie | Tie | language-agnostic subprocess |
+| 18 | Mechanical analyser | Tie | Tie | a library in-process on both sides; see the analyser section |
 | 19 | Reason registry | Tie | Tie | plain data |
 | 20 | Claims, falsifiers, survivors | Rust | Tie | a claim is naturally an enum |
 | 21 | Ops registry feeding CLI and MCP | Go | Go | one table, and the MCP SDK does the rest |
@@ -164,3 +164,53 @@ invariants should live in the type system, where forgetting them does not compil
 or in the repository's own checks, where forgetting them fails a pipeline. The CI
 lens pushes toward the second; the product's claim about invariants holding when
 nobody is watching pushes toward the first.
+
+## The analyser, settled on both sides
+
+The gate shells out to `pmat` today. Both stacks have a library that replaces it
+in-process, which matters here because the analyser emits facts the ontology
+consumes directly rather than producing a report a person reads.
+
+| | Rust | Go |
+|---|---|---|
+| Library | `mozilla/rust-code-analysis` | `richardwooding/codemetrics` |
+| Shape | Rust library and CLI, tree-sitter based | Go library, CLI and GitHub Action |
+| Metrics | cyclomatic, cognitive, Halstead, maintainability index | cyclomatic (McCabe) and cognitive (SonarSource), in one pass |
+| Languages | Rust, Go, Python, TypeScript, JavaScript, Java, C, C++, C# — **no PHP** | the same families plus **PHP**, Ruby, Scala, R, MATLAB, Perl, Swift |
+| Cost | values differ from McCabe and the SonarSource paper | five stars on a six-month-old single-author project, and tree-sitter arrives through cgo |
+
+Two consequences follow. Any switch re-baselines every ceiling in
+`cargo xtask lint`, because the definitions differ from `pmat`'s; the ratchet is
+re-measured rather than copied, and a spike comparing per-function numbers on this
+repository comes before either choice. And `codemetrics` covers the whole target
+language set while `rust-code-analysis` does not, so if PHP is required the Rust
+side needs a second analyser and the Go side does not.
+
+## Final assessment
+
+Greenfield only, weights explicit, scores from 0 to 10:
+
+| Axis | Weight | Rust | Go | Rust pts | Go pts |
+|---|---|---|---|---|---|
+| Capability fit | 25% | 8.5 | 8.5 | 2.13 | 2.13 |
+| Developer loop | 20% | 6.0 | 8.5 | 1.20 | 1.70 |
+| CI and supply chain | 20% | 6.5 | 8.5 | 1.30 | 1.70 |
+| Web and Postgres | 20% | 8.0 | 8.5 | 1.60 | 1.70 |
+| Product thesis | 15% | 9.0 | 7.0 | 1.35 | 1.05 |
+| **Total** | | | | **7.58** | **8.28** |
+
+**Go 83 · Rust 76.** The ordering has held through six framings of the question:
+this codebase as it stands, greenfield, with a web axis, with both Datalog stacks
+complete, with the matcher owned on both sides, and with the analyser settled.
+Treat the ordering as the finding and the size as indicative, since the weights
+are judgement rather than measurement.
+
+What remains is a division rather than a close call. Rust wins the axis about
+correctness of the artefact and the axis about invariants; Go wins the two about
+throughput. The margin is `loop + CI` against `capability + thesis`.
+
+Three things would move it. A cgo-free analyser covering all six languages raises
+Go's CI score back to 9.0. The matcher reaching ADR-0028's step three, where
+mutability and retraction arrive, is where Rust's friction would show. And sum
+types landing in Go would close the thesis gap fastest of all, because most of
+Rust's remaining lead is algebraic data types seen from four angles.
