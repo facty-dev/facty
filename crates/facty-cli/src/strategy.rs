@@ -157,6 +157,13 @@ pub fn experiment_create(
         threshold: OstTree::parse_threshold(threshold)?,
         source: source.trim().to_string(),
     };
+    // A slice with no happy path cannot be specified, and `facty run` refuses it later
+    // with a message about a file the person did not know they had to edit. Saying so
+    // here is the difference between a warning and a dead end two commands away.
+    let said = journey.is_none().then_some(
+        "note: no --journey was given, so `facty run` will refuse this slice until the path a \
+         person walks is stated. Add it with the next `strategy` edit or in strategy/tree.json.",
+    );
     store(root).edit(|tree| {
         let id = tree.add_experiment(solution, statement, journey, signal)?;
         let experiment = tree
@@ -164,11 +171,15 @@ pub fn experiment_create(
             .iter()
             .find(|e| e.id == id)
             .expect("just added");
-        Ok(format!(
+        let line = format!(
             "{id}  {solution}  passes when {} {}",
             experiment.pass_signal.threshold.wording(),
             experiment.pass_signal.measure
-        ))
+        );
+        Ok(match said {
+            Some(note) => format!("{line}\n{note}"),
+            None => line,
+        })
     })
 }
 

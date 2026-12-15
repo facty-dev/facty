@@ -193,6 +193,47 @@ pub fn run(root: &Path) -> Result<String, String> {
     ))
 }
 
+/// Which operation writes each slot of the tree's interview.
+///
+/// The tree's answers do not go through `--answer`: each is an operation under
+/// `facty strategy` with its own validation, and intent enters from a person there
+/// (`docs/INTERVIEWS.md`). So the feed says which operation a harness calls next, and
+/// the refusal for `--answer` names the same thing. One table, two readers, so the
+/// answer and the question cannot disagree about where an answer goes.
+///
+/// A `chosen.*` slot names the operation that expresses the choice: picking a problem is
+/// not a write, it is the id the next bet is created against.
+pub const ANSWER_WITH: &[(&str, &[&str])] = &[
+    ("goal.statement", &["strategy", "goal-create"]),
+    ("goal.measure", &["strategy", "goal-create"]),
+    ("problem", &["strategy", "opportunity-create"]),
+    ("chosen.problem", &["strategy", "solution-create"]),
+    ("bet", &["strategy", "solution-create"]),
+    ("chosen.bet", &["strategy", "experiment-create"]),
+    ("slice.statement", &["strategy", "experiment-create"]),
+    ("slice.signal", &["strategy", "experiment-create"]),
+];
+
+/// The operation that writes one slot, or `None` for a slot the table does not know.
+pub fn writes(slot: &str) -> Option<&'static [&'static str]> {
+    ANSWER_WITH
+        .iter()
+        .find(|(name, _)| *name == slot)
+        .map(|(_, path)| *path)
+}
+
+/// The same fact as a sentence, for the one place a person hits it: `--answer` on a tree
+/// slot. Naming the operation is the difference between a refusal and a dead end.
+pub fn writes_sentence(slot: &str) -> String {
+    match writes(slot) {
+        Some(path) => format!(
+            "`{slot}` is written by `facty {}`, which validates it on the way in. Run that, or read `facty interview --next` and follow the `answer_with` field it carries.",
+            path.join(" ")
+        ),
+        None => format!("`{slot}` is not a slot this interview asks for."),
+    }
+}
+
 /// The next thing to ask, as one line of JSON, for a harness to conduct the
 /// interview with.
 ///
@@ -257,6 +298,13 @@ pub fn next(root: &Path) -> Result<String, String> {
             })
             .collect();
         said["options"] = serde_json::Value::Array(options);
+    }
+    // Which operation writes the answer, so a harness needs no doc to conduct this.
+    if let Some(path) = writes(question.slot) {
+        said["answer_with"] = serde_json::json!({
+            "operation": path.join(" "),
+            "cli": format!("facty {}", path.join(" ")),
+        });
     }
     // The two layers that repeat say which list they extend.
     if question.slot == "bet" {

@@ -214,6 +214,41 @@ operation under `facty strategy` with its own validation, and intent enters from
 person there. The ontology's five shape slots and three exemption slots needed a
 way to be stated at all, which is what `--answer` is for.
 
+So that a harness needs no document to conduct the tree's interview, every question
+carries the operation that writes it:
+
+```json
+"answer_with": { "operation": "strategy solution-create", "cli": "facty strategy solution-create" }
+```
+
+A harness reads `--next`, asks the person, and runs the named operation. The walk, in
+full, against a checkout with no tree:
+
+```bash
+./facty interview --next                     # goal.statement  → strategy goal-create
+./facty strategy goal-create "<the outcome>" --measure "<how you would recognise it>"
+./facty interview --next                     # problem         → strategy opportunity-create
+./facty strategy opportunity-create "<what is in the way>"
+./facty interview --next                     # chosen.problem  → strategy solution-create
+./facty strategy solution-create OPP-1 "<what you would do>" --bet "<what it bets>"
+./facty interview --next                     # chosen.bet      → strategy experiment-create
+./facty strategy experiment-create SOL-1 "<the hypothesis>" \
+    --measure "<what is measured>" --threshold "at most 0" --source "reviews:blocked" \
+    --journey "<the path a person walks>"
+./facty interview --next                     # stage: done
+```
+
+`--print-prompt` shows what the run would hand the agent, before a worktree exists:
+
+```bash
+./facty run EXP-1 --proposer ./scripts/vibe-harness.sh --print-prompt
+```
+
+A test asserts that every operation the feed names appears in `facty ops`, so the feed
+cannot name a command nobody serves. `--answer` on a tree slot names that operation
+rather than refusing flatly, and it writes nothing: the tree is an artifact with its
+own validation, and the person's words reach it through the operation.
+
 ### The feed
 
 One question, as JSON. Fields for `ost`:

@@ -14,9 +14,11 @@ breaking it.
 > `crates/facty-serve` (ADR-0023). The Python implementation and its tooling
 > were deleted on
 > 2026-12-10 when the port finished; commands it owned that are not ported yet
-> (`sense`, `ingest`, `turn`, `interview`) are roadmap items in
+> (`sense`, `ingest`, `turn`) are roadmap items in
 > [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md), not
-> commands. `facty mcp` does exist. The way in is
+> commands. `facty mcp` does exist, and so does `facty interview` (`--kind ost`
+> or `--kind ontology`, with `--next`, `--answer` and `--guide`), which drives
+> the same slot chain the dashboard's interview screens render. The way in is
 > [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ## What this repo is
@@ -282,6 +284,7 @@ every write), and the relational projection of it in the dashboard
 ./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, bets, slices
 ./facty strategy goal-create|opportunity-create|solution-create|experiment-create|evidence-attach
 ./facty strategy spec <EXP-id> [--ontology .facty/ontology.json]  # the code spec a slice entails
+./facty run <EXP-id> --proposer ./scripts/vibe-harness.sh --print-prompt  # what the agent would be told
 ./facty run <EXP-id> --proposer ./scripts/vibe-harness.sh  # work the slice with a Vibe agent
 ./facty run <EXP-id> --proposer './scripts/vibe-harness.sh' --push --open-pr owner/repo
 

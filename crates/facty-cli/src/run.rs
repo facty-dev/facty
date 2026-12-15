@@ -50,23 +50,41 @@ pub struct RunOptions {
     pub sense: bool,
 }
 
-pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunRecord, String> {
+/// What a run works from, before any worktree exists.
+///
+/// Split out so `--print-prompt` can show the bytes the harness would receive
+/// without opening a worktree or starting an agent: a preview that composes the
+/// brief its own way would stop being a preview.
+pub struct Prepared {
+    /// The stack above the slice, as text.
+    pub lineage: String,
+    /// The slice's derived spec, as text.
+    pub spec: String,
+    /// The command that decides, defaults from the ontology.
+    pub test: String,
+    /// The slice's hypothesis, in its own words: what a commit and a decision
+    /// record quote.
+    pub statement: String,
+}
+
+/// Read the tree, derive the spec if it is missing, and collect the lineage.
+pub fn prepare(root: &Path, ontology: &Path, experiment: &str) -> Result<Prepared, String> {
     let tree = StrategyStore::open(root)
         .load()
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "this repository has no strategy tree yet".to_string())?;
-    let experiment = tree
+    let slice = tree
         .experiments
         .iter()
-        .find(|e| e.id == options.experiment)
-        .ok_or_else(|| format!("{} is not an experiment in this tree", options.experiment))?;
+        .find(|e| e.id == experiment)
+        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
 
     // A run without a spec is a run without a brief. Derive one first, so the
     // thing the loop works from exists on disk where a person can read it.
-    if experiment.spec.is_none() {
-        facty_store::spec::derive(root, &options.experiment, ontology)?;
+    if slice.spec.is_none() {
+        facty_store::spec::derive(root, experiment, ontology)?;
     }
-    let spec_path = facty_store::spec::path_for(root, &options.experiment);
+    let spec_path = facty_store::spec::path_for(root, experiment);
     let spec =
         std::fs::read_to_string(&spec_path).map_err(|e| format!("{}: {e}", spec_path.display()))?;
 
@@ -74,14 +92,32 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
         .load()
         .ok()
         .flatten()
-        .map(|tree| lineage(&tree, &options.experiment))
+        .map(|tree| lineage(&tree, experiment))
         .unwrap_or_default();
 
     let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
+    Ok(Prepared {
+        lineage,
+        spec,
+        test: onto.tests.framework.clone(),
+        statement: slice.statement.clone(),
+    })
+}
+
+pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunRecord, String> {
+    let Prepared {
+        lineage,
+        spec,
+        test: framework,
+        statement,
+    } = prepare(root, ontology, &options.experiment)?;
+    let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
+    // `--test` beats the ontology's runner, which beats the default. The
+    // prepared value is the ontology's, so a preview and a run agree.
     let test = options
         .test
         .clone()
-        .or_else(|| non_empty(&onto.tests.framework))
+        .or_else(|| non_empty(&framework))
         .unwrap_or_else(|| "cargo test".to_string());
 
     let repo = TargetRepo::open(root).map_err(|e| e.to_string())?;
@@ -159,7 +195,7 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             &onto,
             Attempt {
                 options,
-                statement: &experiment.statement,
+                statement: &statement,
             },
         ) {
             Outcome::Ready => {
@@ -184,11 +220,7 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     }
 
     let committed = match green {
-        true => Some(commit(
-            &worktree,
-            &options.experiment,
-            &experiment.statement,
-        )?),
+        true => Some(commit(&worktree, &options.experiment, &statement)?),
         false => None,
     };
 

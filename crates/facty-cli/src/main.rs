@@ -262,15 +262,20 @@ enum Cmd {
         /// The command that decides (default: the ontology's test framework)
         #[arg(long)]
         test: Option<String>,
+        /// Print the brief the harness would receive and stop: no worktree, no agent
+        #[arg(long)]
+        print_prompt: bool,
         /// How many attempts before the loop gives up
         #[arg(long, default_value_t = 3)]
         max_attempts: usize,
         /// Consecutive rounds with unchanged failures before stopping
         #[arg(long, default_value_t = 2)]
         max_stalled: usize,
-        /// The repository's induced ontology
-        #[arg(long, default_value = ".facty/ontology.json")]
-        ontology: PathBuf,
+        /// The repository's induced ontology. Defaults to
+        /// `<repo-dir>/.facty/ontology.json`, resolved against the checkout being
+        /// worked rather than the shell that runs the command
+        #[arg(long)]
+        ontology: Option<PathBuf>,
         /// Push the branch when the tests pass. Off by default: pushing is the
         /// step a person authorises.
         #[arg(long)]
@@ -492,9 +497,10 @@ struct RunArgs {
     experiment: String,
     proposer: String,
     test: Option<String>,
+    print_prompt: bool,
     max_attempts: usize,
     max_stalled: usize,
-    ontology: PathBuf,
+    ontology: Option<PathBuf>,
     push: bool,
     remote: String,
     open_pr: Option<String>,
@@ -504,9 +510,33 @@ struct RunArgs {
 
 /// `facty run` — the loop, and then what to do with what it left behind.
 fn cmd_run(args: RunArgs) -> Result<()> {
+    // Relative to the checkout being worked, not to the shell that runs the command:
+    // a run judged by another repository's ontology is worse than no run. The same rule
+    // `strategy spec` follows, and the reason `--ontology` has no clap default.
+    let ontology = args
+        .ontology
+        .clone()
+        .unwrap_or_else(|| args.repo_dir.join(".facty/ontology.json"));
+    // The brief a harness would receive, before a worktree exists and before an
+    // agent is started: the same bytes the loop would hand over on attempt one.
+    if args.print_prompt {
+        let prepared = run::prepare(&args.repo_dir, &ontology, &args.experiment)
+            .map_err(|e| anyhow::anyhow!(e))?;
+        println!(
+            "{}",
+            run::describe(
+                &prepared.lineage,
+                &prepared.spec,
+                1,
+                args.max_attempts.max(1),
+                &[]
+            )
+        );
+        return Ok(());
+    }
     let run = run::run(
         &args.repo_dir,
-        &args.ontology,
+        &ontology,
         &run::RunOptions {
             experiment: args.experiment.clone(),
             proposer: args.proposer.clone(),
@@ -1222,10 +1252,18 @@ fn run_interview(
         anyhow::bail!("no interview called `{kind}`; try `ost` or `ontology`");
     };
     if let [slot, value] = answer {
-        println!(
-            "{}",
-            interview::answer_ontology(repo_dir, slot, value).map_err(|e| anyhow::anyhow!(e))?
-        );
+        // The tree's answers are operations, not slots: `--answer` writes the ontology
+        // and names the operation for anything else, rather than refusing flatly.
+        let said = match kind {
+            interview::Kind::Ost => interview::writes_sentence(slot),
+            interview::Kind::Ontology => {
+                interview::answer_ontology(repo_dir, slot, value).map_err(|e| anyhow::anyhow!(e))?
+            }
+        };
+        println!("{said}");
+        if kind == interview::Kind::Ost {
+            anyhow::bail!("no answer was written");
+        }
         return Ok(());
     }
     // A person at a terminal gets the conversation; anything else gets one
@@ -1395,6 +1433,7 @@ fn main() -> Result<()> {
             experiment,
             proposer,
             test,
+            print_prompt,
             max_attempts,
             max_stalled,
             ontology,
@@ -1407,6 +1446,7 @@ fn main() -> Result<()> {
             experiment,
             proposer,
             test,
+            print_prompt,
             max_attempts,
             max_stalled,
             ontology,

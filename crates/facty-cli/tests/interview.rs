@@ -493,3 +493,201 @@ fn the_ontology_interview_can_be_conducted_at_a_terminal() {
         "{said}"
     );
 }
+
+/// A harness reads the feed and needs no document: every question says which
+/// operation writes the answer, and the operation is one the registry serves.
+///
+/// The second half is the point. A feed that named a command nobody registered would
+/// be a document with a JSON content type, and it would drift the first time a verb
+/// moved. So the walk collects what the feed says and checks it against `facty ops`.
+#[test]
+fn the_feed_names_the_operation_that_writes_each_answer() {
+    let dir = scratch("answer-with");
+    let binary = env!("CARGO_BIN_EXE_facty");
+
+    let facty = |args: &[&str]| -> String {
+        let out = std::process::Command::new(binary)
+            .args(args)
+            .arg("--repo-dir")
+            .arg(&dir)
+            .output()
+            .expect("run facty");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let next = || -> serde_json::Value {
+        serde_json::from_str(&facty(&["interview", "--next"])).expect("the feed is JSON")
+    };
+    let operation = |feed: &serde_json::Value| -> String {
+        feed["answer_with"]["cli"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no answer_with in {feed}"))
+            .trim_start_matches("facty ")
+            .to_string()
+    };
+
+    // The walk a person and a harness take together: each question names the
+    // operation that writes it, and the operation is what the harness runs next.
+    let first = next();
+    assert_eq!(first["slot"], "goal.statement");
+    assert_eq!(operation(&first), "strategy goal-create");
+
+    facty(&[
+        "strategy",
+        "goal-create",
+        "a maintainer trusts the merges they did not read",
+        "--measure",
+        "attention per merge",
+    ]);
+    let second = next();
+    assert_eq!(second["slot"], "problem");
+    assert_eq!(operation(&second), "strategy opportunity-create");
+
+    facty(&[
+        "strategy",
+        "opportunity-create",
+        "stating the tree is data entry",
+    ]);
+    let third = next();
+    assert_eq!(third["slot"], "chosen.problem");
+    assert_eq!(operation(&third), "strategy solution-create");
+
+    facty(&[
+        "strategy",
+        "solution-create",
+        "OPP-1",
+        "the app states the tree one node at a time",
+    ]);
+    let fourth = next();
+    assert_eq!(fourth["slot"], "chosen.bet");
+    assert_eq!(operation(&fourth), "strategy experiment-create");
+
+    facty(&[
+        "strategy",
+        "experiment-create",
+        "SOL-1",
+        "a statement can be corrected where it is shown",
+        "--measure",
+        "blocked verdicts on the landing pull request",
+        "--threshold",
+        "at most 0",
+        "--source",
+        "reviews:blocked",
+    ]);
+    let done = next();
+    assert_eq!(done["stage"], "done", "the walk is finished: {done}");
+
+    // Every operation the feed named is one the registry serves.
+    let registered: Vec<String> = {
+        let out = std::process::Command::new(binary)
+            .arg("ops")
+            .output()
+            .expect("run facty ops");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| line.split('\t').next())
+            .map(|path| path.trim().trim_start_matches("facty ").to_string())
+            .collect()
+    };
+    for feed in [&first, &second, &third, &fourth] {
+        let path = operation(feed);
+        assert!(
+            registered.contains(&path),
+            "`{path}` is named by the feed and does not appear in `facty ops`"
+        );
+    }
+}
+
+/// The brief a harness would receive is readable before anything is spent.
+///
+/// `--print-prompt` exists because a run starts an agent: showing the bytes first is how
+/// a person decides whether the slice is stated well enough to work. The assertion that
+/// matters is the last one — a preview that opened a worktree would leave a run's
+/// scaffolding behind for a loop nobody started.
+#[test]
+fn the_run_brief_can_be_read_before_anything_is_created() {
+    let dir = scratch("print-prompt");
+    std::fs::write(
+        dir.join(".facty/ontology.json"),
+        r#"{"repo":"demo","source":{"path_pattern":"src/**"},"tests":{"path_pattern":"tests/**","framework":"cargo test","assertion_tokens":["assert!"]}}"#,
+    )
+    .expect("an ontology");
+    let binary = env!("CARGO_BIN_EXE_facty");
+    let facty = |args: &[&str]| {
+        let out = std::process::Command::new(binary)
+            .args(args)
+            .arg("--repo-dir")
+            .arg(&dir)
+            .output()
+            .expect("run facty");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    facty(&[
+        "strategy",
+        "goal-create",
+        "a maintainer trusts the merges they did not read",
+        "--measure",
+        "attention per merge",
+    ]);
+    facty(&[
+        "strategy",
+        "opportunity-create",
+        "stating the tree is data entry",
+    ]);
+    facty(&[
+        "strategy",
+        "solution-create",
+        "OPP-1",
+        "the app states the tree one node at a time",
+    ]);
+    facty(&[
+        "strategy",
+        "experiment-create",
+        "SOL-1",
+        "a statement can be corrected where it is shown",
+        "--measure",
+        "blocked verdicts on the landing pull request",
+        "--threshold",
+        "at most 0",
+        "--source",
+        "reviews:blocked",
+        "--journey",
+        "open a problem, fix the wording, see the tree agree",
+    ]);
+
+    let brief = facty(&[
+        "run",
+        "EXP-1",
+        "--proposer",
+        "a-harness-that-must-not-run",
+        "--print-prompt",
+    ]);
+    assert!(brief.contains("Where this slice sits"), "{brief}");
+    assert!(
+        brief.contains("a statement can be corrected where it is shown"),
+        "{brief}"
+    );
+    assert!(brief.contains("Attempt 1 of 3"), "{brief}");
+    assert!(
+        brief.contains("Nothing has run yet"),
+        "a first attempt has no failure to work from: {brief}"
+    );
+    assert!(
+        !dir.join(".facty/worktrees").exists(),
+        "a preview creates no worktree"
+    );
+}

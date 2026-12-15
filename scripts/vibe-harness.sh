@@ -20,7 +20,9 @@
 # does skip outside_workdir, so a loop *can* write outside its worktree; the
 # guard hook does not cover every path a shell can reach. Treat that as the
 # accepted risk of an unattended run, not as an isolated one.
-#           VIBE_HARNESS_MODEL   model alias, when you want one
+#           VIBE_HARNESS_MODEL   model alias, when you want one; an exported
+#                                VIBE_ACTIVE_MODEL is honoured too, so a shell
+#                                export can steer a run without editing config
 #           VIBE_HARNESS_AGENT   agent profile, when you want one
 #
 # Two facts about `vibe -p` that shape the invocation: the model is chosen by
@@ -62,7 +64,12 @@ SKILL="$PROJECT_DIR/.vibe/skills/facty-slice/SKILL.md"
 
 TURNS="${VIBE_HARNESS_TURNS:-64}"
 POLICY="${VIBE_HARNESS_POLICY:-auto-approve}"
-MODEL="${VIBE_HARNESS_MODEL:-}"
+# Whichever model the operator named, most explicit first: VIBE_HARNESS_MODEL,
+# then an exported VIBE_ACTIVE_MODEL, so `VIBE_ACTIVE_MODEL=opper-1214-melious
+# ./facty run ...` needs neither a flag nor a config edit. The value is an
+# alias, never the canonical API name: `active_model` resolves aliases only, and
+# a name it cannot resolve runs Mistral Large 4 with a warning instead of failing.
+MODEL="${VIBE_HARNESS_MODEL:-${VIBE_ACTIVE_MODEL:-}}"
 # A run happens in the target repository, which usually has no `.vibe/config.toml`
 # of its own, so the user's default model would apply. When this project names
 # one, use it: a harness should not depend on whatever the operator last picked.
