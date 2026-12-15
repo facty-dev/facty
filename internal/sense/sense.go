@@ -173,3 +173,227 @@ func Corroborated(text string) bool {
 	}
 	return strings.EqualFold(m[1], "true")
 }
+
+// ── the coverage claim ──────────────────────────────────────────────────────
+
+var (
+	blockRe = regexp.MustCompile(`(?m)^diff --git a/\S+ b`)
+	pathRe  = regexp.MustCompile(`(?m)^diff --git a/\S+ b/(\S+)$`)
+	covRe   = regexp.MustCompile(`(?s)"coverage"\s*:\s*\{(.*?)\}`)
+	pairRe  = regexp.MustCompile(`"([^"]+)"\s*:\s*(true|false)`)
+)
+
+// diffBlocks is the diff split at each file header.
+func diffBlocks(diff string) []string {
+	bounds := blockRe.FindAllStringIndex(diff, -1)
+	if len(bounds) == 0 {
+		return nil
+	}
+	starts := make([]int, 0, len(bounds)+1)
+	for _, b := range bounds {
+		starts = append(starts, b[0])
+	}
+	starts = append(starts, len(diff))
+	blocks := make([]string, 0, len(starts)-1)
+	for i := 0; i+1 < len(starts); i++ {
+		blocks = append(blocks, diff[starts[i]:starts[i+1]])
+	}
+	return blocks
+}
+
+func blockPath(block string) (string, bool) {
+	first := block
+	if at := strings.IndexByte(block, '\n'); at >= 0 {
+		first = block[:at]
+	}
+	m := pathRe.FindStringSubmatch(first)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// FileHunks is the hunks for the named files, with a per-file and a total
+// budget, so one large file cannot spend the whole prompt.
+func FileHunks(diff string, paths []string, perFile, total int) string {
+	var out strings.Builder
+	spent := 0
+	for _, block := range diffBlocks(diff) {
+		path, ok := blockPath(block)
+		if !ok || !contains(paths, path) {
+			continue
+		}
+		if spent >= total {
+			out.WriteString("(diff for " + path + " truncated: budget spent)\n")
+			continue
+		}
+		piece := takeChars(block, perFile)
+		spent += len([]rune(piece))
+		out.WriteString(piece)
+	}
+	return out.String()
+}
+
+func contains(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+// BehavioralSrcFiles are the source files whose hunks change a line that does
+// something: a blank line or a comment changes nothing a reader calls behaviour.
+func BehavioralSrcFiles(diff string, srcFiles []string) []string {
+	var out []string
+	for _, block := range diffBlocks(diff) {
+		path, ok := blockPath(block)
+		if !ok || !contains(srcFiles, path) {
+			continue
+		}
+		if hasBehavioralLine(block) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// SelfCovered are the files among `behavioral` whose own added lines carry an
+// assertion. A repository may keep its tests beside the code, and such a file
+// is covered by itself — decided on the diff, so a large changeset does not
+// lose it to a prompt's context window.
+func SelfCovered(diff string, behavioral, assertionTokens []string) []string {
+	var out []string
+	for _, block := range diffBlocks(diff) {
+		path, ok := blockPath(block)
+		if !ok || !contains(behavioral, path) {
+			continue
+		}
+		asserts := false
+		for _, line := range strings.Split(block, "\n") {
+			rest, ok := changedLine(line)
+			if !ok {
+				continue
+			}
+			for _, token := range assertionTokens {
+				if token != "" && strings.Contains(rest, token) {
+					asserts = true
+					break
+				}
+			}
+			if asserts {
+				break
+			}
+		}
+		if asserts {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func hasBehavioralLine(block string) bool {
+	for _, line := range strings.Split(block, "\n") {
+		rest, ok := changedLine(line)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(rest)
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "/*") ||
+			strings.HasPrefix(trimmed, "*") || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// changedLine is the content of an added or removed line; false for context and
+// for the file headers.
+func changedLine(line string) (string, bool) {
+	if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
+		return "", false
+	}
+	if rest, ok := strings.CutPrefix(line, "+"); ok {
+		return rest, true
+	}
+	if rest, ok := strings.CutPrefix(line, "-"); ok {
+		return rest, true
+	}
+	return "", false
+}
+
+// PythonJSONList is `json.dumps(list, indent=1)`: the byte shape the cached
+// prompt used, so the prompt hashes the same way.
+func PythonJSONList(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	var out strings.Builder
+	out.WriteString("[\n")
+	for i, item := range items {
+		quoted, _ := json.Marshal(item)
+		out.WriteString(" " + string(quoted))
+		if i+1 < len(items) {
+			out.WriteString(",")
+		}
+		out.WriteString("\n")
+	}
+	out.WriteString("]")
+	return out.String()
+}
+
+// CoveragePrompt asks, file by file, whether each changed source file's change
+// is accounted for.
+func CoveragePrompt(caseDir, diff string, srcFiles, testFiles []string) (string, error) {
+	title, err := evidenceText(caseDir, "title.txt")
+	if err != nil {
+		return "", err
+	}
+	body, err := evidenceText(caseDir, "body.md")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(body) == "" {
+		body = "(empty)"
+	} else {
+		body = takeChars(body, 6000)
+	}
+	srcHunks := FileHunks(diff, srcFiles, 1500, 6000)
+	if srcHunks == "" {
+		srcHunks = "(no source hunks visible)"
+	}
+	testHunks := FileHunks(diff, testFiles, 1000, 4000)
+	if testHunks == "" {
+		testHunks = "(no test hunks visible)"
+	}
+	return "Answer ONE question about this pull request. Answer only from the evidence.\n\n" +
+		"Here are the SOURCE changes from the diff (hunks for source files only):\n" + srcHunks + "\n\n" +
+		"Here are the TEST changes from the diff (hunks for test files only):\n" + testHunks + "\n\n" +
+		"For EACH changed source file listed below, decide separately: is THIS file's change accounted for?\n" +
+		"Accounted for means EITHER the changed TEST files in this diff exercise or verify it, OR it is an implementation detail of the change the PR's description says it makes (a file the description's fix necessarily touches).\n" +
+		"A source file whose change is NOT exercised by any changed test AND is NOT part of the change the PR describes — an unrelated change the description does not mention — gets false.\n\n" +
+		"Changed source files:\n" + PythonJSONList(srcFiles) + "\n\n" +
+		"PR title: " + strings.TrimSpace(title) + "\n\n" +
+		"PR body:\n" + body + "\n\n" +
+		"Answer with exactly this JSON: {\"coverage\": { \"<path>\": true | false, ... } } — one boolean per listed source file, keyed by path, no other keys.", nil
+}
+
+// CoverageAll is the coverage answer ANDed over the files that still need one.
+// A file the answer did not mention counts as covered: an omission is not an
+// accusation.
+func CoverageAll(text string, behavioral []string) bool {
+	covered := map[string]bool{}
+	if block := covRe.FindStringSubmatch(text); block != nil {
+		for _, pair := range pairRe.FindAllStringSubmatch(block[1], -1) {
+			covered[pair[1]] = strings.EqualFold(pair[2], "true")
+		}
+	}
+	for _, path := range behavioral {
+		if value, ok := covered[path]; ok && !value {
+			return false
+		}
+	}
+	return true
+}

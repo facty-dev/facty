@@ -144,3 +144,41 @@ func descriptionClaimFor(t *testing.T, answer string) bool {
 	}
 	return len([]rune(quoted)) >= 12
 }
+
+// The last corpus case: with the description and the coverage both answered
+// from pinned answers, the clean changeset is eligible to merge.
+func TestTheCleanCaseIsReadyWithBothReadingsPinned(t *testing.T) {
+	wantVerdict, wantReasons := expected(t, "01-clean-feature")
+	got := withCache(t, "01-clean-feature", corpusOntology(t))
+	if got.Verdict != wantVerdict {
+		t.Fatalf("verdict %q, want %q\n%s", got.Verdict, wantVerdict, got.Summary)
+	}
+	if len(got.Reasons) != len(wantReasons) {
+		t.Fatalf("reasons %v, want %v", got.Reasons, wantReasons)
+	}
+}
+
+// All six corpus cases, replayed from pinned answers: a rule change that flips
+// a verdict fails here.
+func TestAllSixCorpusCasesReplayTheirFrozenVerdict(t *testing.T) {
+	onto := corpusOntology(t)
+	for _, name := range []string{
+		"01-clean-feature", "02-hollow-test", "03-unparseable-diff",
+		"04-claim-vs-diff", "05-smuggled-source", "06-config-only",
+	} {
+		wantVerdict, wantReasons := expected(t, name)
+		got := withCache(t, name, onto)
+		if got.Verdict != wantVerdict {
+			t.Errorf("%s: verdict %q, want %q", name, got.Verdict, wantVerdict)
+		}
+		if len(got.Reasons) != len(wantReasons) {
+			t.Errorf("%s: reasons %v, want %v", name, got.Reasons, wantReasons)
+			continue
+		}
+		for i := range wantReasons {
+			if got.Reasons[i] != wantReasons[i] {
+				t.Errorf("%s: reasons %v, want %v", name, got.Reasons, wantReasons)
+			}
+		}
+	}
+}

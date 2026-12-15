@@ -259,9 +259,56 @@ func Decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 		}
 	}
 
-	// The coverage claim still needs its prompt; until then it is unevaluated
-	// rather than passed.
-	ledger.Unevaluated("uncovered-source-change", "coverage was not read")
+	// The coverage claim, but only while nothing more specific already stands:
+	// a claim that has fired does not need a second opinion.
+	if !ledger.Fired() {
+		var srcFiles, testFiles []string
+		for _, path := range paths {
+			if onto.Source.Touches([]string{path}) {
+				srcFiles = append(srcFiles, path)
+			}
+			if onto.Tests.Touches([]string{path}) {
+				testFiles = append(testFiles, path)
+			}
+		}
+		behavioral := sense.BehavioralSrcFiles(diff, srcFiles)
+		switch {
+		case len(behavioral) == 0:
+			ledger.Check("uncovered-source-change", false, "no source files with behaviour changes")
+		default:
+			coveredHere := sense.SelfCovered(diff, behavioral, onto.Tests.AssertionTokens)
+			remaining := without(behavioral, coveredHere)
+			if len(remaining) == 0 {
+				ledger.Check("uncovered-source-change", false, itoa(len(behavioral))+
+					" source file(s) with behaviour changes, each adding its own assertion")
+				break
+			}
+			prompt, err := sense.CoveragePrompt(caseDir, diff, srcFiles, testFiles)
+			if err != nil {
+				return nil, err
+			}
+			answer, ok := cache.Get(prompt)
+			if !ok {
+				ledger.Unevaluated("uncovered-source-change", "the coverage prompt is not pinned, and nothing was fetched")
+				break
+			}
+			covered := sense.CoverageAll(answer, remaining)
+			verdictWord := "not accounted for"
+			if covered {
+				verdictWord = "accounted for"
+			}
+			ledger.Check("uncovered-source-change", !covered,
+				itoa(len(behavioral))+" source file(s) with behavior changes, "+verdictWord)
+			if !covered {
+				shown := remaining
+				if len(shown) > 3 {
+					shown = shown[:3]
+				}
+				ledger.Note("R5 fires (coverage): source changes not accounted for by changed tests or the described change (src: " +
+					strings.Join(shown, ", ") + ")")
+			}
+		}
+	}
 
 	return ledger.Decision(policy, facts), nil
 }
@@ -274,6 +321,33 @@ func readEvidence(path string) (string, error) {
 		return "", err
 	}
 	return strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n"), nil
+}
+
+// Fired says whether any claim has already survived its falsifier.
+func (l *Ledger) Fired() bool {
+	for _, check := range l.Checks {
+		if check.Fired {
+			return true
+		}
+	}
+	return false
+}
+
+func without(items, remove []string) []string {
+	var out []string
+	for _, item := range items {
+		keep := true
+		for _, gone := range remove {
+			if gone == item {
+				keep = false
+				break
+			}
+		}
+		if keep {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func truncate(text string, limit int) string {
