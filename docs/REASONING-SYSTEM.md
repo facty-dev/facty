@@ -75,7 +75,7 @@ Nine things exist. Everything else is a view of these.
 | Entity | What it is | Identity | Lives in |
 |---|---|---|---|
 | **Bundle** | a signed pack: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
-| **Ontology** | the layered statement of what is known: shape, conventions, priors, exemptions | content hash | inside a bundle |
+| **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions | content hash | inside a bundle |
 | **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a bundle |
 | **Fact** | `subject, predicate, value`, with confidence and a source | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
 | **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, premises)` | decision trace, Postgres |
@@ -120,14 +120,16 @@ A rule is an atom list on each side, with variables marked, and no function
 symbols — that is what makes closure terminate.
 
 ```json
-{ "id": "r-complex-untested", "salience": 20,
-  "when": [ {"subject": "?f", "predicate": "cyclomatic", "op": "above", "var": "T"},
+{ "id": "r-complex-untested", "salience": 20, "schemaVersion": 2,
+  "when": [ {"subject": "?f", "predicate": "cyclomatic", "op": "above", "measure": "cyclomatic"},
             {"subject": "?f", "predicate": "tested", "value": false} ],
   "then": [ {"subject": "?f", "predicate": "risk", "value": "high"} ] }
 ```
 
-`op` and `T` are the two things the current vocabulary lacks: a comparison, and a
-threshold sourced from the ontology rather than a constant. See §10.
+Variables join atoms, `op` compares, and `measure` resolves through the ontology's
+`measures` table so a threshold is calibration rather than a constant. Negation is
+stratified and checked at load. [ADR-0029](adr/0029-condition-vocabulary-atoms-operators-measures.md)
+settles all three, and the same atoms are what make `closure` expressible.
 
 A decision is the audit trail: it names the verdict, what it counted, what it
 excluded, and every derivation behind it.
@@ -270,6 +272,7 @@ second run is a rebuild or a hit, never a guess.
 | Absence is not zero | typed documents with optional fields; a decode test per artifact |
 | A row has a document | a reconciler test: every projected row resolves to an artifact |
 | Relevance is calibrated, not asserted | priors carry a rate, a sample and a source; `problems()` rejects a rate without a sample |
+| A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A model never decides | the engine has no HTTP client; a purity test proves it |
 | Spend is visible and bounded | every model call is logged; an operation declares whether it spends; a per-session cap |
 
@@ -304,7 +307,6 @@ for the backward direction.
 | Incremental matching (memories, retraction) | naive re-derivation is deterministic and adequate at case scale | a code index where a cycle exceeds the test loop's budget |
 | Semi-naive deltas in `closure` | recursion length is modest today | import or call-graph closure over a large tree |
 | Constraint solving for test selection | greedy selection is within a log factor | large hypothesis sets with expensive tests |
-| Thresholds as data, and an `above` operator | thresholds are two constants today; complexity reaches no rule | any domain adding a measured quantity (ADR-0028 note) |
 | Embeddings for retrieval | lexical matching covers current evidence | messy corpora where similarity beats keywords |
 | Aggregation inside recursion | reducers are staged outside the recursive term | rules that need a fixpoint over an aggregate |
 

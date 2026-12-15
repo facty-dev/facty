@@ -145,6 +145,12 @@ the repository's own loop calls the engine more often than anything else does.
 
 ## Note for later (2026-12-14): measures, thresholds and cost
 
+**Update (2026-12-15):** the vocabulary half of this note is decided — atoms,
+operators and declared measures are in
+[ADR-0029](0029-condition-vocabulary-atoms-operators-measures.md). What stays open
+is whether a non-code domain adopts a measure first, and whether cost enters
+`select`.
+
 Not decided here. Recorded so the observation is not lost.
 
 Complexity does not currently reach the rules at all. The only thresholds in the
@@ -184,7 +190,8 @@ in ADR-0027 asks for.
 ## Related Decisions
 
 [ADR-0027](0027-datalog-facts-and-a-rete-shaped-orchestrator.md) (the substrate
-this specifies), [ADR-0024](0024-a-judgement-is-claims-and-falsifiers.md) (claims,
+this specifies), [ADR-0029](0029-condition-vocabulary-atoms-operators-measures.md)
+(the atoms these modes evaluate), [ADR-0024](0024-a-judgement-is-claims-and-falsifiers.md) (claims,
 falsifiers, survivors), [ADR-0013](0013-run-spectrum.md) (how much of a run a
 model may influence), [ADR-0003](0003-detective-dss-neurosymbolic-core.md) (no
 model in the verdict path).
