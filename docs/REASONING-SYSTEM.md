@@ -84,7 +84,7 @@ to touch them, not before.
 | **Pack** | the signed knowledge artifact: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
 | **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions, each layer carrying its provenance ([ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md)) | content hash | inside a pack, resolved per case |
 | **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a pack |
-| **Fact** | `subject, predicate, value`, with confidence and a source | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
+| **Fact** | `subject, predicate, value`, plus either an observed `confidence` or a model `assertion` | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
 | **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, premises)` | decision trace, Postgres |
 | **Hypothesis** | a candidate explanation, with a prior and its claims | `id` within a case | case `pack/hypotheses.json` |
 | **Constraint** | an elimination or support rule aimed at one hypothesis | `id` within a case | case `pack/constraints.json` |
@@ -114,13 +114,25 @@ Experiment ──passes when──▶ Decision(verdict)   (the tree's pass signa
 
 ### 4.1 Artifacts: JSON, canonical, signed or hashed
 
-A fact keeps absence honest: a field that is not there was not stated.
+A fact keeps absence honest: a field that is not there was not stated. It also keeps
+numbers honest: a sensor counted, so it carries `confidence`; a model read something,
+so it carries an `assertion` and no number at all, because a model's "0.9" has no
+denominator we can name ([ADR-0031](adr/0031-numbers-name-their-reference-class.md)).
 
 ```json
 { "id": "f-8c1…", "type": "measure",
   "subject": "crates/facty-gate/src/sense.rs#post",
   "predicate": "cyclomatic", "value": 12,
-  "confidence": 1.0, "source": "codemetrics 0.13.0" }
+  "confidence": 1.0, "source": "codemetrics 0.13.0",
+  "title": "sense.rs post() scores 12 cyclomatic" }
+
+{ "id": "f-2a9…", "type": "reading",
+  "subject": "docs/contract.pdf#clause-4", "predicate": "party",
+  "value": "Acme Ltd",
+  "assertion": { "direction": "supports", "strength": "moderate",
+                 "span": "…signed by Acme Ltd…", "model": "…" },
+  "title": "Clause 4 names Acme Ltd as a party",
+  "description": "The signature block of clause 4 names Acme Ltd. This would be wrong if that block were a draft watermark." }
 ```
 
 A rule is an atom list on each side, with variables marked, and no function
@@ -148,6 +160,46 @@ excluded, and every derivation behind it.
   "trace": [ {"fact": "f-…", "rule": "r-…", "via": ["f-…"]} ],
   "indexKey": "sha256:…", "head": "…" }
 ```
+
+### 4.1.1 Every record explains itself
+
+`title` and `description` are required on every record a person will read or a model
+will later be given as context, because the moment of creation is the only moment
+the context is known. A record that arrives without its own explanation forces the
+next reader — human or model — to reconstruct it from identifiers.
+
+| Record | `title` | `description` | Why it matters |
+|---|---|---|---|
+| Pack, ontology layer | required | required | an operator chooses between packs by reading them |
+| Rule | required | required | a decision cites the rule; a sentence beats an id |
+| Hypothesis, constraint, question | required | required | these are the sentences a person is asked to accept or answer |
+| Decision | from the verdict | required | the summary a pull request comment carries |
+| Sensed fact (model-read) | required | required | the next call reasons over it, so it must carry its own reading |
+| Mechanical fact (sensor) | generated | optional | the triple is already a sentence: *sense.rs post() scores 12 cyclomatic* |
+
+Two conditions keep this from becoming decoration. A `description` states what the
+record asserts **and what would make it wrong**, never a restatement of the fields.
+And it is written by whoever created the record, at creation, so it is a record of
+what they knew rather than a later summary.
+
+For models this is not cosmetic. A fact whose description names its evidence span is
+cheaper and more accurate to reason over than one the next call has to reconstruct,
+and a description that names its own falsifier is the input `unproven` needs to be
+honest.
+
+### 4.1.2 Time is data, never a clock read
+
+Four rules, and they follow from determinism rather than from convenience:
+
+- an artifact carries `at` when its producer knows the time — a decision, a run
+  record, a sensed layer, a model call;
+- the engine never reads a clock; a caller passes the time. That is what makes a
+  replay byte-identical, and why `facty-engine` fails a test if it grows a clock;
+- a mechanical fact carries no timestamp at all, so two runs over one tree produce
+  the same bytes;
+- the projection adds `created_at` and `updated_at` per row, which the framework's
+  migration helpers supply in either language variant. A row timestamp describes the
+  projection, never the artifact, and is excluded from anything hashed or signed.
 
 ### 4.2 Relational: Postgres is the operator's view
 
@@ -197,6 +249,8 @@ create table facts (
   val_num    double precision,
   confidence real not null,
   source     text not null,              -- "codemetrics 0.13.0"
+  title      text not null,              -- written at creation, not reconstructed
+  description text,                      -- required for sensed facts, optional here
   primary key (index_key, id),
   check (num_nonnulls(val_str, val_bool, val_num) <= 1)
 );
@@ -223,6 +277,11 @@ create table derivations (
 );
 create index derivations_via on derivations using gin (via);
 ```
+
+Every table above also carries `created_at` and `updated_at`, which the migration
+helper supplies; they describe the projection and are excluded from anything hashed
+or signed. A rule's `title` and `description` live inside the `ast` jsonb and are
+enforced by validation rather than by a column.
 
 Two details carry invariants rather than convenience. The `check` on `facts` is the
 relational form of "a field that is absent is a field nobody stated": a value is one
@@ -338,6 +397,9 @@ second run is a rebuild or a hit, never a guess.
 | A row has a document | a reconciler test: every projected row resolves to an artifact |
 | Relevance is calibrated, not asserted | priors carry a rate, a sample and a source; `problems()` rejects a rate without a sample |
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
+| A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
+| Every record explains itself | `title` and `description` are required at creation, and a description names what would falsify the record |
+| Time is passed, never read | the engine fails a test if it grows a clock; mechanical facts carry no timestamp, so two runs over one tree are identical |
 | A model never decides | the engine has no HTTP client; a purity test proves it |
 | Spend is visible and bounded | every model call is logged; an operation declares whether it spends; a per-session cap |
 
