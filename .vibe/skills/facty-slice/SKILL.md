@@ -170,7 +170,9 @@ pass over an empty test function; that is why the gate exists.
 tells you what to ask, never what the answer is. The contract behind it — every
 slot, the engine chain that picks the next question, and what each field means —
 is [docs/INTERVIEWS.md](../../docs/INTERVIEWS.md); `facty interview --kind
-ontology --next` asks the same way about the repository's shape.
+ontology --next` asks the same way about the repository's shape, and
+`--answer <SLOT> <VALUE>` hands back what the person said — including `none`, and
+the exemption slots once the shape is stated.
 
 - Ask the person the question it printed with your **question tool** — the one
   built into this session — passing its `question`, its `header`, its `context`
@@ -262,7 +264,7 @@ account". That sentence is what the next attempt reads.
 | Review records | `.facty/reviews/<owner>-<repo>/<n>/` (the gate's verdict) |
 | Run records | `.facty/runs/EXP-n-*.json` (what each attempt did) |
 | A run's worktree | `.facty/worktrees/run-EXP-n` (on branch `facty/EXP-n`) |
-| Ontology | `.facty/ontology.json` (induced, never hand-edited) |
+| Ontology | `.facty/ontology.json` (induced by `facty adopt`, extended through the ontology interview, never hand-edited) |
 
 ## In an interactive session
 

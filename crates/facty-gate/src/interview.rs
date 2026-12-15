@@ -16,6 +16,9 @@
 //! many bets, one to try; many slices, one to run first. That is the same
 //! divergence and convergence the slice ladder names, one level up.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
 use facty_model::ost::OstTree;
 use facty_model::{Action, Condition, Fact, Rule, Values};
 
@@ -304,6 +307,30 @@ pub const ONTOLOGY_QUESTIONS: &[Question] = &[
         why: "A test with no spelling the document knows reads as hollow, which is the most expensive false block there is.",
         requires: &["tests.paths"],
     },
+    // What the document does not know yet. Asked after the shape above, because
+    // these questions are about exceptions to it, and answered into the record
+    // until the exemption can be written whole.
+    Question {
+        stage: "extend",
+        slot: "extension.exemption.claim",
+        asks: "Which change does this repository let through that the general rule would stop?",
+        why: "An exemption is a condition the gate stops blocking on, so it is stated by a person and named in the trace. Answer `none` when there is nothing to add.",
+        requires: &[],
+    },
+    Question {
+        stage: "extend",
+        slot: "extension.exemption.scope",
+        asks: "Which changed paths does that condition cover?",
+        why: "An exemption with no scope explains no change. The paths are what the gate matches a changeset against.",
+        requires: &["extension.exemption.claim"],
+    },
+    Question {
+        stage: "extend",
+        slot: "extension.exemption.source",
+        asks: "Which pull request or commit shows it in use?",
+        why: "The trace names where an exemption was seen. Answer `none` when nothing shows it yet, and the exemption is written without one.",
+        requires: &["extension.exemption.scope"],
+    },
 ];
 
 /// Which ontology slots the document already fills.
@@ -329,11 +356,127 @@ pub fn known_ontology(onto: &Ontology) -> Vec<&'static str> {
     {
         known.push("tests.assertions");
     }
-    // Exemptions are not a slot here on purpose: a repository may have none,
-    // and "none" is indistinguishable from "not asked" in the document. The
-    // proposal flow (`facty ontology scope`, then an edit) is where an exemption
-    // is stated, with the pull request that shows it in use.
+    // The document cannot close a question about what it lacks. `onto.exemptions`
+    // is read by the gate, never by this table: "no exemption" and "never asked"
+    // are the same state in the document, which is what the record is for.
     let _ = &onto.exemptions;
+    known
+}
+
+/// What one person answered that the document does not carry.
+///
+/// Some questions have no field to land in. "Which change does this repository
+/// let through that the rule would stop?" is answered by an exemption or by
+/// *none*, and the document cannot tell `none` from *not asked* — an empty list
+/// is what both look like. This record keeps such an answer, so an interview can
+/// close a slot without inventing a field for it, and a `none` is a decision a
+/// later reader can see rather than an absence.
+///
+/// The file is `.facty/interviews/<kind>.json`, beside the artifacts it is
+/// about. It holds answers only: an answer that belongs in the document is
+/// written there by the surface that collected it, and cleared from here.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Answers {
+    #[serde(rename = "@type", default = "answers_type")]
+    pub doc_type: String,
+    #[serde(default)]
+    pub kind: String,
+    /// The answers a person gave, by slot.
+    #[serde(default)]
+    pub said: BTreeMap<String, String>,
+    /// The slots a person closed with `none`: asked, and there is nothing to say.
+    #[serde(default)]
+    pub none: BTreeSet<String>,
+}
+
+fn answers_type() -> String {
+    "InterviewAnswers".into()
+}
+
+impl Default for Answers {
+    fn default() -> Answers {
+        Answers {
+            doc_type: answers_type(),
+            kind: String::new(),
+            said: BTreeMap::new(),
+            none: BTreeSet::new(),
+        }
+    }
+}
+
+impl Answers {
+    /// An empty record for one interview.
+    pub fn of(kind: &str) -> Answers {
+        Answers {
+            kind: kind.to_string(),
+            ..Answers::default()
+        }
+    }
+
+    /// Where the record lives: `.facty/interviews/<kind>.json`.
+    pub fn path(root: &Path, kind: &str) -> PathBuf {
+        root.join(".facty/interviews").join(format!("{kind}.json"))
+    }
+
+    /// The record, or an empty one. A record that will not parse is an error
+    /// rather than an empty start: it holds answers somebody gave.
+    pub fn load(root: &Path, kind: &str) -> Result<Answers, String> {
+        let path = Answers::path(root, kind);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text)
+                .map_err(|e| format!("{} is not an interview record: {e}", path.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Answers::of(kind)),
+            Err(error) => Err(format!("{} is not readable: {error}", path.display())),
+        }
+    }
+
+    pub fn save(&self, root: &Path) -> Result<(), String> {
+        let path = Answers::path(root, &self.kind);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("{} is not writable: {e}", dir.display()))?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(&path, format!("{text}\n"))
+            .map_err(|e| format!("{} is not writable: {e}", path.display()))
+    }
+
+    /// Whether this slot is closed: answered here, or answered with `none`.
+    pub fn states(&self, slot: &str) -> bool {
+        self.said.contains_key(slot) || self.none.contains(slot)
+    }
+
+    pub fn said(&self, slot: &str) -> Option<&str> {
+        self.said.get(slot).map(String::as_str)
+    }
+
+    pub fn set(&mut self, slot: &str, answer: &str) {
+        self.none.remove(slot);
+        self.said.insert(slot.to_string(), answer.to_string());
+    }
+
+    pub fn set_none(&mut self, slot: &str) {
+        self.said.remove(slot);
+        self.none.insert(slot.to_string());
+    }
+
+    pub fn clear(&mut self, slots: &[&str]) {
+        for slot in slots {
+            self.said.remove(*slot);
+            self.none.remove(*slot);
+        }
+    }
+}
+
+/// Which ontology slots are closed: what the document states, plus what the
+/// record holds.
+pub fn known_ontology_with(onto: &Ontology, answers: &Answers) -> Vec<&'static str> {
+    let mut known = known_ontology(onto);
+    for question in ONTOLOGY_QUESTIONS {
+        if answers.states(question.slot) {
+            known.push(question.slot);
+        }
+    }
     known
 }
 
@@ -342,8 +485,8 @@ pub fn next_ost(tree: &OstTree) -> Option<Question> {
     first_unanswered(QUESTIONS, &known(tree))
 }
 
-/// The next question the ontology asks, for any surface holding a loaded
-/// document.
-pub fn next_ontology(ontology: &Ontology) -> Option<Question> {
-    first_unanswered(ONTOLOGY_QUESTIONS, &known_ontology(ontology))
+/// The next question the ontology asks: what the document states, and what the
+/// person already answered.
+pub fn next_ontology(ontology: &Ontology, answers: &Answers) -> Option<Question> {
+    first_unanswered(ONTOLOGY_QUESTIONS, &known_ontology_with(ontology, answers))
 }

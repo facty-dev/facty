@@ -6,8 +6,9 @@ refused on the way.
 
 **Date:** 2026-12-14
 **Status:** one table and one chain drive every surface — the terminal, the
-harness feed and the dashboard's screens (PR #49). Two kinds are built, `ost` and
-`ontology`; `slice` and `review` are specified in the contract and not built.
+harness feed and the dashboard's screens (PR #49). Two kinds are built: `ost`, and
+`ontology`, which states the repository's shape and then takes the exemptions that
+extend it. `slice` and `review` are specified in the contract and not built.
 
 docassemble's interviews are not forms with a fixed order. Each question
 declares the variable it fills and the variables it depends on, and the
