@@ -1380,3 +1380,28 @@ Measured on this repository: 134 files, all parsed, 7,104 facts, 1.2 s wall, byt
 across two runs. 76 imports are recorded as unresolved (item-level `use crate::Type;`, which
 names an item rather than a file); they are counted rather than guessed, and a rule that
 needs them treats their absence as a richness gap.
+
+## 2026-12-15 — stage 9's blocker: `pgvector` is not installed here
+
+Stage 9 (retrieval as a prior, ADR-0033) needs `pgvector` for kNN over settled work
+products. Probed the local Postgres this repository's dashboard uses:
+
+```
+$ psql "postgres://$(whoami)@localhost/facty" -tAc "select name from pg_available_extensions"
+amcheck autoinc bloom … cube dblink … earthdistance … fuzzystrmatch hstore … intarray isn
+jsonb_plperl … lo ltree moddatetime … pg_trgm pgcrypto pgrowloc …
+```
+
+`vector` is absent from `pg_available_extensions`, so `CREATE EXTENSION vector` cannot
+succeed and the retrieval half of the stage cannot be exercised here. Available and worth
+remembering for the parts that do not need cosine distance: `pg_trgm` (near-duplicate
+detection, which ADR-0033 also asks for), `ltree` (the tree paths), `cube` and
+`earthdistance` (not a substitute for a vector index).
+
+What this blocks and what it does not. Blocked: the neighbour set, the `observed` rate with
+its sample, the exclusion of the case from its own neighbour set, and the replay check for
+a reproduced neighbour set — every one of those is a query against a vector column. Not
+blocked: the two guards that make the stage safe (`a rule that compares a similarity is
+rejected`, `a neighbour set containing the case under judgement is rejected`), which are
+validation over facts and need no extension. Installing the extension on the host is the
+step that unblocks the rest; the roadmap's stage 9 is where it resumes.
