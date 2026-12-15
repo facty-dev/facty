@@ -352,6 +352,11 @@ take 3 or 4 — not both. Finishing two stages with their exit criteria met beat
   `docs/research/deps-log.md`, and prefer the one already in the workspace;
 - a test fails for reasons that predate the stage — record it, do not paper over it.
 
+One such failure is known before you start: `cargo test --workspace` panics inside insta in
+`every_corpus_case_decision_matches_its_snapshot` when tests run in parallel, and passes when
+run alone or per crate. It reproduces with no new code present, so it is not yours. Note it and
+carry on.
+
 **Branch.** All of this lands on `feat/reasoning-system`, so the work can be reviewed as one
 change set. Do not merge it, do not push it, and do not branch per stage — a stage that needs
 its own branch has been cut wrong.
