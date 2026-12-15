@@ -400,6 +400,50 @@ of three shapes or none, never two. And the primary key on `derivations` include
 `via`, so two proofs of one fact coexist instead of the first one winning, which is
 what makes corroboration a query.
 
+### 4.5 The code index, and the discipline that keeps it useful
+
+Richer rules are authoring work now: the vocabulary has operators, variables across atoms and
+closure (§4.1, ADR-0029), so a rule can already say what it needs to say. What limits the
+system is the facts. Sensors emit per-symbol measurements today — `path#symbol` subjects with
+`cyclomatic` and `debt` — which is enough for a ratchet and nowhere near enough for a review
+gate that has to answer "is this tested", "what depends on this" or "does this follow the
+conventions".
+
+The discipline that keeps the index from becoming an expensive hobby: **a fact family exists
+because a rule reads it.** Every family below names its consumer, and a family with no
+consumer is not built.
+
+| Family | Example predicates | Cost to produce | What it enables |
+|---|---|---|---|
+| **structure** | `defines(path, sym)`, `kind(sym, fn)`, `span(sym, …)`, `package(path)` | tree-sitter, deterministic | every other family addresses symbols through this one |
+| **measures** | `cyclomatic(sym, n)`, `cognitive(sym, n)`, `debt(sym, n)` | existing analysers | thresholds, the ratchet, "where is the risk concentrated" |
+| **imports** | `imports(path, path)`, `uses(path, package)` | same parse | layering violations, cycle detection, blast radius |
+| **tests** | `test(path)`, `asserts(sym, n)`, `exercises(test, sym)` | parse plus naming, later a call graph | "is this change tested", hollow-test detection |
+| **change** | `touched(commit, path)`, `author(commit, who)`, `reviews(pr, who)` | git plumbing | ownership, churn, "who knows this" |
+| **conventions** | `naming(sym, snake)`, `layer(path, domain)` | ontology plus parse | style claims that a person can read |
+
+**Recursion is where the index pays.** `imports` transitive, `callers` transitive and
+`exercises` folded over calls are closures, and they are the questions a reviewer actually
+asks: what reaches this, and what reaches it. This is the workload `closure` exists for.
+
+**Scale decides which step of ADR-0028 is taken.** A mid-sized repository is around 10⁴
+files and 10⁵ symbols, with edges of the same order — enough that a naive pass is seconds
+and a closure is where a naive pass stops being acceptable. The ladder is already written:
+predicate indexes first, semi-naive deltas in `closure` second, memories never unless a
+measurement demands them.
+
+**The index has to say what it could not read.** A file that fails to parse produces no
+symbols, and from that silence a rule would conclude "nothing untested here". So the census
+carries per-family coverage, and an unparsed file is a recorded gap rather than an absence —
+the same rule the sensor census already follows at smaller scale.
+
+**Four things deliberately not indexed.** Type information, because it is a compiler's job
+and a partial one misleads. Control flow within a function, because the measures summarise
+what the rules ask about. Embeddings of code, because retrieval covers that where it is
+needed and a vector column of source is a maintenance cost with no rule behind it. And
+anything the target language's own tooling reports better — `go vet`, `clippy` — because the
+index is a substrate for reasoning, not a replacement for a linter.
+
 ## 5. The engine
 
 One matcher, three modes, one semantics:
@@ -683,9 +727,9 @@ for the backward direction.
 | Deferred | Why it is safe to defer | What would force it |
 |---|---|---|
 | Incremental matching (memories, retraction) | naive re-derivation is deterministic and adequate at case scale | a code index where a cycle exceeds the test loop's budget |
-| Semi-naive deltas in `closure` | recursion length is modest today | import or call-graph closure over a large tree |
+| Semi-naive deltas in `closure` | recursion length is modest today | import or call-graph closure over a large tree, which §4.5 makes likely |
 | Constraint solving for test selection | greedy selection is within a log factor | large hypothesis sets with expensive tests |
-| Aggregation inside recursion | reducers are staged outside the recursive term | rules that need a fixpoint over an aggregate |
+| Aggregation inside recursion | reducers are staged outside the recursive term | rules that need a fixpoint over an aggregate, such as fan-in over a closure |
 
 ## 12. What "sound" means here
 
