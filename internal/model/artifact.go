@@ -60,6 +60,9 @@ type Condition struct {
 	Cmp                *string  `json:"cmp,omitempty"`
 	CompareToSubject   *string  `json:"compareToSubject,omitempty"`
 	CompareToPredicate *string  `json:"compareToPredicate,omitempty"`
+	// ValueField names the column a comparison reads when the clause compares
+	// against another fact rather than against a literal.
+	ValueField *string `json:"valueField,omitempty"`
 	// Var binds this clause to every other clause in the rule that names the
 	// same variable: the two atoms join, which is what makes a recursive
 	// relation expressible without function symbols (ADR-0029).
