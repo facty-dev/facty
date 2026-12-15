@@ -214,7 +214,10 @@ ask, and an order that says what follows from the conclusion
                     "corroborated": false} ],
   "authorities": [ {"work": "#48", "settled": "merged", "class": "custom",
                     "discount": "age"} ],
-  "order":     "eligible to merge under the policy in force",
+  "order":     [ {"verb": "comment", "target": "facty-dev/facty#51",
+                  "reason": "the claim held", "licence": "pack:review-gate@1.2.0"},
+                 {"verb": "recommend_merge", "target": "facty-dev/facty#51",
+                  "reason": "no claim fired", "licence": "pack:review-gate@1.2.0"} ],
   "costs":     {"calls": 1, "tokens": 2841},
   "trace":     [ {"fact": "f-…", "rule": "r-…", "via": ["f-…"]} ],
   "indexKey": "sha256:…", "head": "…" }
@@ -223,6 +226,14 @@ ask, and an order that says what follows from the conclusion
 A reader stops after `summary` and `order` and has the answer; one who reads `analysis` and
 `credibility` has the argument, including why one source was believed over another. An
 empty section says it is empty rather than going missing.
+
+The order is a *list* of typed actions, each with its own reason and the layer that
+licensed it, because a real order has several elements: comment, label, mark ready, close,
+merge. Rules conclude those actions as entailments and an executor outside the engine
+performs them, so the judgment cannot disagree with what the system does, and an
+irreversible verb like merging is split into `recommend_merge` — always derivable — and
+`merge`, which only a policy layer may license
+([ADR-0036](adr/0036-an-order-is-a-list-of-actions.md)).
 
 ### 4.1.1 Every record explains itself
 
