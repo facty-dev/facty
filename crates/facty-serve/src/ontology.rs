@@ -66,6 +66,44 @@ pub struct Page {
     pub problems: Vec<IssueView>,
     /// Whether the document says enough to judge a change.
     pub knows_the_shape: bool,
+    /// The layers the document is a stack of, in the order they apply. Empty for a
+    /// version 1 document, which was always one base layer.
+    pub layers: Vec<LayerView>,
+    /// How many of them are in force, and how many are only proposed.
+    pub in_force: usize,
+    pub proposed: usize,
+    /// True when every layer is proposed: the gate reports them and judges with
+    /// nothing, which a reader has to be told rather than left to infer.
+    pub nothing_judges: bool,
+    /// What a finding of each kind obliges, as this repository stated it.
+    pub dispositions: Vec<DispositionView>,
+}
+
+/// One layer, as a reader needs to see it: what it says, where it came from, and
+/// whether anybody accepted it.
+#[derive(Serialize, Debug)]
+pub struct LayerView {
+    pub name: String,
+    pub kind: String,
+    /// `base`, `sensed` or `stated`.
+    pub from: String,
+    /// `proposed`, `ratified` or `retired`.
+    pub status: String,
+    pub source: String,
+    pub sensor: String,
+    pub at: String,
+    /// Who accepted it. Empty while it is proposed, and that emptiness is the point.
+    pub by: String,
+    pub in_force: bool,
+    /// The fields this layer states, by name, so a reader can see what it covers.
+    pub states: Vec<String>,
+}
+
+/// One row of the policy: what a finding of this kind obliges.
+#[derive(Serialize, Debug)]
+pub struct DispositionView {
+    pub kind: String,
+    pub disposition: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -122,6 +160,11 @@ pub fn unavailable(problem: String) -> Page {
         exemptions: Vec::new(),
         problems: Vec::new(),
         knows_the_shape: false,
+        layers: Vec::new(),
+        in_force: 0,
+        proposed: 0,
+        nothing_judges: false,
+        dispositions: Vec::new(),
     }
 }
 
@@ -142,22 +185,45 @@ pub fn page(row: Option<Pack>) -> Page {
         }
     };
     let problems = onto.problems();
+    let layers: Vec<LayerView> = onto.layers.iter().map(layer_view).collect();
+    let in_force = onto.layers.iter().filter(|layer| layer.judges()).count();
+    let proposed = onto
+        .layers
+        .iter()
+        .filter(|layer| layer.status == facty_gate::Status::Proposed)
+        .count();
+    // The screen shows the view the gate judges with, not the raw fields: a
+    // document whose conventions live in a ratified layer has them, and reading the
+    // flat fields would show a repository with no conventions at all.
+    let shaped = onto.resolved();
     Page {
         present: true,
         problem: None,
+        layers,
+        in_force,
+        proposed,
+        nothing_judges: !onto.layers.is_empty() && in_force == 0,
+        dispositions: onto
+            .dispositions
+            .iter()
+            .map(|(kind, disposition)| DispositionView {
+                kind: kind.clone(),
+                disposition: disposition.clone(),
+            })
+            .collect(),
         pack: Some(row.id),
         pack_version: Some(row.version),
         document_version: Some(onto.version.clone()),
         signed_by: Some(row.signed_by),
-        repo: Some(onto.repo.clone()),
-        source: Some(onto.source.path_pattern.clone()),
-        language: Some(onto.source.language.clone()),
-        tests: Some(onto.tests.path_pattern.clone()),
-        framework: Some(onto.tests.framework.clone()),
-        assertion_tokens: onto.tests.assertion_tokens.clone(),
-        config: onto.config.path_patterns.clone(),
-        other: onto.other.clone(),
-        build: match &onto.build {
+        repo: Some(shaped.repo.clone()),
+        source: Some(shaped.source.path_pattern.clone()),
+        language: Some(shaped.source.language.clone()),
+        tests: Some(shaped.tests.path_pattern.clone()),
+        framework: Some(shaped.tests.framework.clone()),
+        assertion_tokens: shaped.tests.assertion_tokens.clone(),
+        config: shaped.config.path_patterns.clone(),
+        other: shaped.other.clone(),
+        build: match &shaped.build {
             Build {
                 command: None,
                 test_command: None,
@@ -167,10 +233,41 @@ pub fn page(row: Option<Pack>) -> Page {
                 test_command: build.test_command.clone(),
             }),
         },
-        priors: onto.priors.iter().map(prior_view).collect(),
-        exemptions: onto.exemptions.iter().map(exemption_view).collect(),
+        priors: shaped.priors.iter().map(prior_view).collect(),
+        exemptions: shaped.exemptions.iter().map(exemption_view).collect(),
         problems: problems.iter().map(issue_view).collect(),
-        knows_the_shape: onto.knows_the_shape(),
+        knows_the_shape: shaped.knows_the_shape(),
+    }
+}
+
+/// One layer, with the words a reader needs rather than the enum's.
+fn layer_view(layer: &facty_gate::Layer) -> LayerView {
+    LayerView {
+        name: layer.name.clone(),
+        kind: layer.kind.clone(),
+        from: match layer.provenance.from {
+            facty_gate::From::Base => "base",
+            facty_gate::From::Sensed => "sensed",
+            facty_gate::From::Stated => "stated",
+        }
+        .to_string(),
+        status: match layer.status {
+            facty_gate::Status::Proposed => "proposed",
+            facty_gate::Status::Ratified => "ratified",
+            facty_gate::Status::Retired => "retired",
+        }
+        .to_string(),
+        source: layer.provenance.source.clone(),
+        sensor: layer.provenance.sensor.clone(),
+        at: layer.provenance.at.clone(),
+        by: layer.provenance.by.clone(),
+        in_force: layer.judges(),
+        states: layer
+            .statements
+            .stated()
+            .into_iter()
+            .map(|(field, _)| field.to_string())
+            .collect(),
     }
 }
 
@@ -249,6 +346,87 @@ mod tests {
         }))));
         assert_eq!(page.priors[0].rate, None);
         assert_eq!(page.priors[0].sample, None);
+    }
+
+    /// A layered document is a stack of claims about itself, and the screen has to
+    /// show which of them are in force and who accepted them. A reader who cannot see
+    /// that cannot tell what the gate is judging with.
+    #[test]
+    fn a_layered_document_shows_its_layers_and_who_accepted_them() {
+        let page = page(Some(row(serde_json::json!({
+            "repo": "facty-dev/facty",
+            "layers": [
+                { "name": "read-from-the-tree", "kind": "shape",
+                  "provenance": {"from": "sensed", "source": ".", "sensor": "adopt 0.1.0",
+                                 "at": "2026-12-15T01:00:00Z", "by": "chart"},
+                  "status": "ratified",
+                  "statements": {"source": {"path_pattern": "crates/**", "language": "rust"}} },
+                { "name": "a-person-said", "kind": "conventions",
+                  "provenance": {"from": "stated", "by": "chart"},
+                  "status": "proposed",
+                  "statements": {"tests": {"path_pattern": "crates/**/tests/**",
+                                            "framework": "cargo test",
+                                            "assertion_tokens": ["assert!"]}} }
+            ]
+        }))));
+        assert!(page.present, "{:?}", page.problem);
+        assert_eq!(page.layers.len(), 2);
+        assert_eq!(page.layers[0].status, "ratified");
+        assert_eq!(page.layers[0].from, "sensed");
+        assert_eq!(page.layers[0].by, "chart");
+        assert_eq!(page.layers[0].states, vec!["source"]);
+        assert!(page.layers[0].in_force);
+        assert_eq!(page.layers[1].status, "proposed");
+        assert!(!page.layers[1].in_force);
+        assert_eq!(page.in_force, 1);
+        assert_eq!(page.proposed, 1);
+        assert!(!page.nothing_judges);
+    }
+
+    /// The shape comes from the resolved view. Reading the flat fields would show a
+    /// document whose conventions live in a layer as having none — the mistake the
+    /// gate already made once and `problems()` now avoids.
+    #[test]
+    fn the_shape_is_the_view_the_gate_judges_with() {
+        let page = page(Some(row(serde_json::json!({
+            "repo": "facty-dev/facty",
+            "source": {"path_pattern": "nothing/**"},
+            "layers": [{ "name": "the-real-one", "kind": "shape",
+                         "provenance": {"from": "stated", "by": "chart"},
+                         "status": "ratified",
+                         "statements": {"source": {"path_pattern": "crates/**", "language": "rust"},
+                                        "tests": {"path_pattern": "crates/**/tests/**",
+                                                  "framework": "cargo test",
+                                                  "assertion_tokens": ["assert!"]}} }]
+        }))));
+        assert_eq!(page.source.as_deref(), Some("crates/**"));
+        assert_eq!(page.tests.as_deref(), Some("crates/**/tests/**"));
+        assert!(page.knows_the_shape);
+    }
+
+    /// A stack in which nothing is ratified judges with nothing, and the page says so
+    /// rather than rendering a confident-looking empty table.
+    #[test]
+    fn a_stack_with_nothing_in_force_says_so() {
+        let page = page(Some(row(serde_json::json!({
+            "repo": "facty-dev/facty",
+            "layers": [{ "name": "a-reading", "kind": "shape",
+                         "provenance": {"from": "sensed", "source": "."},
+                         "status": "proposed",
+                         "statements": {"source": {"path_pattern": "src/**"}} }]
+        }))));
+        assert!(page.nothing_judges);
+        assert_eq!(page.in_force, 0);
+        assert_eq!(page.proposed, 1);
+        // and the resolved view is what a reader can see: nothing
+        assert_eq!(page.source.as_deref(), Some(""));
+        assert!(
+            page.problems
+                .iter()
+                .any(|issue| issue.detail.contains("no layer is in force")),
+            "{:?}",
+            page.problems
+        );
     }
 
     /// A document the gate cannot read is a problem on the screen, not an empty

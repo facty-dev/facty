@@ -24,14 +24,6 @@ fn decision(verdict: &str, reasons: &[&str]) -> Decision {
                 detail: String::new(),
                 evaluated: true,
             },
-            // Not in the reason registry: the screen must still name it in
-            // prose rather than printing a machine code as the heading.
-            Check {
-                rule: "made-up-rule".into(),
-                fired: false,
-                detail: String::new(),
-                evaluated: true,
-            },
         ],
         trace: vec!["diff: 2 files changed".into()],
         calls: 3,
@@ -63,8 +55,12 @@ fn seed(root: &std::path::Path, number: u64, verdict: &str, reasons: &[&str]) {
         .expect("seed");
 }
 
+/// The card is the document, section by section, in the order a judgment reads.
+///
+/// This is the third rendering ADR-0035 §8 names: the comment, the command line and
+/// this page read one `Decision` and must not disagree about what was decided.
 #[test]
-fn the_card_names_every_reason_in_plain_words() {
+fn the_card_is_the_documents_ten_sections_in_order() {
     let root = scratch("card");
     seed(&root, 42, "blocked", &["hollow-test"]);
 
@@ -75,55 +71,105 @@ fn the_card_names_every_reason_in_plain_words() {
     assert_eq!(card.row.key, "facty-dev-facty");
     assert_eq!(card.row.head, "a1b2c3d", "the commit is shown short");
     assert_eq!(card.row.reasons.len(), 1);
-    assert_eq!(card.row.reasons[0].title, "The pull request's tests assert nothing");
     assert!(
         card.row.reasons[0].remedy.contains("Add real assertions"),
         "the remedy tells a person what to do: {:?}",
         card.row.reasons[0].remedy
     );
     assert_eq!(card.diff.as_deref(), Some("diff --git a/x b/x\n"));
-    assert_eq!(card.calls, 3);
+
+    let keys: Vec<&str> = card.sections.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        vec![
+            "summary",
+            "findings",
+            "issues",
+            "analysis",
+            "credibility",
+            "authorities",
+            "verdict",
+            "order",
+            "costs",
+            "trace"
+        ],
+        "the ten sections, in the order a judgment reads"
+    );
+    // Every section answers the question a reader arrives with, and an empty one
+    // still says it is empty.
+    assert!(card.sections.iter().all(|s| !s.question.is_empty()));
+    assert!(card.sections.iter().all(|s| !s.empty.is_empty()));
+    // The verdict carries the remedy, so a reader who is told no is told what would
+    // change it.
+    let verdict = card.sections.iter().find(|s| s.key == "verdict").unwrap();
+    assert!(
+        verdict
+            .lines
+            .iter()
+            .any(|line| line.text.contains("Add real assertions")),
+        "the remedy is in the verdict: {:?}",
+        verdict.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
+    // And what it cost is the document's, not a second count on the page.
+    let costs = card.sections.iter().find(|s| s.key == "costs").unwrap();
+    assert!(
+        costs
+            .lines
+            .iter()
+            .any(|line| line.text.contains("3 claims were read from the model")),
+        "{:?}",
+        costs.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
 }
 
-/// A check that did not fire must read as the claim that held. Repeating the
-/// failure phrasing with the word "clean" beside it tells a reader the opposite
-/// of what happened.
+/// A claim that held reads as the claim that held, and says so at a glance.
+/// Repeating the failure phrasing with the word "clean" beside it tells a reader
+/// the opposite of what happened.
 #[test]
-fn a_check_that_did_not_fire_reads_as_the_claim_that_held() {
+fn a_claim_that_held_reads_as_the_claim_that_held() {
     let root = scratch("held");
     seed(&root, 11, "ready", &[]);
 
     let card = reviews::card(&root, "facty-dev-facty", 11).expect("card");
-    let clean = card
-        .checks
+    let issues = card.sections.iter().find(|s| s.key == "issues").unwrap();
+    let line = issues
+        .lines
         .iter()
-        .find(|check| check.title == "The changeset does not parse")
-        .expect("the parse check is listed");
+        .find(|line| line.text.starts_with("Changeset parses"))
+        .expect("the parse claim is listed");
 
-    assert!(!clean.fired);
-    assert_eq!(clean.title, "The changeset does not parse");
     assert_eq!(
-        clean.held, "Changeset parses",
+        line.text, "Changeset parses — held",
         "a clean row states what held, not what would have failed"
     );
+    assert_eq!(line.tone, "held", "and a page can colour it");
 }
 
+/// A record that names a reason the registry has never heard of is a record from an
+/// older gate. The page still has to name it in prose, with the slug as a
+/// parenthetical trace key rather than as the sentence (AGENTS.md rule 10).
 #[test]
-fn a_rule_outside_the_registry_is_named_in_prose_not_as_a_code() {
+fn a_reason_outside_the_registry_is_named_in_prose_not_as_a_code() {
     let root = scratch("unregistered");
-    seed(&root, 7, "ready", &[]);
+    seed(&root, 7, "blocked", &["made-up-rule"]);
 
     let card = reviews::card(&root, "facty-dev-facty", 7).expect("card");
-    let unknown = card
-        .checks
+    let verdict = card.sections.iter().find(|s| s.key == "verdict").unwrap();
+    let unknown = verdict
+        .lines
         .iter()
-        .find(|c| c.title.contains("made-up-rule"))
-        .expect("the unregistered check is still listed");
+        .find(|line| line.text.contains("made-up-rule"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the unregistered reason is still named: {:?}",
+                verdict.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+            )
+        });
 
     assert!(
-        unknown.title.starts_with("Unregistered check"),
+        unknown.text.starts_with("An unregistered check"),
         "a slug must never be the primary name: {}",
-        unknown.title
+        unknown.text
     );
 }
 
@@ -211,7 +257,15 @@ async fn an_exemption_explains_the_review_without_joining_the_reasons() {
         .expect("seed an explained review");
 
     let card = reviews::card(&root, "facty-dev-facty", 43).expect("card");
-    assert_eq!(card.explanations.len(), 1);
+    let verdict = card.sections.iter().find(|s| s.key == "verdict").unwrap();
+    assert!(
+        verdict
+            .lines
+            .iter()
+            .any(|line| line.text.contains("docs-only changes are merged without tests")),
+        "the exemption is explained in the verdict: {:?}",
+        verdict.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
     assert_eq!(
         card.row.reasons.len(),
         1,
@@ -224,6 +278,121 @@ async fn an_exemption_explains_the_review_without_joining_the_reasons() {
     app.get("/reviews/facty-dev-facty/43")
         .await
         .assert_ok()
-        .assert_see("What this repository already lets through")
-        .assert_see("PR #7529");
+        // The exemption is explained where a reader looks for the verdict, in the
+        // document's own words, and it says what it does not do.
+        .assert_see("docs-only changes are merged without tests")
+        .assert_see("It explains the verdict; it does not decide it.");
+}
+
+/// The rendered page: ten numbered sections, a map to them, and each line marked
+/// with how it came out. This is the surface an operator reads without opening the
+/// pull request, so what it shows is the whole claim.
+#[laravel::test]
+async fn the_page_renders_the_document_section_by_section(_app: Application) {
+    let root = scratch("page-document");
+    seed(&root, 51, "blocked", &["hollow-test"]);
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", root.to_str().unwrap())
+        .create();
+    app.get("/reviews/facty-dev-facty/51")
+        .await
+        .assert_ok()
+        // the map, then the sections
+        .assert_see("doc-jump")
+        .assert_see("What I found")
+        .assert_see("What I had to decide")
+        .assert_see("The reasoning")
+        .assert_see("What follows")
+        .assert_see("What the system did")
+        // each section keeps the question it answers
+        .assert_see("The claims that had to hold")
+        // and each line says how it came out, in a way colour is not needed for
+        .assert_see("tone-held")
+        .assert_see("tone-failed");
+}
+
+/// A verdict recorded before the document had sections still opens as a document.
+/// The page derives the presentation and never the verdict, so an old record reads
+/// rather than re-deciding itself.
+#[test]
+fn a_record_from_before_the_sections_still_reads() {
+    let root = scratch("legacy");
+    // `decision()` builds the record the way the pre-section gate wrote it: checks
+    // and reasons, no sections.
+    seed(&root, 52, "blocked", &["hollow-test"]);
+    let stored = ReviewStore::open(&root).read("facty-dev/facty", 52).expect("read");
+    assert!(
+        stored.decision.has_no_sections(),
+        "the fixture is a record from before the sections"
+    );
+
+    let card = reviews::card(&root, "facty-dev-facty", 52).expect("card");
+    assert_eq!(card.sections.len(), 10);
+    assert_eq!(
+        card.row.verdict, "blocked",
+        "the recorded verdict is untouched by the rendering"
+    );
+}
+
+/// What a run did about the order is on the page beside it. "The comment recommends
+/// a merge" and "a comment was posted" are different claims, and an operator checks
+/// the second one.
+#[laravel::test]
+async fn the_page_shows_what_a_run_performed(_app: Application) {
+    let root = scratch("performed");
+    seed(&root, 53, "ready", &[]);
+    let dir = ReviewStore::open(&root).dir("facty-dev/facty", 53);
+    let log = facty_gate::order::Record {
+        verb: "comment".into(),
+        target: "facty-dev/facty#53".into(),
+        outcome: facty_gate::order::Outcome::Done,
+        severity: facty_gate::order::Severity::Harmless,
+        detail: "commented".into(),
+        idempotency_key: "k".into(),
+        at: "2026-12-11T09:15:00Z".into(),
+    };
+    std::fs::write(
+        dir.join("order.jsonl"),
+        format!("{}\n", serde_json::to_string(&log).unwrap()),
+    )
+    .expect("write the log");
+
+    let card = reviews::card(&root, "facty-dev-facty", 53).expect("card");
+    assert_eq!(card.actions.len(), 1);
+    assert_eq!(card.actions[0].outcome, "done");
+    assert_eq!(card.performed, 1);
+    assert!(
+        card.actions[0].licence.starts_with("pack:"),
+        "the licence is the order's, not the log's: {}",
+        card.actions[0].licence
+    );
+    assert_eq!(card.actions_note, None, "a performed order explains itself");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", root.to_str().unwrap())
+        .create();
+    app.get("/reviews/facty-dev-facty/53")
+        .await
+        .assert_ok()
+        .assert_see("What the system did")
+        .assert_see("commented")
+        .assert_see("pack:review-gate");
+}
+
+/// A verdict whose order nothing has performed says so, and says why, rather than
+/// leaving a blank where an operator expects an answer.
+#[test]
+fn an_order_nothing_performed_says_so() {
+    let root = scratch("unperformed");
+    seed(&root, 54, "blocked", &["hollow-test"]);
+
+    let card = reviews::card(&root, "facty-dev-facty", 54).expect("card");
+    assert!(card.actions.is_empty());
+    assert_eq!(card.performed, 0);
+    let note = card.actions_note.expect("the page explains the blank");
+    assert!(
+        note.contains("not asked to comment") || note.contains("carries no order"),
+        "{note}"
+    );
 }

@@ -24,6 +24,64 @@
     The document is written in shape version <span class="mono">{{ document_version }}</span>.
 </p>
 
+{% if nothing_judges %}
+    <p class="note bad">
+        Nothing is in force. Every layer below is <strong>proposed</strong>: the gate reports
+        them and judges with none of them, so a change is being read against an empty document.
+        Accept one with <span class="mono">facty ontology ratify --layer &lt;name&gt; --by &lt;you&gt;</span>.
+    </p>
+{% endif %}
+
+{% if layers | length > 0 %}
+<section>
+<h2>Where this document comes from</h2>
+<p class="signal">
+    A layer says where it was read and whether a person accepted it. The gate applies the
+    ones in force, base first, then what a sensor read, then what a person stated — so a
+    stated layer wins over a sensed one on the same fact.
+</p>
+<table class="layers">
+    <thead>
+        <tr>
+            <th scope="col">Layer</th>
+            <th scope="col">Says</th>
+            <th scope="col">Read from</th>
+            <th scope="col">Status</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for layer in layers %}
+        <tr>
+            <td>
+                <span class="mono">{{ layer.name }}</span>
+                <span class="layer-kind">{{ layer.kind }} · {{ layer.from }}</span>
+            </td>
+            <td>
+                {% for field in layer.states %}<span class="chip mono">{{ field }}</span>{% endfor %}
+            </td>
+            <td>
+                {% if layer.source %}<span class="mono">{{ layer.source }}</span>{% endif %}
+                {% if layer.sensor %}<span class="layer-kind">by {{ layer.sensor }}</span>{% endif %}
+                {% if layer.at %}<span class="layer-kind mono">{{ layer.at }}</span>{% endif %}
+            </td>
+            <td>
+                <span class="tag {{ layer.status }}">{{ layer.status }}</span>
+                {% if layer.by %}
+                    <span class="layer-kind">accepted by {{ layer.by }}</span>
+                {% elif layer.status == "proposed" %}
+                    <span class="layer-kind">nobody has accepted it</span>
+                {% endif %}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p class="signal">
+    {{ in_force }} in force{% if proposed > 0 %}, {{ proposed }} proposed and not acting{% endif %}.
+</p>
+</section>
+{% endif %}
+
 {% if not knows_the_shape %}
     <p class="note bad">
         This document does not say enough to judge a change: it names no source tree, no test
@@ -88,6 +146,40 @@
         {% endif %}
     </tbody>
 </table>
+</section>
+
+<section>
+<h2>What a finding obliges</h2>
+{% if dispositions | length == 0 %}
+    <p class="signal">
+        This repository has stated no policy, so the defaults hold: a claim whose falsifier
+        fired withholds the merge, evidence nobody could read asks for it, a risk observation
+        is said out loud, and a note needs no order.
+    </p>
+{% else %}
+    <p class="signal">
+        What this repository decided a finding of each kind obliges. A rule establishes a
+        finding; this decides what follows, which is how a growing rule set does not quietly
+        block more work.
+    </p>
+    <table class="policy">
+        <thead>
+            <tr><th scope="col">Finding</th><th scope="col">Obliges</th></tr>
+        </thead>
+        <tbody>
+        {% for row in dispositions %}
+            <tr>
+                <td><span class="chip mono">{{ row.kind }}</span></td>
+                <td>{{ row.disposition }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p class="signal">
+        <span class="mono">hard</span> cannot be moved: a claim whose falsifier fired withholds
+        whatever the document says.
+    </p>
+{% endif %}
 </section>
 
 <section>

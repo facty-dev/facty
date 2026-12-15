@@ -9,6 +9,8 @@
 
 use std::path::Path;
 
+use facty_gate::judgment::{DispositionPolicy, Tone};
+use facty_gate::order::{Outcome, Severity};
 use facty_gate::reasons;
 use facty_store::StoreError;
 use facty_store::review::{ReviewRecord, ReviewStore};
@@ -49,44 +51,67 @@ pub struct ReasonRow {
     pub remedy: String,
 }
 
-/// One check the gate ran, fired or not. A check that did not fire is worth
-/// showing: "we looked and found nothing" is a different claim from silence.
+/// One of the document's ten sections, as the page lays it out.
+///
+/// The text comes from the gate (`Decision::sections`), so this screen, the pull
+/// request comment and the command line are three renderings of one document and
+/// cannot disagree about what was decided (ADR-0035 §8). Only `anchor` and the
+/// question's presentation are the page's own.
 #[derive(Serialize, Clone)]
-pub struct CheckRow {
-    /// What fired, when it fired: a failure, in the words a person reads.
-    pub title: String,
-    /// What the check asserts when it does not fire, as a positive claim. A
-    /// clean row that repeats the failure phrasing tells a reader the opposite
-    /// of what happened.
-    pub held: String,
-    pub fired: bool,
+pub struct SectionView {
+    pub key: String,
+    /// `#s3-issues`, so a section can be linked to from a review comment.
+    pub anchor: String,
+    pub heading: String,
+    /// The question the section answers, which a first-time reader arrives with.
+    pub question: String,
+    pub lines: Vec<LineView>,
+    /// What the section says when it has nothing in it.
+    pub empty: String,
+    /// True for the sections that fold: the trace is long and rarely the reason a
+    /// person opened the page.
+    pub folded: bool,
+}
+
+/// One line, and how it came out.
+#[derive(Serialize, Clone)]
+pub struct LineView {
+    pub text: String,
+    /// `held`, `failed`, `unopened`, `note` or `plain`: the class the row wears.
+    pub tone: String,
+}
+
+/// One element of the order, with what a run actually did about it.
+///
+/// The verdict says what follows; the executor's log says what happened. They are
+/// two different questions and the page shows them as two, because "the comment
+/// recommends a merge" and "a comment was posted" are not the same claim.
+#[derive(Serialize, Clone)]
+pub struct ActionView {
+    pub verb: String,
+    pub target: String,
+    pub licence: String,
+    pub reason: String,
+    /// `done`, `skipped`, `blocked`, `failed`, or `not run` when no run has.
+    pub outcome: String,
+    pub severity: String,
     pub detail: String,
+    pub when: String,
 }
 
-/// One sentence about this repository's own habit, and the case that shows it.
-#[derive(Serialize, Clone)]
-pub struct ExplanationRow {
-    pub claim: String,
-    pub source: String,
-}
-
-/// The review card: the row plus the evidence a reviewer needs.
+/// The review card: the row, the document, and what was done about it.
 #[derive(Serialize, Clone)]
 pub struct ReviewCard {
-    /// The row, nested rather than flattened: the template reads `row.repo`, and
-    /// `checks`, `trace` and the explanations beside it. Flattening the row made
-    /// `row` undefined and the detail page unrenderable.
+    /// The row, nested rather than flattened: the template reads `row.repo`. A
+    /// flattened row made `row` undefined and the detail page unrenderable.
     pub row: ReviewRow,
-    pub checks: Vec<CheckRow>,
-    /// What this repository already knows about a change like this one: an
-    /// exemption that covers every path in it, with the pull request that shows
-    /// it in use. Beside the verdict, never among the reasons — it explains what
-    /// the rules decided, it does not join them.
-    pub explanations: Vec<ExplanationRow>,
-    pub trace: Vec<String>,
-    /// Model calls and tokens the verdict cost. Zero on a replay is the point.
-    pub calls: u32,
-    pub tokens: u64,
+    pub sections: Vec<SectionView>,
+    /// What a run performed, from the executor's log beside the record. Empty when
+    /// no run has, and `actions_note` says so rather than leaving a blank.
+    pub actions: Vec<ActionView>,
+    pub actions_note: Option<String>,
+    /// How many of the order's elements a run carried out, for the headline.
+    pub performed: usize,
     /// The changeset, when the run kept one.
     pub diff: Option<String>,
     /// What the experiment the record names says it is testing, when the tree
@@ -123,24 +148,130 @@ pub fn card(root: &Path, key: &str, number: u64) -> Result<ReviewCard, StoreErro
                     .map(|experiment| experiment.statement)
             })
     });
+    // A verdict recorded before the document had sections still has an argument to
+    // show. The page derives the presentation and never the verdict.
+    let mut decision = record.decision.clone();
+    if decision.has_no_sections() {
+        decision.derive_sections(&DispositionPolicy::default());
+    }
+    // The log is read against the same decision the page renders, so the note about
+    // what was performed cannot contradict the order in section eight.
+    let (actions, actions_note) = performed(&store, &record, &decision);
+    let performed = actions
+        .iter()
+        .filter(|action| action.outcome == "done" || action.outcome == "skipped")
+        .count();
     Ok(ReviewCard {
         row: row(&record),
         experiment_statement,
-        checks: record.decision.checks.iter().map(check).collect(),
-        explanations: record
-            .decision
-            .explanations
+        sections: decision
+            .sections()
             .iter()
-            .map(|explanation| ExplanationRow {
-                claim: explanation.claim.clone(),
-                source: explanation.source.clone(),
-            })
+            .enumerate()
+            .map(|(nth, section)| section_view(nth, section))
             .collect(),
-        trace: record.decision.trace.clone(),
-        calls: record.decision.calls,
-        tokens: record.decision.tokens,
+        actions,
+        actions_note,
+        performed,
         diff: store.diff_key(key, number).ok(),
     })
+}
+
+/// The document's sections, as the page lays them out.
+fn section_view(nth: usize, section: &facty_gate::judgment::Section) -> SectionView {
+    SectionView {
+        key: section.key.to_string(),
+        anchor: format!("s{}-{}", nth + 1, section.key),
+        heading: section.heading.to_string(),
+        question: section.question.to_string(),
+        lines: section
+            .lines
+            .iter()
+            .map(|line| LineView {
+                text: line.text.clone(),
+                tone: match line.tone {
+                    Tone::Plain => "plain",
+                    Tone::Held => "held",
+                    Tone::Failed => "failed",
+                    Tone::Unopened => "unopened",
+                    Tone::Note => "note",
+                }
+                .to_string(),
+            })
+            .collect(),
+        empty: section.empty.to_string(),
+        folded: section.key == "trace",
+    }
+}
+
+/// What a run performed, from the executor's log (`order.jsonl`) beside the record.
+///
+/// A record with no log is not a record of failure: a gate run that was not asked to
+/// comment or label performs nothing and writes nothing. The page says which of the
+/// two it is looking at instead of guessing.
+fn performed(
+    store: &ReviewStore,
+    record: &ReviewRecord,
+    decision: &facty_gate::Decision,
+) -> (Vec<ActionView>, Option<String>) {
+    let dir = store.dir(&record.repo, record.number);
+    let path = dir.join("order.jsonl");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return (
+            Vec::new(),
+            Some(match decision.order.is_empty() {
+                true => "This verdict carries no order: no action followed from it.".to_string(),
+                false => "Nothing has been performed: a run that is not asked to comment or label \
+                          reaches the verdict and stops."
+                    .to_string(),
+            }),
+        );
+    };
+    let mut actions = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let Ok(entry) = serde_json::from_str::<facty_gate::order::Record>(line) else {
+            continue;
+        };
+        actions.push(ActionView {
+            verb: entry.verb,
+            target: entry.target,
+            licence: String::new(),
+            reason: entry.detail.clone(),
+            outcome: outcome_name(entry.outcome).to_string(),
+            severity: severity_name(entry.severity).to_string(),
+            detail: entry.detail,
+            when: crate::strategy::when(&entry.at),
+        });
+    }
+    // The licence and the reason are the order's, not the log's: the log records
+    // what was done, and why the element exists is a fact about the verdict.
+    for action in &mut actions {
+        if let Some(element) = decision.order.iter().find(|element| element.verb == action.verb) {
+            action.licence = element.licence.clone();
+            action.reason = element.reason.clone();
+        }
+    }
+    let note = actions
+        .is_empty()
+        .then(|| "The executor ran and performed nothing: every element was skipped or refused.".to_string());
+    (actions, note)
+}
+
+fn outcome_name(outcome: facty_gate::order::Outcome) -> &'static str {
+    match outcome {
+        Outcome::Done => "done",
+        Outcome::Skipped => "skipped",
+        Outcome::Blocked => "blocked",
+        Outcome::Failed => "failed",
+    }
+}
+
+fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Harmless => "harmless",
+        Severity::Recoverable => "recoverable",
+        Severity::NeedsPerson => "needs a person",
+    }
 }
 
 fn row(record: &ReviewRecord) -> ReviewRow {
@@ -166,25 +297,6 @@ fn row(record: &ReviewRecord) -> ReviewRow {
         url: facty_forge::web::pull_url(&record.repo, record.number),
         head: record.head.as_deref().map(short).unwrap_or_else(|| "—".into()),
         experiment: record.experiment.clone(),
-    }
-}
-
-fn check(check: &facty_gate::Check) -> CheckRow {
-    CheckRow {
-        title: human(&check.rule),
-        held: held(&check.rule),
-        fired: check.fired,
-        detail: check.detail.clone(),
-    }
-}
-
-/// The registry's positive phrasing for a rule that did not fire. An unknown
-/// rule keeps its prose name rather than inventing a claim it cannot support.
-fn held(slug: &str) -> String {
-    let said = reasons::condition(slug);
-    match said == slug {
-        true => human(slug),
-        false => said.to_string(),
     }
 }
 

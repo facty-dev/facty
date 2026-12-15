@@ -340,7 +340,7 @@ recorded rather than absorbed.
 | `analysis: {issue, rule, falsifier, result}` | plus `evidence` | the count behind the result is what a reader checks |
 | `order[].target`, `order[].idempotencyKey` | empty until `bind_target` names the pull request | the gate judges a changeset and does not know which forge asked |
 | an exemption has no section | rendered inside `verdict`, saying it explains and does not decide | ADR-0035 has no section for it, and inventing one would make it look like a ground |
-| three renderings | two: comment and CLI | the dashboard page is stage 11 |
+| three renderings | three: comment, CLI and the review page | the page derives a legacy record's presentation, never its verdict |
 | `order` derived then performed | the executor is `facty-gate/src/order.rs`, reached through an `Actions` trait | the decision stays pure; the side effect lives at the edge, in `facty-cli/src/act.rs` |
 
 **Layers (stage 3).** `Ontology.layers` holds `Layer`s with `provenance {from, source,
@@ -361,6 +361,17 @@ about, and validating one view is what closed it.
 An `adopt` that produces a proposed layer is a real workflow change, and it is the one this
 section predicted: `adopt` then `ratify`, with the second step a committed line naming a
 person. `adopt --ratify <name>` does both for the person doing the adopting.
+
+**The page (stage 0's third rendering).** `crates/facty-serve` reads the same
+`Decision::sections()` the comment and the CLI render, so all three now show one document.
+Two things are the page's own and no more: the question each section answers (carried on
+`Section` from ADR-0035 §1, so a comment can keep ignoring it) and the record of what a run
+did about the order — `order.jsonl` beside the review, shown separately from section 8
+because "the order recommends a merge" and "a comment was posted" are different claims.
+
+A record written before the sections existed still opens as a document: `derive_sections`
+fills the presentation and restores the recorded verdict, reasons and summary byte for byte,
+so a page may present a decision it did not make and may not re-decide one.
 
 **The executor (stage 2).** `order::execute` takes the action set, the layers in force, an
 `Actions` implementor, a completion log and the body a comment speaks, and returns one

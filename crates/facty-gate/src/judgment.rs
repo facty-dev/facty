@@ -252,24 +252,100 @@ pub struct Section {
     pub key: &'static str,
     /// What a reader sees.
     pub heading: &'static str,
+    /// The question this section answers, in ADR-0035 §1's own words.
+    ///
+    /// Carried here rather than in each surface because it is part of what the
+    /// document *is*: a page can show it to a first-time reader, and a comment does
+    /// not need to, without either of them deciding what the section is for.
+    pub question: &'static str,
     /// One entry per line, already phrased and free of markup.
-    pub lines: Vec<String>,
+    pub lines: Vec<Line>,
     /// The sentence printed when there is nothing to say.
     pub empty: &'static str,
 }
 
-/// The ten sections, in the order a judgment reads.
-pub const SECTIONS: [(&str, &str); 10] = [
-    ("summary", "Summary"),
-    ("findings", "What I found"),
-    ("issues", "What I had to decide"),
-    ("analysis", "The reasoning"),
-    ("credibility", "What I believed"),
-    ("authorities", "What came before"),
-    ("verdict", "The verdict"),
-    ("order", "What follows"),
-    ("costs", "What it cost"),
-    ("trace", "The trace"),
+/// How a line came out, so a surface may show it at a glance.
+///
+/// The text says it too — *— did not hold* — and this is the same fact in a form a
+/// page can colour and a comment can ignore. It is a hint, never extra prose: a
+/// surface that renders only `text` is still telling the truth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    #[default]
+    Plain,
+    /// A claim that held.
+    Held,
+    /// A claim or a falsifier that did not.
+    Failed,
+    /// Evidence nobody could read: `unproven`, not a pass.
+    Unopened,
+    /// Worth knowing, with no consequence.
+    Note,
+}
+
+/// One line of a section.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "is_plain")]
+    pub tone: Tone,
+}
+
+fn is_plain(tone: &Tone) -> bool {
+    *tone == Tone::Plain
+}
+
+impl Line {
+    fn plain(text: String) -> Line {
+        Line {
+            text,
+            tone: Tone::Plain,
+        }
+    }
+
+    fn toned(text: String, tone: Tone) -> Line {
+        Line { text, tone }
+    }
+}
+
+/// The ten sections, in the order a judgment reads: the key, the heading, and the
+/// question a reader arrives with.
+pub const SECTIONS: [(&str, &str, &str); 10] = [
+    ("summary", "Summary", "What happened, and what was decided"),
+    ("findings", "What I found", "The facts, one by one"),
+    (
+        "issues",
+        "What I had to decide",
+        "The claims that had to hold",
+    ),
+    (
+        "analysis",
+        "The reasoning",
+        "For each claim, the test applied and what the evidence did",
+    ),
+    (
+        "credibility",
+        "What I believed",
+        "Which sources were believed, and why",
+    ),
+    (
+        "authorities",
+        "What came before",
+        "Settled work products, and the weight each was given",
+    ),
+    (
+        "verdict",
+        "The verdict",
+        "The conclusion, and what it obliges",
+    ),
+    (
+        "order",
+        "What follows",
+        "The actions the conclusion licensed",
+    ),
+    ("costs", "What it cost", "What reaching the decision spent"),
+    ("trace", "The trace", "The derivation behind each finding"),
 ];
 
 /// The sentence an empty section carries. A claim nobody evaluated is not a pass,
@@ -333,27 +409,63 @@ impl Decision {
         self.summary = summarise(&self.verdict, &self.reasons);
     }
 
+    /// Whether this record was written before the document had sections.
+    ///
+    /// A verdict recorded before ADR-0035 carries `checks` and `reasons` and nothing
+    /// else. A surface that opens one should show the argument, not a blank page.
+    pub fn has_no_sections(&self) -> bool {
+        self.findings.is_empty()
+            && self.issues.is_empty()
+            && self.analysis.is_empty()
+            && self.order.is_empty()
+    }
+
+    /// Fill the sections of a record that predates them.
+    ///
+    /// The verdict, the reasons and the summary are left exactly as recorded: a page
+    /// may present a decision it did not make, and it may not re-decide one. Only the
+    /// rendering of what was already decided is derived here.
+    pub fn derive_sections(&mut self, policy: &DispositionPolicy) {
+        let recorded = (
+            self.verdict.clone(),
+            self.reasons.clone(),
+            self.summary.clone(),
+        );
+        // No facts: a record that predates the sections never carried them, and
+        // inventing findings would be inventing evidence.
+        self.fill_sections(policy, &[]);
+        self.verdict = recorded.0;
+        self.reasons = recorded.1;
+        self.summary = recorded.2;
+        self.order = order_for(&self.verdict, &self.reasons);
+    }
+
     /// The document as sections, ready for either rendering.
     pub fn sections(&self) -> Vec<Section> {
         vec![
             Section {
                 key: "summary",
                 heading: SECTIONS[0].1,
+                question: SECTIONS[0].2,
                 lines: non_empty(&self.summary),
                 empty: "The decision carries no summary.",
             },
             Section {
                 key: "findings",
                 heading: SECTIONS[1].1,
+                question: SECTIONS[1].2,
                 // A note names its source because the sentence alone does not say
                 // who counted it. A finding about a claim does not need to: the
                 // claim is the subject, and the analysis says where it came from.
                 lines: self
                     .findings
                     .iter()
-                    .map(|finding| match finding.kind {
-                        Kind::Note => format!("{} ({})", finding.statement, finding.source),
-                        _ => format!("{} — {}", finding.statement, outcome_word(finding.kind)),
+                    .map(|finding| {
+                        let text = match finding.kind {
+                            Kind::Note => format!("{} ({})", finding.statement, finding.source),
+                            _ => format!("{} — {}", finding.statement, outcome_word(finding.kind)),
+                        };
+                        Line::toned(text, tone_of(finding.kind))
                     })
                     .collect(),
                 empty: NOTHING_FOUND,
@@ -361,16 +473,21 @@ impl Decision {
             Section {
                 key: "issues",
                 heading: SECTIONS[2].1,
+                question: SECTIONS[2].2,
                 lines: self
                     .issues
                     .iter()
-                    .map(|i| format!("{} — {}", i.claim, i.outcome))
+                    .map(|issue| {
+                        let text = format!("{} — {}", issue.claim, issue.outcome);
+                        Line::toned(text, tone_of_outcome(&issue.outcome))
+                    })
                     .collect(),
                 empty: NO_CLAIM,
             },
             Section {
                 key: "analysis",
                 heading: SECTIONS[3].1,
+                question: SECTIONS[3].2,
                 lines: self
                     .analysis
                     .iter()
@@ -383,12 +500,13 @@ impl Decision {
                             true => a.result.clone(),
                             false => a.evidence.clone(),
                         };
-                        format!(
+                        let text = format!(
                             "{} — {}. It would have been retired by {}.",
-                            reasons::condition(&a.rule),
+                            claim_of(&a.rule),
                             observed,
                             a.falsifier
-                        )
+                        );
+                        Line::toned(text, tone_of_analysis(&a.result))
                     })
                     .collect(),
                 empty: NO_REASONING,
@@ -396,6 +514,7 @@ impl Decision {
             Section {
                 key: "credibility",
                 heading: SECTIONS[4].1,
+                question: SECTIONS[4].2,
                 lines: self
                     .credibility
                     .iter()
@@ -410,7 +529,10 @@ impl Decision {
                         } else {
                             format!(", discounted for {}", c.discount)
                         };
-                        format!("{} — {}, {}{}", c.source, c.class, corroboration, discount)
+                        Line::plain(format!(
+                            "{} — {}, {}{}",
+                            c.source, c.class, corroboration, discount
+                        ))
                     })
                     .collect(),
                 empty: NO_SOURCE,
@@ -418,6 +540,7 @@ impl Decision {
             Section {
                 key: "authorities",
                 heading: SECTIONS[5].1,
+                question: SECTIONS[5].2,
                 lines: self
                     .authorities
                     .iter()
@@ -427,7 +550,10 @@ impl Decision {
                         } else {
                             format!(", discounted for {}", a.discount)
                         };
-                        format!("{} ({}, {}{})", a.work, a.settled, a.class, discount)
+                        Line::plain(format!(
+                            "{} ({}, {}{})",
+                            a.work, a.settled, a.class, discount
+                        ))
                     })
                     .collect(),
                 empty: NONE_CITED,
@@ -435,18 +561,23 @@ impl Decision {
             Section {
                 key: "verdict",
                 heading: SECTIONS[6].1,
+                question: SECTIONS[6].2,
                 lines: verdict_lines(self),
                 empty: "The decision reached no verdict.",
             },
             Section {
                 key: "order",
                 heading: SECTIONS[7].1,
+                question: SECTIONS[7].2,
                 lines: self
                     .order
                     .iter()
-                    .map(|o| match o.target.is_empty() {
-                        true => format!("{}: {}", o.verb, o.reason),
-                        false => format!("{} on {}: {}", o.verb, o.target, o.reason),
+                    .map(|o| {
+                        let text = match o.target.is_empty() {
+                            true => format!("{}: {}", o.verb, o.reason),
+                            false => format!("{} on {}: {}", o.verb, o.target, o.reason),
+                        };
+                        Line::plain(text)
                     })
                     .collect(),
                 empty: NOTHING_FOLLOWS,
@@ -454,13 +585,19 @@ impl Decision {
             Section {
                 key: "costs",
                 heading: SECTIONS[8].1,
+                question: SECTIONS[8].2,
                 lines: cost_lines(self.costs()),
                 empty: "The decision recorded no cost.",
             },
             Section {
                 key: "trace",
                 heading: SECTIONS[9].1,
-                lines: self.trace.clone(),
+                question: SECTIONS[9].2,
+                lines: self
+                    .trace
+                    .iter()
+                    .map(|line| Line::plain(line.clone()))
+                    .collect(),
                 empty: NO_TRACE,
             },
         ]
@@ -480,8 +617,8 @@ fn findings_from(checks: &[Check], facts: &[facty_model::Fact]) -> Vec<Finding> 
             // The claim, then what became of it, then what was counted. A reader
             // scanning "what I found" must see which line is the one that blocked.
             let statement = match check.detail.trim().is_empty() {
-                true => reasons::condition(&check.rule).to_string(),
-                false => format!("{}: {}", reasons::condition(&check.rule), check.detail),
+                true => claim_of(&check.rule),
+                false => format!("{}: {}", claim_of(&check.rule), check.detail),
             };
             match (check.evaluated, check.fired) {
                 (true, true) => Some(Finding {
@@ -624,7 +761,7 @@ fn section_body(section: &Section) -> String {
     section
         .lines
         .iter()
-        .map(|line| format!("- {line}"))
+        .map(|line| format!("- {}", line.text))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -642,6 +779,57 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The tone a finding of this kind wears.
+fn tone_of(kind: Kind) -> Tone {
+    match kind {
+        Kind::Hard => Tone::Failed,
+        Kind::Soft => Tone::Note,
+        Kind::Richness => Tone::Unopened,
+        Kind::Note => Tone::Plain,
+    }
+}
+
+fn tone_of_outcome(outcome: &str) -> Tone {
+    match outcome {
+        "held" => Tone::Held,
+        "did not hold" => Tone::Failed,
+        "not evaluated" => Tone::Unopened,
+        _ => Tone::Plain,
+    }
+}
+
+fn tone_of_analysis(result: &str) -> Tone {
+    match result {
+        "did not fire" => Tone::Held,
+        "fired" => Tone::Failed,
+        "not evaluated" => Tone::Unopened,
+        _ => Tone::Plain,
+    }
+}
+
+fn tone_of_verdict(verdict: &str) -> Tone {
+    match verdict {
+        "blocked" => Tone::Failed,
+        "unproven" => Tone::Unopened,
+        _ => Tone::Held,
+    }
+}
+
+/// The registry's plain-language condition for a rule, or a name for one the registry
+/// does not know.
+///
+/// `reasons::condition` returns the slug unchanged for an unknown key, which is how a
+/// missing registry entry stays visible. It must not become the sentence a person
+/// reads, so an unregistered check is named as one and the slug is a parenthetical
+/// trace key (AGENTS.md rule 10).
+fn claim_of(slug: &str) -> String {
+    let said = reasons::condition(slug);
+    match said == slug {
+        true => format!("An unregistered check ({slug})"),
+        false => said.to_string(),
+    }
+}
+
 /// What a finding of this kind says happened, in words a reader already has.
 fn outcome_word(kind: Kind) -> &'static str {
     match kind {
@@ -652,11 +840,11 @@ fn outcome_word(kind: Kind) -> &'static str {
     }
 }
 
-fn non_empty(text: &str) -> Vec<String> {
+fn non_empty(text: &str) -> Vec<Line> {
     if text.is_empty() {
         Vec::new()
     } else {
-        vec![text.to_string()]
+        vec![Line::plain(text.to_string())]
     }
 }
 
@@ -669,7 +857,7 @@ fn issue(check: &Check) -> Option<Issue> {
         return None;
     }
     Some(Issue {
-        claim: reasons::condition(&check.rule).to_string(),
+        claim: claim_of(&check.rule),
         outcome: match (check.evaluated, check.fired) {
             (false, _) => "not evaluated",
             (true, false) => "held",
@@ -758,26 +946,28 @@ fn order_for(verdict: &str, reasons: &[String]) -> Vec<OrderElement> {
 }
 
 /// The verdict stated plainly, and the grounds a reader needs to act on it.
-fn verdict_lines(decision: &Decision) -> Vec<String> {
-    let mut lines = vec![match decision.verdict.as_str() {
-        "blocked" => format!(
-            "Block — {} claim(s) did not hold. Merging is withheld until they do.",
-            decision.reasons.len()
-        ),
-        "unproven" => {
-            "Not proven — a claim was never evaluated. Merging is withheld until it is.".to_string()
-        }
-        _ => {
-            "Pass — every claim held or was explained. The change is eligible to merge.".to_string()
-        }
-    }];
+fn verdict_lines(decision: &Decision) -> Vec<Line> {
+    let mut lines = vec![Line::toned(
+        match decision.verdict.as_str() {
+            "blocked" => format!(
+                "Block — {} claim(s) did not hold. Merging is withheld until they do.",
+                decision.reasons.len()
+            ),
+            "unproven" => {
+                "Not proven — a claim was never evaluated. Merging is withheld until it is."
+                    .to_string()
+            }
+            _ => "Pass — every claim held or was explained. The change is eligible to merge."
+                .to_string(),
+        },
+        tone_of_verdict(&decision.verdict),
+    )];
     // A block obliges something: the claim, the evidence (in the analysis), and
     // what would change it. A reader who is told no is owed the way to yes.
     for slug in &decision.reasons {
-        lines.push(format!(
-            "{} — the remedy: {}",
-            reasons::condition(slug),
-            reasons::remedy(slug)
+        lines.push(Line::toned(
+            format!("{} — the remedy: {}", claim_of(slug), reasons::remedy(slug)),
+            Tone::Failed,
         ));
     }
     // An exemption explains the verdict; it never forms one, and saying so in the
@@ -787,17 +977,17 @@ fn verdict_lines(decision: &Decision) -> Vec<String> {
             true => String::new(),
             false => format!(" — seen in {}", explanation.source),
         };
-        lines.push(format!(
+        lines.push(Line::plain(format!(
             "This repository lets a change like this through: {}{seen}. It explains the verdict; it does not decide it.",
             explanation.claim
-        ));
+        )));
     }
     lines
 }
 
 /// What the decision cost, in the words a reviewer reads.
-fn cost_lines(costs: Costs) -> Vec<String> {
-    let mut lines = vec![match costs.calls {
+fn cost_lines(costs: Costs) -> Vec<Line> {
+    let mut lines = vec![Line::plain(match costs.calls {
         0 => "No model call: every claim was settled mechanically.".to_string(),
         1 => format!(
             "One claim was read from the model ({} tokens), and is pinned so the same change replays.",
@@ -807,12 +997,12 @@ fn cost_lines(costs: Costs) -> Vec<String> {
             "{n} claims were read from the model ({} tokens), and are pinned so the same change replays.",
             costs.tokens
         ),
-    }];
+    })];
     if costs.calls > 0 {
-        lines.push(format!(
+        lines.push(Line::plain(format!(
             "Model spend: {} call(s), {} token(s).",
             costs.calls, costs.tokens
-        ));
+        )));
     }
     lines
 }
@@ -904,7 +1094,7 @@ mod tests {
         let sections = decision.sections();
         assert_eq!(sections.len(), 10);
         let keys: Vec<&str> = sections.iter().map(|s| s.key).collect();
-        let expected: Vec<&str> = SECTIONS.iter().map(|(key, _)| *key).collect();
+        let expected: Vec<&str> = SECTIONS.iter().map(|(key, _, _)| *key).collect();
         assert_eq!(keys, expected, "the document is the ten sections, in order");
         // An empty section says it is empty rather than going missing.
         let authorities = sections.iter().find(|s| s.key == "authorities").unwrap();

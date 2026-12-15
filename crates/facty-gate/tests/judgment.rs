@@ -50,7 +50,7 @@ fn both_renderings_carry_all_ten_sections_in_order() {
 
     let mut last_in_comment: Option<usize> = None;
     let mut last_in_plain: Option<usize> = None;
-    for (nth, (_, heading)) in SECTIONS.iter().enumerate() {
+    for (nth, (_, heading, _)) in SECTIONS.iter().enumerate() {
         let numbered = format!("{} {heading}", nth + 1);
         let at = comment.find(&numbered).unwrap_or_else(|| {
             panic!("the comment is missing section {nth} ({heading}):\n{comment}")

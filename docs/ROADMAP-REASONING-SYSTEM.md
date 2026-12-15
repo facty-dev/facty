@@ -284,6 +284,18 @@ stale projection says so.
 **Retires.** The risk that the operator experience is a second-class rendering of a
 developer's tool.
 
+**Partly built (2026-12-15), ahead of the stage that owns it.** The review page is the third
+rendering of the judgment: it reads the same ten sections the comment and the CLI do, with a
+map at the top, the question each section answers, and each line marked held / failed /
+not evaluated. Beside the document it shows what a run *did* about the order, from the
+executor's log, because an operator checks that rather than the recommendation.
+
+The ontology page shows the layer stack — who read what, where, and who accepted it — and the
+disposition policy, and reads its shape from `resolved()` rather than the raw fields.
+
+What this stage still owes: the Postgres projection of sections and findings, and the inbox,
+tree browser and policy pages as separate screens.
+
 ## Stage 12 — calibration and the first auto-merge (MVP)
 
 **What.** Weights calibrated on merged pull requests and the seeded corpus, then auto-merge

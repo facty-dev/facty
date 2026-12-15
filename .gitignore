@@ -65,3 +65,6 @@ tests/gate-corpus/.cache/embeddings/
 
 # The workspace build cache (one target dir for every crate, dashboard included)
 /target/
+
+# insta writes a pending snapshot when a test fails; it is scratch, not a result
+*.snap.new
