@@ -84,12 +84,18 @@ to touch them, not before.
 | **Pack** | the signed knowledge artifact: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
 | **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions, each layer carrying its provenance ([ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md)) | content hash | inside a pack, resolved per case |
 | **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a pack |
-| **Fact** | `subject, predicate, value`, plus either an observed `confidence` or a model `assertion` | `hash(kind, subject, predicate)` | case `facts.json`, index cache, Postgres |
-| **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, premises)` | decision trace, Postgres |
+| **Fact** | `subject, predicate, value`, plus either an observed `confidence` or a model `assertion` | `producer:kind:subject:predicate`, spelled out | case `facts.json`, index cache, Postgres |
+| **Derivation** | one proof edge: `fact ← rule ← premises` | `hash(rule, sorted premises)`, 96 bits | decision trace, Postgres |
 | **Hypothesis** | a candidate explanation, with a prior and its claims | `id` within a case | case `pack/hypotheses.json` |
 | **Constraint** | an elimination or support rule aimed at one hypothesis | `id` within a case | case `pack/constraints.json` |
 | **Question** | a missing fact that would discriminate, with a slot and its cost | `id` within a case | opened by the engine |
-| **Decision** | the verdict, its reasons, checks, explanations, ranking and trace | `hash(inputs)` | `.facty/reviews/`, Postgres |
+| **Decision** | the verdict, its reasons, checks, explanations, ranking and trace | `hash(inputs)`, 96 bits | `.facty/reviews/`, Postgres |
+
+Identity is not one word. Every record above carries an `id` derived from its
+identity tuple, a `label` allocated once and frozen so prose can cite it, and a
+`title` and `description` written at creation. A description edit changes no id and
+no label; a re-run of a producer returns the labels it already minted
+([ADR-0032](adr/0032-identity-and-labels.md)).
 
 Two more structures are compositions rather than entities:
 
@@ -120,13 +126,15 @@ so it carries an `assertion` and no number at all, because a model's "0.9" has n
 denominator we can name ([ADR-0031](adr/0031-numbers-name-their-reference-class.md)).
 
 ```json
-{ "id": "f-8c1…", "type": "measure",
+{ "id": "codemetrics:complexity:crates/facty-gate/src/sense.rs#post:cyclomatic",
+  "label": "sense.rs#post / cyclomatic", "type": "measure",
   "subject": "crates/facty-gate/src/sense.rs#post",
   "predicate": "cyclomatic", "value": 12,
   "confidence": 1.0, "source": "codemetrics 0.13.0",
   "title": "sense.rs post() scores 12 cyclomatic" }
 
-{ "id": "f-2a9…", "type": "reading",
+{ "id": "model:reading:docs/contract.pdf#clause-4:party",
+  "label": "clause 4 / party", "type": "reading",
   "subject": "docs/contract.pdf#clause-4", "predicate": "party",
   "value": "Acme Ltd",
   "assertion": { "direction": "supports", "strength": "moderate",
@@ -241,7 +249,8 @@ create table index_keys (
 
 create table facts (
   index_key  text not null references index_keys(key) on delete cascade,
-  id         text not null,
+  id         text not null,              -- "codemetrics:complexity:<path>#<sym>:cyclomatic"
+  label      text not null,              -- the handle a person cites
   subject    text not null,              -- "crates/facty-gate/src/sense.rs#post"
   predicate  text not null,              -- "cyclomatic"
   val_str    text,                       -- exactly one of the three is set,
@@ -398,6 +407,8 @@ second run is a rebuild or a hit, never a guess.
 | Relevance is calibrated, not asserted | priors carry a rate, a sample and a source; `problems()` rejects a rate without a sample |
 | A threshold names its source | a declared measure carries an analyser and version, and a mismatch with the facts it reads is rejected at load |
 | A number in the verdict names its reference class | only `observed` (with a sample) or `derived` numbers are scored; model output is categorical, and a fact carrying both is rejected |
+| An id depends only on its identity tuple | no clock, no mutable field, no description, no "what else exists"; a test fixes the tuple |
+| A label is minted once and frozen, and allocation is a lookup | re-running a producer yields the same labels; a duplicate is a validation error, never a suffix |
 | Every record explains itself | `title` and `description` are required at creation, and a description names what would falsify the record |
 | Time is passed, never read | the engine fails a test if it grows a clock; mechanical facts carry no timestamp, so two runs over one tree are identical |
 | A model never decides | the engine has no HTTP client; a purity test proves it |
