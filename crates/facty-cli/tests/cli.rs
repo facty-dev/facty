@@ -122,48 +122,51 @@ fn cases_lists_signed_bundles() {
     );
 }
 
+/// The comment is the document rendered, so the ten sections are the comment's
+/// own structure rather than a template wrapped around a verdict word.
 #[test]
-fn render_review_turns_a_verdict_into_a_checklist() {
+fn render_review_renders_the_document_it_is_given() {
     let dir = scratch("render");
     let path = dir.join("review-verdict.json");
     write(
         &path,
-        r#"{"verdict":"ready","summary":"verdict: ready — 5 checks, 0 fired",
-            "checks":[{"rule":"R1","fired":false,"detail":"3 test edits, 6 asserts"},
-                      {"rule":"R5-desc","fired":true,"detail":"no test changes claimed"}]}"#,
+        r#"{"verdict":"ready",
+            "summary":"Pass — no claim fired.",
+            "findings":[{"fact":"diff:changeset:assertion_calls","statement":"6 assertion call(s) are added","source":"diff"}],
+            "issues":[{"claim":"Tests have real assertions","outcome":"held"}],
+            "analysis":[{"issue":0,"rule":"hollow-test","result":"did not fire",
+                         "falsifier":"a changed test line that could fail — an assertion call or a data entry",
+                         "evidence":"3 test edits, 6 asserts"}],
+            "credibility":[{"source":"diff","class":"direct","corroborated":false,"discount":""}],
+            "authorities":[],
+            "checks":[{"rule":"hollow-test","fired":false,"detail":"3 test edits, 6 asserts","evaluated":true}],
+            "order":[{"verb":"comment","target":"facty-dev/facty#51","reason":"no claim fired","licence":"pack:review-gate"},
+                     {"verb":"recommend_merge","target":"facty-dev/facty#51","reason":"no claim fired","licence":"pack:review-gate"}],
+            "calls":0,"tokens":0,
+            "trace":["R1 examined the test files"]}"#,
     );
     let (code, text) = facty(&["render-review", path.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
-    // the headline survives, and the condition is named in plain language
-    assert!(text.contains("verdict: ready"), "{text}");
-    assert!(text.contains("Tests have real assertions"), "{text}");
-    assert!(text.contains("Description matches the diff"), "{text}");
-    // passing checks are checked, failing ones are not
-    assert!(text.contains("- [x]"), "{text}");
-    assert!(text.contains("- [ ]"), "{text}");
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-#[test]
-fn render_review_suppresses_tautological_details() {
-    let dir = scratch("render-tautology");
-    let path = dir.join("review-verdict.json");
-    write(
-        &path,
-        r#"{"verdict":"ready","summary":"verdict: ready",
-            "checks":[{"rule":"R5-desc","fired":false,"detail":"description matches the diff"},
-                      {"rule":"R1","fired":false,"detail":"2 test file(s), 12 assertion call(s)"},
-                      {"rule":"R9","fired":false,"detail":""}]}"#,
-    );
-    let (code, text) = facty(&["render-review", path.to_str().unwrap()]);
-    assert_eq!(code, 0, "{text}");
-    // the tautology renders as the bare condition
+    for heading in [
+        "1 Summary",
+        "2 What I found",
+        "3 What I had to decide",
+        "4 The reasoning",
+        "5 What I believed",
+        "6 What came before",
+        "7 The verdict",
+        "8 What follows",
+        "9 What it cost",
+        "10 The trace",
+    ] {
+        assert!(text.contains(heading), "missing {heading}: {text}");
+    }
+    assert!(text.contains("6 assertion call(s) are added"), "{text}");
     assert!(
-        text.contains("**Description matches the diff**\n"),
-        "{text}"
+        text.contains("none cited"),
+        "an empty section says so: {text}"
     );
-    // the substantive detail survives
-    assert!(text.contains("12 assertion call(s)"), "{text}");
+    assert!(text.contains("recommend_merge"), "{text}");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -256,6 +259,9 @@ fn a_bundle_signed_by_the_cli_verifies() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A recorded decision read back: the document, section by section. This is the
+/// surface a person uses when a merge is questioned months later, so it has to
+/// carry the argument and not just the verdict.
 #[test]
 fn explain_reads_a_blocked_decision_back_in_plain_language() {
     let dir = scratch("explain");
@@ -263,15 +269,33 @@ fn explain_reads_a_blocked_decision_back_in_plain_language() {
     write(
         &path,
         r#"{"verdict":"blocked","reasons":["unexplained-file"],
-            "summary":"Blocked: A code file sits outside every tree the repository has.",
-            "checks":[{"rule":"unexplained-file","fired":true,"detail":"src/ajax.js"}],
+            "summary":"Block — 1 claim(s) did not hold: A code file sits outside every tree the repository has.",
+            "findings":[{"fact":"diff:changeset:test_files","statement":"0 test file(s) are touched","source":"diff"}],
+            "issues":[{"claim":"Every changed file belongs to a known tree","outcome":"did not hold"}],
+            "analysis":[{"issue":0,"rule":"unexplained-file","result":"fired",
+                         "falsifier":"a path under a tree the repository knows, or a description that names the file",
+                         "evidence":"src/ajax.js"}],
+            "credibility":[{"source":"diff","class":"direct","corroborated":false,"discount":""}],
+            "authorities":[],
+            "checks":[{"rule":"unexplained-file","fired":true,"detail":"src/ajax.js","evaluated":true}],
+            "order":[{"verb":"comment","target":"facty-dev/facty#51","reason":"1 claim(s) did not hold","licence":"pack:review-gate"}],
             "trace":["R5 fires (unexplained file): 1 source(s): src/ajax.js"]}"#,
     );
     let (code, text) = facty(&["explain", path.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("Blocked:"), "{text}");
-    assert!(text.contains("Why"), "{text}");
-    assert!(text.contains("Move it under a known tree"), "{text}");
+    // the conclusion first
+    assert!(text.contains("Block — 1 claim(s) did not hold"), "{text}");
+    // then the question, the test applied, and what would settle it
+    assert!(
+        text.contains("Every changed file belongs to a known tree — did not hold"),
+        "{text}"
+    );
+    assert!(
+        text.contains("a path under a tree the repository knows"),
+        "the falsifier is named: {text}"
+    );
+    // the source it believed, and the trace behind it
+    assert!(text.contains("diff — direct"), "{text}");
     assert!(text.contains("R5 fires"), "{text}");
     std::fs::remove_dir_all(&dir).ok();
 }

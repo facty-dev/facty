@@ -28,11 +28,13 @@ fn decision(verdict: &str) -> Decision {
             rule: "hollow-test".into(),
             fired: true,
             detail: String::new(),
+            evaluated: true,
         }],
         trace: Vec::new(),
         calls: 1,
         tokens: 100,
         explanations: Vec::new(),
+        ..Default::default()
     }
 }
 

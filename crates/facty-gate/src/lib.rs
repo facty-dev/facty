@@ -15,6 +15,7 @@
 //! included).
 
 pub mod interview;
+pub mod judgment;
 pub mod observe;
 pub mod pmat;
 pub mod propose;
@@ -182,14 +183,51 @@ pub struct Check {
     pub rule: String,
     pub fired: bool,
     pub detail: String,
+    /// Whether the falsifier was actually looked at. A check that was never
+    /// evaluated is not a pass: it fires nothing and settles nothing, and the
+    /// document says `not evaluated` in the issue's own column. Defaults to true
+    /// so a check recorded before this existed still reads as one that ran.
+    #[serde(default = "evaluated_by_default")]
+    pub evaluated: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+fn evaluated_by_default() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Decision {
+    #[serde(default)]
     pub verdict: String,
+    /// The claim slugs that did not hold. This is the machine index — a label, a
+    /// benchmark code, a projection row read it — and it is not what a person
+    /// reads any more: the sections below are the document (ADR-0035).
+    #[serde(default)]
     pub reasons: Vec<String>,
+    #[serde(default)]
     pub summary: String,
+    /// What was found, fact by fact, each citing the fact it rests on.
+    #[serde(default)]
+    pub findings: Vec<judgment::Finding>,
+    /// What had to be decided, each claim stated positively.
+    #[serde(default)]
+    pub issues: Vec<judgment::Issue>,
+    /// For each issue, the test applied and what the evidence did.
+    #[serde(default)]
+    pub analysis: Vec<judgment::Analysis>,
+    /// Which sources were believed, and why.
+    #[serde(default)]
+    pub credibility: Vec<judgment::Credibility>,
+    /// What settled before, and the weight it was given.
+    #[serde(default)]
+    pub authorities: Vec<judgment::Authority>,
+    #[serde(default)]
     pub checks: Vec<Check>,
+    /// What follows from the verdict: licensed actions the engine derived and
+    /// never performed.
+    #[serde(default)]
+    pub order: Vec<judgment::OrderElement>,
+    #[serde(default)]
     pub trace: Vec<String>,
     /// Model calls this decision consumed (0 = pure mechanical / replay).
     #[serde(default)]
@@ -220,49 +258,6 @@ pub struct Explanation {
     pub source: String,
 }
 
-const TITLES: &[(&str, &str)] = &[
-    ("unparseable-changeset", "The changeset does not parse"),
-    ("hollow-test", "The PR's tests assert nothing"),
-    (
-        "description-mismatch",
-        "The description does not match the diff",
-    ),
-    (
-        "uncovered-source-change",
-        "A source change is not accounted for",
-    ),
-    (
-        "unexplained-file",
-        "A code file sits outside every tree the repository has",
-    ),
-];
-
-fn title(slug: &str) -> String {
-    TITLES
-        .iter()
-        .find(|(s, _)| *s == slug)
-        .map(|(_, t)| t.to_string())
-        .unwrap_or_else(|| slug.to_string())
-}
-
-fn summary_line(verdict: &str, reasons: &[String]) -> String {
-    match verdict {
-        "blocked" => format!(
-            "Blocked: {}.",
-            reasons
-                .iter()
-                .map(|r| title(r))
-                .collect::<Vec<_>>()
-                .join("; ")
-        ),
-        "unproven" => {
-            "Not proven — the mechanical layer is clean but the sensed claims were not evaluated."
-                .into()
-        }
-        _ => "Ready — no rule fired.".into(),
-    }
-}
-
 /// Read a pinned claim. A miss (with live sensing off) is not an error the
 /// caller should crash on: it becomes an abstention, because a verdict that
 /// cannot be replayed must not merge.
@@ -291,16 +286,16 @@ macro_rules! pinned {
 fn unpinned_decision(checks: Vec<Check>, trace: Vec<String>, why: String) -> Decision {
     let mut trace = trace;
     trace.push(format!("not proven: {why}"));
-    Decision {
+    let mut decision = Decision {
         verdict: "unproven".into(),
         reasons: Vec::new(),
-        summary: summary_line("unproven", &[]),
         checks,
         trace,
-        calls: 0,
-        tokens: 0,
-        explanations: Vec::new(),
-    }
+        ..Default::default()
+    };
+    // An abstention has no facts to find: it is the decision not to form one.
+    decision.fill_sections(&[]);
+    decision
 }
 
 /// Read a text file with Python's universal-newline translation
@@ -424,6 +419,15 @@ fn claim(reason: &str) -> &'static Claim {
         .expect("every claim is declared once")
 }
 
+/// Every claim the gate can raise, by slug.
+///
+/// The judgment document needs it to tell an issue — a claim that was settled —
+/// from a check that is not a claim at all, such as the config-only exemption.
+/// Exposed rather than copied so the two cannot disagree about what a claim is.
+pub(crate) fn claim_slugs() -> Vec<&'static str> {
+    CLAIMS.iter().map(|claim| claim.reason).collect()
+}
+
 /// What the run has established: the checks it performed, the trail it leaves,
 /// and the claims still standing.
 #[derive(Default)]
@@ -445,6 +449,18 @@ impl Ledger {
             rule: rule.into(),
             fired,
             detail: detail.into(),
+            evaluated: true,
+        });
+    }
+
+    /// A claim whose falsifier was never looked at. It fires nothing and settles
+    /// nothing, which is the difference between a pass and an abstention.
+    fn unevaluated(&mut self, rule: &str, why: impl Into<String>) {
+        self.checks.push(Check {
+            rule: rule.into(),
+            fired: false,
+            detail: why.into(),
+            evaluated: false,
         });
     }
 
@@ -462,19 +478,22 @@ impl Ledger {
         }
     }
 
-    fn decision(&mut self, verdict: &str) -> Decision {
+    fn decision(&mut self, verdict: &str, facts: &[facty_model::Fact]) -> Decision {
         self.surviving.sort();
         self.surviving.dedup();
-        Decision {
+        let mut decision = Decision {
             verdict: verdict.into(),
-            summary: summary_line(verdict, &self.surviving),
+            summary: judgment::summarise(verdict, &self.surviving),
             reasons: self.surviving.clone(),
             checks: std::mem::take(&mut self.checks),
             trace: std::mem::take(&mut self.trace),
             calls: self.calls,
             tokens: 0,
             explanations: std::mem::take(&mut self.explanations),
-        }
+            ..Default::default()
+        };
+        decision.fill_sections(facts);
+        decision
     }
 }
 
@@ -568,7 +587,7 @@ pub fn decide(
         ledger.note(format!(
             "R9 fires: added lines orphan closers — the post-patch file cannot parse ({detail}); no sensing needed"
         ));
-        return Ok(ledger.decision("blocked"));
+        return Ok(ledger.decision("blocked", &facts));
     }
     ledger.eliminated();
 
@@ -588,7 +607,7 @@ pub fn decide(
             "EXEMPT: all {} file(s) match config patterns — no rules apply",
             paths.len()
         ));
-        let mut decision = ledger.decision("ready");
+        let mut decision = ledger.decision("ready", &facts);
         decision.summary = "Ready — config-only changes, no rules apply.".into();
         return Ok(decision);
     }
@@ -664,20 +683,19 @@ pub fn decide(
         // mechanical already stands.
         None => {
             ledger.note("sensing unavailable: description and coverage claims not evaluated");
-            ledger.check(
+            ledger.unevaluated(
                 claim("description-mismatch").reason,
-                false,
-                "not evaluated (no API key)",
+                "no API key, so the description was not read",
             );
             if ledger.surviving.is_empty() {
-                let mut decision = ledger.decision("unproven");
+                let mut decision = ledger.decision("unproven", &facts);
                 decision.calls = 0;
                 decision.tokens = 0;
                 return Ok(decision);
             }
         }
         Some(cache) => {
-            return finish_sensed(case_dir, onto, &paths, &diff, cache, ledger);
+            return finish_sensed(case_dir, onto, &paths, &diff, &facts, cache, ledger);
         }
     }
 
@@ -686,7 +704,7 @@ pub fn decide(
     } else {
         "blocked"
     };
-    let mut decision = ledger.decision(verdict);
+    let mut decision = ledger.decision(verdict, &facts);
     decision.tokens = sensed.map(|cache| cache.tokens()).unwrap_or(0);
     Ok(decision)
 }
@@ -701,6 +719,7 @@ fn finish_sensed(
     onto: &Ontology,
     paths: &[String],
     diff: &str,
+    facts: &[facty_model::Fact],
     cache: &SenseCache,
     mut ledger: Ledger,
 ) -> Result<Decision, GateError> {
@@ -849,7 +868,7 @@ fn finish_sensed(
     } else {
         "blocked"
     };
-    let mut decision = ledger.decision(verdict);
+    let mut decision = ledger.decision(verdict, facts);
     decision.tokens = cache.tokens();
     Ok(decision)
 }
@@ -1418,7 +1437,20 @@ diff --git a/tests/test_app.py b/tests/test_app.py
         let decision = decide(&dir, &onto(), None).unwrap();
         assert_eq!(decision.verdict, "blocked");
         assert_eq!(decision.reasons, vec!["hollow-test"]);
-        assert_eq!(decision.summary, "Blocked: The PR's tests assert nothing.");
+        // The summary names the claim that did not hold, in the words the registry
+        // gives it, rather than the machine slug.
+        assert!(
+            decision
+                .summary
+                .starts_with("Block — 1 claim(s) did not hold:"),
+            "{}",
+            decision.summary
+        );
+        assert!(
+            decision.summary.contains("tests assert nothing"),
+            "{}",
+            decision.summary
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

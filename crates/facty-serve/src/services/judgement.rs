@@ -282,6 +282,7 @@ mod tests {
                 calls: 0,
                 tokens: 0,
                 explanations: Vec::new(),
+                ..Default::default()
             },
         }
     }
@@ -297,11 +298,13 @@ mod tests {
                     rule: "hollow-test".into(),
                     fired: true,
                     detail: "5 test lines, no assertion".into(),
+                    evaluated: true,
                 },
                 Check {
                     rule: "unexplained-file".into(),
                     fired: false,
                     detail: "every code file falls in a known tree".into(),
+                    evaluated: true,
                 },
             ],
             vec!["hollow-test".into()],
@@ -334,11 +337,13 @@ mod tests {
                     rule: "hollow-test".into(),
                     fired: true,
                     detail: String::new(),
+                    evaluated: true,
                 },
                 Check {
                     rule: "unexplained-file".into(),
                     fired: true,
                     detail: String::new(),
+                    evaluated: true,
                 },
             ],
             vec!["hollow-test".into(), "unexplained-file".into()],
@@ -361,6 +366,7 @@ mod tests {
                 rule: "hollow-test".into(),
                 fired: true,
                 detail: "5 test lines, no assertion".into(),
+                evaluated: true,
             }],
             vec!["hollow-test".into()],
         ));

@@ -16,11 +16,13 @@ fn decision(verdict: &str, reasons: &[&str]) -> Decision {
                 rule: "hollow-test".into(),
                 fired: true,
                 detail: "no assertion added in tests/test_order.py".into(),
+                evaluated: true,
             },
             Check {
                 rule: "unparseable-changeset".into(),
                 fired: false,
                 detail: String::new(),
+                evaluated: true,
             },
             // Not in the reason registry: the screen must still name it in
             // prose rather than printing a machine code as the heading.
@@ -28,12 +30,13 @@ fn decision(verdict: &str, reasons: &[&str]) -> Decision {
                 rule: "made-up-rule".into(),
                 fired: false,
                 detail: String::new(),
+                evaluated: true,
             },
         ],
         trace: vec!["diff: 2 files changed".into()],
         calls: 3,
         tokens: 1200,
-        explanations: Vec::new(),
+        ..Default::default()
     }
 }
 

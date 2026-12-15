@@ -30,11 +30,13 @@ fn decision(verdict: &str, reason: &str) -> Decision {
             rule: "hollow-test".into(),
             fired: true,
             detail: "test body asserts nothing".into(),
+            evaluated: true,
         }],
         trace: vec!["evidence/diff.patch: 1 file".into()],
         calls: 2,
         explanations: Vec::new(),
         tokens: 4096,
+        ..Default::default()
     }
 }
 

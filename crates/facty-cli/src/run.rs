@@ -895,11 +895,7 @@ mod tests {
                         verdict: "blocked".into(),
                         reasons: vec!["hollow-test".into()],
                         summary: "Blocked: the tests assert nothing.".into(),
-                        checks: Vec::new(),
-                        trace: Vec::new(),
-                        calls: 0,
-                        tokens: 0,
-                        explanations: Vec::new(),
+                        ..Default::default()
                     },
                 },
                 None,

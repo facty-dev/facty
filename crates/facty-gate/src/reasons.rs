@@ -50,6 +50,30 @@ pub fn title(code_or_slug: &str) -> &str {
     }
 }
 
+/// The evidence that would retire the claim, keyed by slug or trace code.
+///
+/// A verdict that says only what it found leaves the reader asking what would
+/// change its mind. This is that answer, and it is evidence rather than advice:
+/// the remedy says what to do, the falsifier says what would have to be so.
+pub fn falsifier(code_or_slug: &str) -> &str {
+    match code_or_slug {
+        "unparseable-changeset" | "R9" => {
+            "every added bracket and quote closing in the post-patch file"
+        }
+        "hollow-test" | "R1" => {
+            "a changed test line that could fail — an assertion call or a data entry"
+        }
+        "description-mismatch" | "R5-desc" => "a description that says what the diff does",
+        "uncovered-source-change" | "R5-coverage" => {
+            "a changed test, or a described change, that exercises the file"
+        }
+        "unexplained-file" => {
+            "a path under a tree the repository knows, or a description that names the file"
+        }
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +89,10 @@ mod tests {
         ] {
             assert!(!title(slug).is_empty());
             assert!(remedy(slug).len() > 20, "{slug}");
+            assert!(
+                falsifier(slug).len() > 20,
+                "{slug} must name what would settle it, not just what it found"
+            );
         }
     }
 

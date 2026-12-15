@@ -3,17 +3,60 @@ source: crates/facty-gate/tests/decision_snapshots.rs
 expression: value
 ---
 {
+  "analysis": [
+    {
+      "evidence": "every added bracket and quote closes; all 2 file(s) parse",
+      "falsifier": "every added bracket and quote closing in the post-patch file",
+      "issue": 0,
+      "result": "did not fire",
+      "rule": "unparseable-changeset"
+    }
+  ],
+  "authorities": [],
   "calls": 0,
   "checks": [
     {
       "detail": "every added bracket and quote closes; all 2 file(s) parse",
+      "evaluated": true,
       "fired": false,
       "rule": "unparseable-changeset"
     },
     {
       "detail": "2 file(s) all match config patterns",
+      "evaluated": true,
       "fired": true,
       "rule": "config-only-exemption"
+    }
+  ],
+  "credibility": [
+    {
+      "class": "direct",
+      "corroborated": false,
+      "discount": "",
+      "source": "diff"
+    }
+  ],
+  "findings": [],
+  "issues": [
+    {
+      "claim": "Changeset parses",
+      "outcome": "held"
+    }
+  ],
+  "order": [
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
+      "reason": "no claim fired; the comment records what was checked",
+      "target": "",
+      "verb": "comment"
+    },
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
+      "reason": "no claim fired, so the change is eligible to merge under the policy in force",
+      "target": "",
+      "verb": "recommend_merge"
     }
   ],
   "reasons": [],

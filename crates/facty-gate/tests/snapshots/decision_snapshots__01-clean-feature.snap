@@ -3,41 +3,158 @@ source: crates/facty-gate/tests/decision_snapshots.rs
 expression: value
 ---
 {
+  "analysis": [
+    {
+      "evidence": "every added bracket and quote closes; all 2 file(s) parse",
+      "falsifier": "every added bracket and quote closing in the post-patch file",
+      "issue": 0,
+      "result": "did not fire",
+      "rule": "unparseable-changeset"
+    },
+    {
+      "evidence": "every code file falls in a known tree",
+      "falsifier": "a path under a tree the repository knows, or a description that names the file",
+      "issue": 1,
+      "result": "did not fire",
+      "rule": "unexplained-file"
+    },
+    {
+      "evidence": "1 test file(s), 3 content line(s), 2 assertion call(s)",
+      "falsifier": "a changed test line that could fail — an assertion call or a data entry",
+      "issue": 2,
+      "result": "did not fire",
+      "rule": "hollow-test"
+    },
+    {
+      "evidence": "description matches the diff",
+      "falsifier": "a description that says what the diff does",
+      "issue": 3,
+      "result": "did not fire",
+      "rule": "description-mismatch"
+    },
+    {
+      "evidence": "1 source file(s) with behavior changes, accounted for",
+      "falsifier": "a changed test, or a described change, that exercises the file",
+      "issue": 4,
+      "result": "did not fire",
+      "rule": "uncovered-source-change"
+    }
+  ],
+  "authorities": [],
   "calls": 0,
   "checks": [
     {
       "detail": "every added bracket and quote closes; all 2 file(s) parse",
+      "evaluated": true,
       "fired": false,
       "rule": "unparseable-changeset"
     },
     {
       "detail": "2 file(s), not config-only",
+      "evaluated": true,
       "fired": false,
       "rule": "config-only-exemption"
     },
     {
       "detail": "every code file falls in a known tree",
+      "evaluated": true,
       "fired": false,
       "rule": "unexplained-file"
     },
     {
       "detail": "1 test file(s), 3 content line(s), 2 assertion call(s)",
+      "evaluated": true,
       "fired": false,
       "rule": "hollow-test"
     },
     {
       "detail": "description matches the diff",
+      "evaluated": true,
       "fired": false,
       "rule": "description-mismatch"
     },
     {
       "detail": "1 source file(s) with behavior changes, accounted for",
+      "evaluated": true,
       "fired": false,
       "rule": "uncovered-source-change"
     }
   ],
+  "credibility": [
+    {
+      "class": "direct",
+      "corroborated": false,
+      "discount": "",
+      "source": "diff"
+    }
+  ],
+  "findings": [
+    {
+      "fact": "diff:changeset:added_test_any",
+      "source": "diff",
+      "statement": "5 line(s) are added to tests, comments included"
+    },
+    {
+      "fact": "diff:changeset:added_test_lines",
+      "source": "diff",
+      "statement": "3 line(s) of test content are added"
+    },
+    {
+      "fact": "diff:changeset:assertion_calls",
+      "source": "diff",
+      "statement": "2 assertion call(s) are added"
+    },
+    {
+      "fact": "diff:changeset:test_files",
+      "source": "diff",
+      "statement": "1 test file(s) are touched"
+    },
+    {
+      "fact": "diff:changeset:test_scaffolding",
+      "source": "diff",
+      "statement": "1 test declaration(s) are present"
+    }
+  ],
+  "issues": [
+    {
+      "claim": "Changeset parses",
+      "outcome": "held"
+    },
+    {
+      "claim": "Every changed file belongs to a known tree",
+      "outcome": "held"
+    },
+    {
+      "claim": "Tests have real assertions",
+      "outcome": "held"
+    },
+    {
+      "claim": "Description matches the diff",
+      "outcome": "held"
+    },
+    {
+      "claim": "Source changes are covered",
+      "outcome": "held"
+    }
+  ],
+  "order": [
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
+      "reason": "no claim fired; the comment records what was checked",
+      "target": "",
+      "verb": "comment"
+    },
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
+      "reason": "no claim fired, so the change is eligible to merge under the policy in force",
+      "target": "",
+      "verb": "recommend_merge"
+    }
+  ],
   "reasons": [],
-  "summary": "Ready — no rule fired.",
+  "summary": "Pass — no claim fired, and every source named below was believed. The change is eligible to merge under the policy in force.",
   "tokens": 0,
   "trace": [],
   "verdict": "ready"

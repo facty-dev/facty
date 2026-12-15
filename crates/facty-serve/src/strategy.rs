@@ -779,13 +779,8 @@ mod tests {
         StrategyStore::open(&dir).save(&tree).unwrap();
         let decision = facty_gate::Decision {
             verdict: "ready".into(),
-            reasons: Vec::new(),
             summary: "Ready.".into(),
-            checks: Vec::new(),
-            trace: Vec::new(),
-            calls: 0,
-            tokens: 0,
-            explanations: Vec::new(),
+            ..Default::default()
         };
         ReviewStore::open(&dir)
             .save(
@@ -1345,6 +1340,7 @@ mod slice_tests {
                         calls: 0,
                         tokens: 0,
                         explanations: Vec::new(),
+                        ..Default::default()
                     },
                 },
                 None,

@@ -175,6 +175,7 @@ mod tests {
                         calls: 0,
                         tokens: 0,
                         explanations: Vec::new(),
+                        ..Default::default()
                     },
                 },
                 None,

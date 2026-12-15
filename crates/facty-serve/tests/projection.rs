@@ -99,6 +99,7 @@ fn review(root: &Path, number: u64, checks: Vec<Check>, verdict: &str) -> Review
             calls: 0,
             tokens: 0,
             explanations: Vec::new(),
+            ..Default::default()
         },
     };
     ReviewStore::open(root)
@@ -231,11 +232,13 @@ async fn a_verdict_becomes_frames_a_query_can_count(_app: Application) {
                 rule: "hollow-test".into(),
                 fired: true,
                 detail: "5 test lines, no assertion".into(),
+                evaluated: true,
             },
             Check {
                 rule: "unexplained-file".into(),
                 fired: false,
                 detail: "every code file falls in a known tree".into(),
+                evaluated: true,
             },
         ],
         "blocked",
@@ -292,6 +295,7 @@ async fn the_slot_vocabulary_is_queryable(_app: Application) {
             rule: "hollow-test".into(),
             fired: true,
             detail: "5 test lines, no assertion".into(),
+            evaluated: true,
         }],
         "blocked",
     );
@@ -315,6 +319,7 @@ async fn a_re_review_replaces_the_previous_judgement(_app: Application) {
             rule: "hollow-test".into(),
             fired: true,
             detail: "first look".into(),
+            evaluated: true,
         }],
         "blocked",
     );
@@ -327,6 +332,7 @@ async fn a_re_review_replaces_the_previous_judgement(_app: Application) {
             rule: "hollow-test".into(),
             fired: false,
             detail: "the assertions are there now".into(),
+            evaluated: true,
         }],
         "ready",
     );

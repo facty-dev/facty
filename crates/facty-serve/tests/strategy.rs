@@ -242,6 +242,7 @@ fn a_review_and_its_slice_point_at_each_other() {
                     calls: 0,
                     tokens: 0,
                     explanations: Vec::new(),
+                    ..Default::default()
                 },
             },
             None,

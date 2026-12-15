@@ -703,58 +703,12 @@ fn calibrate(cases_dir: &Path, onto: &facty_gate::Ontology) -> Result<()> {
     Ok(())
 }
 
-/// One checklist line: the plain-language condition, checked or not, then the
-/// detail — unless the detail only restates the condition (a tautology says
-/// nothing, and the bare condition reads better).
-fn checklist_line(check: &serde_json::Value) -> String {
-    let rule = check["rule"].as_str().unwrap_or("");
-    let cond = facty_gate::reasons::condition(rule);
-    let fired = check["fired"].as_bool().unwrap_or(false);
-    let mark = if fired { " " } else { "x" };
-    let detail = check["detail"].as_str().unwrap_or("").trim();
-    if detail.is_empty() || detail.eq_ignore_ascii_case(cond) {
-        format!("- [{mark}] **{cond}**")
-    } else {
-        format!("- [{mark}] **{cond}** — {detail}")
-    }
-}
-
-/// The recorded decision read back: the headline, the reason each fired with
-/// what to do about it, the checklist, and the trace. This is the surface a
-/// person uses when a merge is questioned months later.
-fn explain(decision: &serde_json::Value) -> String {
-    let mut out = vec![
-        decision["summary"]
-            .as_str()
-            .unwrap_or("(no summary)")
-            .to_string(),
-    ];
-    let reasons = decision["reasons"].as_array().cloned().unwrap_or_default();
-    if !reasons.is_empty() {
-        out.push(String::new());
-        out.push("Why".into());
-        for reason in &reasons {
-            let slug = reason.as_str().unwrap_or("");
-            out.push(format!(
-                "- {}: {}",
-                facty_gate::reasons::title(slug),
-                facty_gate::reasons::remedy(slug)
-            ));
-        }
-    }
-    if let Some(checks) = decision["checks"].as_array() {
-        out.push(String::new());
-        out.push("What the review checked".into());
-        out.extend(checks.iter().map(checklist_line));
-    }
-    if let Some(trace) = decision["trace"].as_array() {
-        out.push(String::new());
-        out.push("Trace".into());
-        for line in trace {
-            out.push(format!("- {}", line.as_str().unwrap_or("")));
-        }
-    }
-    out.join("\n") + "\n"
+/// The decision as plain text for a terminal: the same sections the comment
+/// carries, unadorned. This is the surface a person uses when a merge is
+/// questioned months later, and it cannot disagree with the comment because both
+/// are renderings of one document (ADR-0035 §8).
+fn explain(decision: &facty_gate::Decision) -> String {
+    facty_gate::judgment::render_plain(decision)
 }
 
 /// What the induction sees that the committed ontology does not claim.
@@ -842,85 +796,13 @@ fn extend_ontology(repo: &Path, ontology: &Path, changeset: Option<PathBuf>) -> 
     Ok(())
 }
 
-fn render_review(verdict: &serde_json::Value, recorded: Option<&std::path::Path>) -> String {
-    let mut lines = vec![
-        verdict["summary"].as_str().unwrap_or("").to_string(),
-        String::new(),
-        "### What the review checked".to_string(),
-        String::new(),
-    ];
-    if let Some(checks) = verdict["checks"].as_array() {
-        lines.extend(checks.iter().map(checklist_line));
-    }
-    // Why each rule fired, with the remedy: the checklist says what was
-    // checked, this says what it means and what to do.
-    let reasons = verdict["reasons"].as_array().cloned().unwrap_or_default();
-    if !reasons.is_empty() {
-        lines.push(String::new());
-        lines.push("### Why".into());
-        lines.push(String::new());
-        for reason in &reasons {
-            let slug = reason.as_str().unwrap_or("");
-            lines.push(format!(
-                "- **{}** — {}",
-                facty_gate::reasons::title(slug),
-                facty_gate::reasons::remedy(slug)
-            ));
-        }
-    }
-    // What the repository's own induction says about a change like this one.
-    // It explains the verdict; it never joins the reasons, and the note says so
-    // in the comment for the same reason the page does.
-    let explanations = verdict["explanations"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    if !explanations.is_empty() {
-        lines.push(String::new());
-        lines.push("### What this repository already lets through".into());
-        lines.push(String::new());
-        lines.push(
-            "An exemption covers every path in this change. It explains the verdict; it does not decide it."
-                .into(),
-        );
-        lines.push(String::new());
-        for explanation in &explanations {
-            let claim = explanation["claim"].as_str().unwrap_or("");
-            let source = explanation["source"].as_str().unwrap_or("");
-            match source.is_empty() {
-                true => lines.push(format!("- {claim}")),
-                false => lines.push(format!("- {claim} — seen in {source}")),
-            }
-        }
-    }
-
-    // What the verdict cost. A ready verdict that read nothing is the
-    // mechanical layer, and saying so is part of the claim.
-    let calls = verdict["calls"].as_u64().unwrap_or(0);
-    let tokens = verdict["tokens"].as_u64().unwrap_or(0);
-    lines.push(String::new());
-    lines.push(match calls {
-        0 => "_Judged mechanically: no claim needed a model call._".into(),
-        1 => format!("_One claim was read from the model ({tokens} tokens), and is pinned so the same change replays._"),
-        _ => format!("_{calls} claims were read from the model ({tokens} tokens), and are pinned so the same change replays._"),
-    });
-
-    // The deterministic trace, folded so the comment stays readable but the
-    // reasoning is one click away.
-    let trace = verdict["trace"].as_array().cloned().unwrap_or_default();
-    if !trace.is_empty() {
-        lines.push(String::new());
-        lines.push("<details><summary>Full reasoning trace</summary>".into());
-        lines.push(String::new());
-        for line in &trace {
-            lines.push(format!("- {}", line.as_str().unwrap_or("")));
-        }
-        lines.push(String::new());
-        lines.push("</details>".into());
-    }
-    lines.push(String::new());
-    // Name the document. The footer used to promise an artifact without saying
-    // where it was, which is how a verdict ends up unreadable a week later.
+/// The decision as a pull-request comment.
+///
+/// The document is rendered, not summarised: every word comes from the decision's
+/// own sections (ADR-0035 §8), so the comment, the command line and the dashboard
+/// page cannot disagree about what was decided. The only text added here is the
+/// pointer to the record, which is context the document does not carry.
+fn render_review(decision: &facty_gate::Decision, recorded: Option<&std::path::Path>) -> String {
     let where_it_is = match recorded {
         Some(path) => format!(
             "The decision is a document at `{}`; `facty explain {}` replays it without a model.",
@@ -929,10 +811,10 @@ fn render_review(verdict: &serde_json::Value, recorded: Option<&std::path::Path>
         ),
         None => "The decision is a document; `facty explain <decision.json>` replays it without a model.".to_string(),
     };
-    lines.push(format!(
-        "<sub>{where_it_is} The ontology it was judged against is committed at `.facty/ontology.json`.</sub>"
-    ));
-    lines.join("\n") + "\n"
+    let footer = format!(
+        "{where_it_is} The ontology it was judged against is committed at `.facty/ontology.json`."
+    );
+    facty_gate::judgment::render_comment(decision, Some(&footer))
 }
 
 /// The bundles list: the only pack/case/demo form, and whether each one
@@ -1459,8 +1341,8 @@ fn main() -> Result<()> {
         }
         Cmd::Explain { decision } => {
             let text = std::fs::read_to_string(&decision)?;
-            let value: serde_json::Value = serde_json::from_str(&text)?;
-            println!("{}", explain(&value));
+            let decision: facty_gate::Decision = serde_json::from_str(&text)?;
+            println!("{}", explain(&decision));
             Ok(())
         }
         Cmd::Keys { cmd } => {
@@ -1535,11 +1417,11 @@ fn main() -> Result<()> {
             let parsed = std::fs::read_to_string(&verdict)
                 .map_err(|e| e.to_string())
                 .and_then(|text| {
-                    serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string())
+                    serde_json::from_str::<facty_gate::Decision>(&text).map_err(|e| e.to_string())
                 });
             match parsed {
-                Ok(value) => {
-                    println!("{}", render_review(&value, None));
+                Ok(decision) => {
+                    println!("{}", render_review(&decision, None));
                     Ok(())
                 }
                 Err(e) => {
@@ -1924,7 +1806,10 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         cache.op = "gate_pr".into();
         cache
     });
-    let decision = decide(&dir, &onto, sensed.as_ref())?;
+    let mut decision = decide(&dir, &onto, sensed.as_ref())?;
+    // The order is derived against the changeset, not the forge; naming the pull
+    // request is what makes an element idempotent for it.
+    facty_gate::judgment::bind_target(&mut decision, &format!("{repo}#{number}"));
     let decision_json = serde_json::to_string_pretty(&decision)?;
     std::fs::write(dir.join("decision.json"), format!("{decision_json}\n"))?;
 
@@ -1954,17 +1839,10 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         .save(&reviewed, Some(&diff))?;
     eprintln!("recorded {}", record.display());
 
-    println!(
-        "{}",
-        render_review(&serde_json::to_value(&decision)?, Some(&record))
-    );
+    println!("{}", render_review(&decision, Some(&record)));
 
     if comment {
-        forge.comment(
-            &repo,
-            number,
-            &render_review(&serde_json::to_value(&decision)?, Some(&record)),
-        )?;
+        forge.comment(&repo, number, &render_review(&decision, Some(&record)))?;
         eprintln!("commented on {repo}#{number}");
     }
     if label {
@@ -2430,20 +2308,28 @@ fn adopt(args: AdoptArgs) -> Result<()> {
 mod render_tests {
     use super::*;
 
-    fn decision() -> serde_json::Value {
-        serde_json::json!({
-            "verdict": "ready",
-            "reasons": [],
-            "summary": "Ready: the change is covered.",
-            "checks": [{"rule": "hollow-test", "fired": false, "detail": "1 test file(s), 2 assertion call(s)"}],
-            "trace": ["R1 examined the test files"],
-            "calls": 1,
-            "tokens": 1200,
-            "explanations": [{
-                "claim": "documentation-only changes ship without a test",
-                "source": "facty-dev/facty#12"
-            }]
-        })
+    /// A decision with its sections filled the way the gate fills them, so these
+    /// tests read the real document rather than a hand-built one.
+    fn decision() -> facty_gate::Decision {
+        let mut decision = facty_gate::Decision {
+            verdict: "ready".into(),
+            checks: vec![facty_gate::Check {
+                rule: "hollow-test".into(),
+                fired: false,
+                detail: "1 test file(s), 2 assertion call(s)".into(),
+                evaluated: true,
+            }],
+            trace: vec!["R1 examined the test files".into()],
+            calls: 1,
+            tokens: 1200,
+            explanations: vec![facty_gate::Explanation {
+                claim: "documentation-only changes ship without a test".into(),
+                source: "facty-dev/facty#12".into(),
+            }],
+            ..Default::default()
+        };
+        decision.fill_sections(&[]);
+        decision
     }
 
     /// A comment is the only explanation most reviewers will ever read, so it
@@ -2455,10 +2341,13 @@ mod render_tests {
         let said = render_review(&decision(), Some(path));
 
         assert!(
-            said.contains("What this repository already lets through"),
-            "{said}"
+            said.contains("documentation-only changes ship without a test"),
+            "the exemption the verdict rests on: {said}"
         );
-        assert!(said.contains("documentation-only changes ship without a test"));
+        assert!(
+            said.contains("It explains the verdict; it does not decide it."),
+            "an exemption is not a reason to pass: {said}"
+        );
         assert!(
             said.contains("One claim was read from the model (1200 tokens)"),
             "{said}"
@@ -2487,13 +2376,8 @@ mod render_tests {
                     at: "2026-12-13T20:01:55Z".into(),
                     decision: facty_gate::Decision {
                         verdict: "ready".into(),
-                        reasons: Vec::new(),
                         summary: "Ready — no rule fired.".into(),
-                        checks: Vec::new(),
-                        trace: Vec::new(),
-                        calls: 0,
-                        tokens: 0,
-                        explanations: Vec::new(),
+                        ..Default::default()
                     },
                 },
                 None,
@@ -2515,11 +2399,12 @@ mod render_tests {
 
     #[test]
     fn a_mechanical_verdict_says_it_read_nothing() {
-        let mut verdict = decision();
-        verdict["calls"] = serde_json::json!(0);
-        let said = render_review(&verdict, None);
+        let mut decision = decision();
+        decision.calls = 0;
+        decision.tokens = 0;
+        let said = render_review(&decision, None);
 
-        assert!(said.contains("Judged mechanically"), "{said}");
+        assert!(said.contains("No model call"), "{said}");
         assert!(said.contains("facty explain <decision.json>"));
     }
 }

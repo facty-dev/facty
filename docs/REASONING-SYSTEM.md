@@ -324,6 +324,31 @@ Four rules, and they follow from determinism rather than from convenience:
   migration helpers supply in either language variant. A row timestamp describes the
   projection, never the artifact, and is excluded from anything hashed or signed.
 
+### 4.1.3 The judgment document, as stage 0 built it
+
+The ten sections are real: `crates/facty-gate/src/judgment.rs` derives them once,
+when the verdict is formed, and the pull-request comment and the command line are
+two renderings of the same `Section`s, so neither can compose prose of its own.
+Seven differences from the shape above are deliberate, and this is where they are
+recorded rather than absorbed.
+
+| Here | As built | Why |
+|---|---|---|
+| `verdict: "pass"` | `verdict: "ready"` serialized; the document reads **Pass** | `facty:ready` is the label the forge adapter writes and CI keys on. The token changes with the policy layer that licenses verbs, not before it. |
+| `costs: {calls, tokens}` | derived from `calls` and `tokens` | a review record written before the sections existed still reports what it cost |
+| `findings[].class` | carried by `credibility` instead | an evidence class is a property of the source, not the fact; the classes arrive at stage 7 |
+| `analysis: {issue, rule, falsifier, result}` | plus `evidence` | the count behind the result is what a reader checks |
+| `order[].target`, `order[].idempotencyKey` | empty until `bind_target` names the pull request | the gate judges a changeset and does not know which forge asked |
+| an exemption has no section | rendered inside `verdict`, saying it explains and does not decide | ADR-0035 has no section for it, and inventing one would make it look like a ground |
+| three renderings | two: comment and CLI | the dashboard page is stage 11 |
+
+Two things about `analysis` were learned by reading a real verdict, and they are
+the reason stage 0 exists. It must name the condition, not the failure — *Tests
+have real assertions — 0 assertion call(s)*, never *The tests assert nothing —
+held*, which contradicts itself. And it must not repeat the outcome the `issues`
+column already carries: the evidence and the falsifier are the reasoning, the
+verdict word is not.
+
 ### 4.2 Relational: Postgres is the operator's view
 
 One rule governs the whole schema: **documents are written first, rows are

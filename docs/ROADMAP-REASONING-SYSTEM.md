@@ -77,6 +77,16 @@ decided, on which grounds, and what would change it. `credibility` may say `dire
 **Retires.** The risk that the document shape does not survive real data. This is the largest
 unknown in the whole design, and it is the cheapest to test.
 
+**Built (2026-12-15).** `crates/facty-gate/src/judgment.rs` derives the ten sections and
+renders them twice; `Decision` carries them; `Check` gained `evaluated`, because an
+unevaluated claim is not a pass. The example was run on two real changesets: merged PR #51
+re-judged from its own diff (`unproven`, the description claim unread), and corpus case
+`02-hollow-test` (`block`, its remedy named). Reading them produced two corrections, both in
+§4.1.3 of the architecture: the analysis names the condition rather than the failure — it
+first read *The changeset does not parse — held*, which contradicts itself — and it does not
+repeat the outcome the issues column already carries. One gap was closed on the third read:
+a block promised a remedy in its order and did not carry one.
+
 ## Stage 1 — findings from the facts we already have (proof of principle)
 
 **What.** Populate the sections from existing facts: the diff, the complexity measures, test

@@ -3,38 +3,131 @@ source: crates/facty-gate/tests/decision_snapshots.rs
 expression: value
 ---
 {
+  "analysis": [
+    {
+      "evidence": "every added bracket and quote closes; all 1 file(s) parse",
+      "falsifier": "every added bracket and quote closing in the post-patch file",
+      "issue": 0,
+      "result": "did not fire",
+      "rule": "unparseable-changeset"
+    },
+    {
+      "evidence": "every code file falls in a known tree",
+      "falsifier": "a path under a tree the repository knows, or a description that names the file",
+      "issue": 1,
+      "result": "did not fire",
+      "rule": "unexplained-file"
+    },
+    {
+      "evidence": "1 test file(s), 2 content line(s), 0 assertion call(s)",
+      "falsifier": "a changed test line that could fail — an assertion call or a data entry",
+      "issue": 2,
+      "result": "fired",
+      "rule": "hollow-test"
+    },
+    {
+      "evidence": "description matches the diff",
+      "falsifier": "a description that says what the diff does",
+      "issue": 3,
+      "result": "did not fire",
+      "rule": "description-mismatch"
+    }
+  ],
+  "authorities": [],
   "calls": 0,
   "checks": [
     {
       "detail": "every added bracket and quote closes; all 1 file(s) parse",
+      "evaluated": true,
       "fired": false,
       "rule": "unparseable-changeset"
     },
     {
       "detail": "1 file(s), not config-only",
+      "evaluated": true,
       "fired": false,
       "rule": "config-only-exemption"
     },
     {
       "detail": "every code file falls in a known tree",
+      "evaluated": true,
       "fired": false,
       "rule": "unexplained-file"
     },
     {
       "detail": "1 test file(s), 2 content line(s), 0 assertion call(s)",
+      "evaluated": true,
       "fired": true,
       "rule": "hollow-test"
     },
     {
       "detail": "description matches the diff",
+      "evaluated": true,
       "fired": false,
       "rule": "description-mismatch"
+    }
+  ],
+  "credibility": [
+    {
+      "class": "direct",
+      "corroborated": false,
+      "discount": "",
+      "source": "diff"
+    }
+  ],
+  "findings": [
+    {
+      "fact": "diff:changeset:added_test_any",
+      "source": "diff",
+      "statement": "4 line(s) are added to tests, comments included"
+    },
+    {
+      "fact": "diff:changeset:added_test_lines",
+      "source": "diff",
+      "statement": "2 line(s) of test content are added"
+    },
+    {
+      "fact": "diff:changeset:test_files",
+      "source": "diff",
+      "statement": "1 test file(s) are touched"
+    },
+    {
+      "fact": "diff:changeset:test_scaffolding",
+      "source": "diff",
+      "statement": "1 test declaration(s) are present"
+    }
+  ],
+  "issues": [
+    {
+      "claim": "Changeset parses",
+      "outcome": "held"
+    },
+    {
+      "claim": "Every changed file belongs to a known tree",
+      "outcome": "held"
+    },
+    {
+      "claim": "Tests have real assertions",
+      "outcome": "did not hold"
+    },
+    {
+      "claim": "Description matches the diff",
+      "outcome": "held"
+    }
+  ],
+  "order": [
+    {
+      "idempotencyKey": "",
+      "licence": "pack:review-gate",
+      "reason": "1 claim(s) did not hold; the comment names the evidence and the remedy",
+      "target": "",
+      "verb": "comment"
     }
   ],
   "reasons": [
     "hollow-test"
   ],
-  "summary": "Blocked: The PR's tests assert nothing.",
+  "summary": "Block — 1 claim(s) did not hold: The pull request's tests assert nothing. The reasoning below names the evidence and what would change it.",
   "tokens": 0,
   "trace": [
     "R1 fires: 4 added test lines (incl. comments), 0 assertion calls"
