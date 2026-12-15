@@ -167,7 +167,10 @@ pass over an empty test function; that is why the gate exists.
 
 `facty strategy interview --next` prints the next unanswered layer as JSON —
 `stage`, `question`, and the ids involved. It is deterministic and read-only: it
-tells you what to ask, never what the answer is.
+tells you what to ask, never what the answer is. The contract behind it — every
+slot, the engine chain that picks the next question, and what each field means —
+is [docs/INTERVIEWS.md](../../docs/INTERVIEWS.md); `facty interview --kind
+ontology --next` asks the same way about the repository's shape.
 
 - Ask the person the question it printed with your **question tool** — the one
   built into this session — passing its `question`, its `header`, its `context`
