@@ -15,6 +15,7 @@ import (
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/sense"
 )
 
 const version = "0.1.0-go"
@@ -45,8 +46,9 @@ func run(args []string) error {
 func usage() error {
 	fmt.Println(`facty — the review gate
 
-  facty gate <case-dir> --ontology <ontology.json>
-      Judge one changeset and print the judgment document.
+  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>]
+      Judge one changeset and print the judgment document. With --cache the
+      claims that need a reading are answered from pinned answers.
 
   facty version
       Say which build answered.
@@ -60,6 +62,7 @@ ontology names where the repository's source, tests and config live.`)
 func gateCommand(args []string) error {
 	caseDir := ""
 	ontologyPath := ""
+	cacheDir := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--ontology":
@@ -67,6 +70,12 @@ func gateCommand(args []string) error {
 				return fmt.Errorf("--ontology needs a file")
 			}
 			ontologyPath = args[i+1]
+			i++
+		case "--cache":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--cache needs a directory")
+			}
+			cacheDir = args[i+1]
 			i++
 		default:
 			if strings.HasPrefix(args[i], "-") {
@@ -88,15 +97,16 @@ func gateCommand(args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", ontologyPath, err)
 	}
-	evidence := filepath.Join(caseDir, "evidence")
-	diff, err := os.ReadFile(filepath.Join(evidence, "diff.patch"))
-	if err != nil {
-		return fmt.Errorf("a case carries evidence/diff.patch: %w", err)
+	// A cache is what turns a reading into a replay. Without one the two claims
+	// that need a reading stay unevaluated rather than being guessed.
+	var cache *sense.Cache
+	if cacheDir != "" {
+		cache = &sense.Cache{Dir: cacheDir, Backend: "pydantic"}
 	}
-	title, _ := os.ReadFile(filepath.Join(evidence, "title.txt"))
-	body, _ := os.ReadFile(filepath.Join(evidence, "body.md"))
-
-	decision := gate.Decide(string(diff), string(title), string(body), onto, judgment.DefaultPolicy())
+	decision, err := gate.Decide(caseDir, onto, judgment.DefaultPolicy(), cache)
+	if err != nil {
+		return err
+	}
 	fmt.Print(judgment.RenderPlain(decision))
 	return nil
 }

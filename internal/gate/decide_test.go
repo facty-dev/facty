@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/sense"
 )
 
 func expected(t *testing.T, name string) (string, []string) {
@@ -28,14 +30,23 @@ func expected(t *testing.T, name string) (string, []string) {
 
 func decideCase(t *testing.T, name string, onto *ontology.Ontology) *judgment.Decision {
 	t.Helper()
-	dir := filepath.Join(repoRoot(), "tests/gate-corpus", name, "evidence")
-	diff, err := os.ReadFile(filepath.Join(dir, "diff.patch"))
+	decision, err := Decide(filepath.Join(repoRoot(), "tests/gate-corpus", name), onto, judgment.DefaultPolicy(), nil)
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
-	title, _ := os.ReadFile(filepath.Join(dir, "title.txt"))
-	body, _ := os.ReadFile(filepath.Join(dir, "body.md"))
-	return Decide(string(diff), string(title), string(body), onto, judgment.DefaultPolicy())
+	return decision
+}
+
+// withCache judges a case with the pinned answers beside it, the way a replay
+// does.
+func withCache(t *testing.T, name string, onto *ontology.Ontology) *judgment.Decision {
+	t.Helper()
+	cache := &sense.Cache{Dir: filepath.Join(repoRoot(), "tests/gate-corpus/.cache-rs"), Backend: "pydantic"}
+	decision, err := Decide(filepath.Join(repoRoot(), "tests/gate-corpus", name), onto, judgment.DefaultPolicy(), cache)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return decision
 }
 
 // The three corpus cases whose claims are all mechanical must reach the frozen
@@ -97,4 +108,39 @@ func TestWithoutAReadingTheVerdictIsUnproven(t *testing.T) {
 	if unevaluated != 2 {
 		t.Fatalf("%d claims were unevaluated, want 2: %v", unevaluated, got.Checks)
 	}
+}
+
+// With pinned answers the description claim is decided, and the two cases that
+// rest on it reach their frozen verdicts: blocked, the description contradicting
+// the diff. This is the replay the cache exists for.
+func TestTheDescriptionCasesReachTheirFrozenVerdictFromTheCache(t *testing.T) {
+	onto := corpusOntology(t)
+	for _, name := range []string{"04-claim-vs-diff", "05-smuggled-source"} {
+		wantVerdict, wantReasons := expected(t, name)
+		got := withCache(t, name, onto)
+		if got.Verdict != wantVerdict {
+			t.Errorf("%s: verdict %q, want %q", name, got.Verdict, wantVerdict)
+		}
+		if len(got.Reasons) != len(wantReasons) || (len(wantReasons) == 1 && got.Reasons[0] != wantReasons[0]) {
+			t.Errorf("%s: reasons %v, want %v", name, got.Reasons, wantReasons)
+		}
+	}
+}
+
+// A claimed contradiction without a quote is not actionable: the claim is
+// refused rather than fired on a sentence nobody can point at.
+func TestAContradictionWithoutAQuoteFiresNothing(t *testing.T) {
+	if claim := descriptionClaimFor(t, `{"descriptionMatchesDiff": false, "quote": ""}`); claim {
+		t.Fatal("a contradiction with no quote fired the claim")
+	}
+}
+
+func descriptionClaimFor(t *testing.T, answer string) bool {
+	t.Helper()
+	from := sense.DescriptionClaim(answer)
+	quoted := strings.TrimSpace(from.Quote)
+	if from.Matched {
+		return false
+	}
+	return len([]rune(quoted)) >= 12
 }

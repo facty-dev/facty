@@ -1,11 +1,14 @@
 package gate
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/model"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/sense"
 )
 
 // Ledger is the argument as it is made: one line per claim evaluated, in the
@@ -120,15 +123,23 @@ func isCodePath(path string) bool {
 	return false
 }
 
-// Decide is the mechanical judgement of a changeset: every claim evaluated
-// once, in the order a reader meets them.
+// Decide judges one changeset: every claim evaluated once, in the order a
+// reader meets them.
 //
 // The order is the argument. A patch that does not parse is not judged at all,
 // so that claim settles the run before anything else is spent. An exemption
 // says no claim applies. Then a code file the repository cannot place, and then
-// the hollow test. The two claims whose falsifiers need a reading are last, and
+// the hollow test. The claims whose falsifiers need a reading come last, and
 // without a reading they are unevaluated rather than passed.
-func Decide(diff, title, body string, onto *ontology.Ontology, policy judgment.DispositionPolicy) *judgment.Decision {
+func Decide(caseDir string, onto *ontology.Ontology, policy judgment.DispositionPolicy, cache *sense.Cache) (*judgment.Decision, error) {
+	evidence := filepath.Join(caseDir, "evidence")
+	diff, err := readEvidence(filepath.Join(evidence, "diff.patch"))
+	if err != nil {
+		return nil, err
+	}
+	title, _ := readEvidence(filepath.Join(evidence, "title.txt"))
+	body, _ := readEvidence(filepath.Join(evidence, "body.md"))
+
 	var ledger Ledger
 	facts := FactsFromDiff(diff, onto)
 	paths := DiffPaths(diff)
@@ -149,7 +160,7 @@ func Decide(diff, title, body string, onto *ontology.Ontology, policy judgment.D
 		}
 		ledger.Note("R9 fires: added lines orphan closers — the post-patch file cannot parse (" +
 			strings.Join(parts, "; ") + "); no sensing needed")
-		return ledger.Decision(policy, facts)
+		return ledger.Decision(policy, facts), nil
 	}
 
 	// Not a claim: an exemption says no claim applies at all.
@@ -160,10 +171,9 @@ func Decide(diff, title, body string, onto *ontology.Ontology, policy judgment.D
 		ledger.Note("EXEMPT: all " + countOf(len(paths), "file(s) match config patterns — no rules apply"))
 		decision := ledger.Decision(policy, facts)
 		decision.Summary = "Ready — config-only changes, no rules apply."
-		return decision
+		return decision, nil
 	}
-	ledger.Check("config-only-exemption", false,
-		itoa(len(paths))+" file(s), not config-only")
+	ledger.Check("config-only-exemption", false, itoa(len(paths))+" file(s), not config-only")
 
 	// A code file the repository's own structure cannot place. A description
 	// that names the file withdraws the claim.
@@ -201,18 +211,77 @@ func Decide(diff, title, body string, onto *ontology.Ontology, policy judgment.D
 			" added test lines (incl. comments), 0 assertion calls")
 	}
 
-	// No reading yet: the mechanical claims are settled and the two that need
-	// one are not. Abstention is the honest verdict.
-	decision := ledger.Decision(policy, facts)
-	ledger.Note("sensing unavailable: description and coverage claims not evaluated")
-	ledger.Unevaluated("description-mismatch", "no API key, so the description was not read")
-	ledger.Unevaluated("uncovered-source-change", "no API key, so the coverage of the change was not read")
-
-	if len(decision.Reasons) == 0 {
-		final := ledger.Decision(policy, facts)
-		return final
+	if cache == nil {
+		// No reading: the mechanical claims are settled and the claims that need
+		// one are not. Abstention is the honest verdict.
+		ledger.Unevaluated("description-mismatch", "no API key, so the description was not read")
+		ledger.Unevaluated("uncovered-source-change", "no API key, so the coverage of the change was not read")
+		ledger.Note("sensing unavailable: description and coverage claims not evaluated")
+		return ledger.Decision(policy, facts), nil
 	}
-	return decision
+
+	// A claimed contradiction must quote the description, and a second narrow
+	// check must confirm it before it can block.
+	prompt, err := sense.DescriptionPrompt(caseDir)
+	if err != nil {
+		return nil, err
+	}
+	answer, ok := cache.Get(prompt)
+	if !ok {
+		ledger.Unevaluated("description-mismatch", "the description prompt is not pinned, and nothing was fetched")
+	} else {
+		claim := sense.DescriptionClaim(answer)
+		quoted := strings.TrimSpace(claim.Quote)
+		switch {
+		case claim.Matched:
+			ledger.Check("description-mismatch", false, "description matches the diff")
+		case len([]rune(quoted)) < 12:
+			ledger.Check("description-mismatch", false, "contradiction claimed without a quote — not actionable")
+			ledger.Note("R5 candidate refused: the claim could not quote the description")
+		default:
+			confirmPrompt, err := sense.CorroborationPrompt(caseDir, quoted)
+			if err != nil {
+				return nil, err
+			}
+			corroboration, ok := cache.Get(confirmPrompt)
+			confirmed := ok && sense.Corroborated(corroboration)
+			if !ok {
+				ledger.Unevaluated("description-mismatch", "the corroboration prompt is not pinned")
+			} else if confirmed {
+				ledger.Check("description-mismatch", true,
+					"description contradicts the diff (quote: "+truncate(quoted, 120)+")")
+				ledger.Note("R5 fires: description does not match the diff (quote: " +
+					truncate(quoted, 120) + "; source: " + onto.Source.PathPattern + ")")
+			} else {
+				ledger.Check("description-mismatch", false, "corroboration refuted the contradiction — withdrawn")
+				ledger.Note("R5 corroboration failed — claim withdrawn")
+			}
+		}
+	}
+
+	// The coverage claim still needs its prompt; until then it is unevaluated
+	// rather than passed.
+	ledger.Unevaluated("uncovered-source-change", "coverage was not read")
+
+	return ledger.Decision(policy, facts), nil
+}
+
+// readEvidence is one evidence file, with its line endings normalised: a diff
+// that came from Windows is the same diff.
+func readEvidence(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n"), nil
+}
+
+func truncate(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
 }
 
 func quantityText(facts []model.Fact, predicate string) string {
