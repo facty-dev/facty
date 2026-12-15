@@ -171,9 +171,10 @@ every write), and the relational projection of it in the dashboard
    handle sensitive data, so nothing leaves the VM except LLM calls.
 8. **Read each stack dependency's docs in detail before building on it.**
    Search-result snippets are not documentation. For every dependency a
-   component integrates — the substrate today: git+LadybugDB (ADR-0019), SmolVM,
-   the Mistral chat API (`facty-gate/src/sense.rs`), the Vibe CLI, Postgres and
-   `laravel-rust` (ADR-0025) — read the official docs end to end for the
+   component integrates — the substrate today: git (ADR-0019) with the fact
+   index cached beside it (ADR-0027), SmolVM, the Mistral chat API
+   (`facty-gate/src/sense.rs`), the Vibe CLI, Postgres and `laravel-rust`
+   (ADR-0025) — read the official docs end to end for the
    features we use (`llms.txt` / `llms-full.txt` / per-page `page.md`, the
    OpenAPI reference, and the official client source all count), note the
    version, and log what was read plus every fact that touches our code in
@@ -214,13 +215,15 @@ every write), and the relational projection of it in the dashboard
     models are not a goal (not allow-listed, no code paths for them).
     Commodity dynamics mean we don't sell the model — we sell the
     deterministic verdict and its audit trail.
-12. **The symbolic persistence layer is measured, not assumed.**
-    git (the system of record; LadybugDB is the embedded view
-    queries) is the current default, not a religion. The bake-off
+12. **The symbolic persistence layer is measured, not assumed.** git is the
+    system of record (ADR-0019) and the fact index is a cache keyed by a hash of
+    the artifacts it read, never a store beside them (ADR-0027). That
+    arrangement is the current default, not a religion. The bake-off
     ([docs/research/persistence-bakeoff-2026.md](docs/research/persistence-bakeoff-2026.md))
     holds everything else equal — corpus, gate logic, model, adversary —
     and measures the alternatives as persistence layers: the
-    auto-ontology element model, TrustGraph, LadybugDB. Substrate
+    auto-ontology element model, TrustGraph, and LadybugDB as a candidate
+    rather than a component. Substrate
     claims are empirical, the same rule the model layer follows.
 13. **Symbolic logic wherever it can apply.** Any ordering, selection or
     judgement that is expressible over typed facts and rules goes through

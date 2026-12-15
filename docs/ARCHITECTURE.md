@@ -30,7 +30,8 @@
 ┌──────────────────────── the stores ───────────────────────────────┐
 │ git        system of record: cases on branches, strategy/tree.json, │
 │            .facty/reviews/, .facty/runs/ (ADR-0019)                │
-│ LadybugDB  the embedded query view over those artifacts (ADR-0019) │
+│ fact index  the entailments of those artifacts, cached by hash      │
+│             and rebuilt on change; never a store of its own (0027)  │
 │ Postgres   the dashboard's projection: one table per node, one      │
 │            frame per claim, ltree paths, hstore slots (ADR-0025)    │
 └────────────────────────────────────────────────────────────────────┘
@@ -80,7 +81,7 @@ through a `pre_tool` hook, so a loop cannot publish. Publishing is
 | Proposed | Status | What stands instead |
 |---|---|---|
 | gondolin/pi sessions (ADR-0001) | retired, ADR-0005 | Vibe CLI, guarded by a hook |
-| TerminusDB as the store (ADR-0005, ADR-0009) | retired, ADR-0019 | git is the system of record; LadybugDB is the query view |
+| TerminusDB as the store (ADR-0005, ADR-0009) | retired, ADR-0019 | git is the system of record; the query view became a cache (ADR-0027) |
 | Dagster evidence pipelines (ADR-0010 triadic) | never built | `facty adopt` induces the ontology; the gate senses a diff |
 | pydantic-ai for sensing (ADR-0005) | replaced by Rust | one `ureq` client in `facty-gate/src/sense.rs`, same cache contract |
 | the triadic runtime's `facty serve` | never built | the CLI, the MCP server, and the dashboard in `crates/facty-serve` |

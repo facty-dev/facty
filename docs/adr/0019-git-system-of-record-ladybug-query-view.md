@@ -1,7 +1,9 @@
 # ADR-0019: Git as the system of record; LadybugDB as the embedded query view
 
-**Status:** accepted (2026-12-02) — the substrate pivot, decided on
-measurement.
+**Status:** accepted in part (2026-12-02) — the substrate pivot, decided on
+measurement. The LadybugDB query view is superseded by
+[ADR-0027](0027-datalog-facts-and-a-rete-shaped-orchestrator.md); git as the
+system of record stands.
 
 **Deciders:** PO (the architectural direction and the one-database
 requirement); the bake-off measurements (facty-bench `runs/`); the
@@ -95,3 +97,17 @@ the test that assumption never had:
 - The migration itself: a program of PRs, each through the gate,
   dogfooding on facty's own repo — the case pack becomes a git branch
   before the CLI switches.
+
+## Update (2026-12-14): the view is gone, the record is not
+
+No crate references `lbug`, `kuzu` or `duckdb`. The engine holds facts in per-run
+memory and the dashboard reads artifacts through `facty-store`. The view did not
+survive for two reasons: its adoption never justified the weight it added, and it
+wanted a database process where a session wants an index.
+
+The artifact half of this decision is unchanged and still holds. git is the system
+of record for bundles, the intent tree, decisions, review records and turns. What
+replaces the view is
+[ADR-0027](0027-datalog-facts-and-a-rete-shaped-orchestrator.md): entailments as a
+cache keyed by a hash of the inputs it read, which is a projection of the
+artifacts rather than a second store beside them.
