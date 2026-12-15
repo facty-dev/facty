@@ -1806,7 +1806,7 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         cache.op = "gate_pr".into();
         cache
     });
-    let mut decision = decide(&dir, &onto, sensed.as_ref())?;
+    let mut decision = decide(&dir, &onto, sensed.as_ref(), &[])?;
     // The order is derived against the changeset, not the forge; naming the pull
     // request is what makes an element idempotent for it.
     facty_gate::judgment::bind_target(&mut decision, &format!("{repo}#{number}"));
@@ -2243,7 +2243,7 @@ pub(crate) fn gate_decision(
         cache.op = "gate".into();
         Some(cache)
     };
-    let decision = decide(case, &onto, sensed.as_ref()).map_err(|e| e.to_string())?;
+    let decision = decide(case, &onto, sensed.as_ref(), &[]).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&decision).map_err(|e| e.to_string())
 }
 
@@ -2328,7 +2328,7 @@ mod render_tests {
             }],
             ..Default::default()
         };
-        decision.fill_sections(&[]);
+        decision.fill_sections(&facty_gate::judgment::DispositionPolicy::default(), &[]);
         decision
     }
 

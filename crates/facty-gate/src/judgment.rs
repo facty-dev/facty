@@ -19,18 +19,144 @@ use serde::{Deserialize, Serialize};
 use crate::reasons;
 use crate::{Check, Decision};
 
-/// One fact the decision rests on, as a sentence, with the source it came from.
+/// What a finding is, which is what decides what may follow from it.
+///
+/// A rule establishes a finding; a policy decides the disposition (§4.8). Keeping
+/// the two apart is what lets a rule set grow without quietly blocking more work:
+/// adding a rule adds a finding, and the consequence is somebody's decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// A falsifier on a stated invariant fired. This is the one that must hold.
+    Hard,
+    /// A risk observation with no invariant behind it.
+    Soft,
+    /// The evidence could not carry the claim: ask for what is missing.
+    Richness,
+    /// Something a reviewer would want to know. No consequence at all.
+    #[default]
+    Note,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Hard => "hard",
+            Kind::Soft => "soft",
+            Kind::Richness => "richness",
+            Kind::Note => "note",
+        }
+    }
+}
+
+/// What a finding obliges the decision to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Disposition {
+    /// Withhold the merge, and name the remedy.
+    Withhold,
+    /// Ask for the evidence, and say `unproven` until it arrives.
+    Ask,
+    /// Say it, and let the merge stand.
+    Comment,
+    /// Render it, and let nothing follow.
+    Nothing,
+}
+
+impl Disposition {
+    pub fn name(self) -> &'static str {
+        match self {
+            Disposition::Withhold => "withhold",
+            Disposition::Ask => "ask",
+            Disposition::Comment => "comment",
+            Disposition::Nothing => "nothing",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Disposition> {
+        match name {
+            "withhold" => Some(Disposition::Withhold),
+            "ask" => Some(Disposition::Ask),
+            "comment" => Some(Disposition::Comment),
+            "nothing" => Some(Disposition::Nothing),
+            _ => None,
+        }
+    }
+}
+
+/// The default disposition of each kind, and a repository's departures from it.
+///
+/// The defaults are §4.8's table: a hard finding withholds, a richness finding
+/// asks, a soft one is said out loud, and a note needs no order. A repository may
+/// move `soft` and `richness` — that is a policy about its own risk appetite — but
+/// nothing may move `hard`, which is what keeps "must hold" meaning something.
+#[derive(Debug, Clone, Default)]
+pub struct DispositionPolicy {
+    overrides: BTreeMap<Kind, Disposition>,
+}
+
+impl DispositionPolicy {
+    /// Read a repository's policy, ignoring nothing: an unknown kind or an unknown
+    /// disposition is a validation error at load, not a silent default. `problems()`
+    /// reports the same pairs, so a document cannot load and be wrong at once.
+    pub fn from_pairs<'a>(pairs: impl Iterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut overrides = BTreeMap::new();
+        for (kind, disposition) in pairs {
+            let kind = match kind {
+                "hard" => Kind::Hard,
+                "soft" => Kind::Soft,
+                "richness" => Kind::Richness,
+                "note" => Kind::Note,
+                other => {
+                    debug_assert!(false, "unknown finding kind in policy: {other}");
+                    continue;
+                }
+            };
+            match Disposition::from_name(disposition) {
+                Some(disposition) => {
+                    overrides.insert(kind, disposition);
+                }
+                None => debug_assert!(false, "unknown disposition in policy: {disposition}"),
+            }
+        }
+        Self { overrides }
+    }
+
+    /// What this kind obliges. A `hard` finding withholds whatever the policy says:
+    /// the one rule a repository cannot talk itself out of.
+    pub fn disposition(&self, kind: Kind) -> Disposition {
+        if kind == Kind::Hard {
+            return Disposition::Withhold;
+        }
+        self.overrides.get(&kind).copied().unwrap_or(match kind {
+            Kind::Hard => Disposition::Withhold,
+            Kind::Richness => Disposition::Ask,
+            Kind::Soft => Disposition::Comment,
+            Kind::Note => Disposition::Nothing,
+        })
+    }
+}
+
+/// One thing the decision found, and the claim it bears on.
 ///
 /// A finding is a *fact*, not a conclusion: it cites the fact id so the trace can
-/// resolve it, and it carries the source so the credibility section has something
-/// to weigh.
+/// resolve it, it names the claim it addresses so a reader can see what it is
+/// evidence for, and it carries the source so the credibility section has
+/// something to weigh.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Finding {
-    /// The id of the fact this rests on. Empty when the decision was formed with
-    /// no materialised facts, as an abstention is.
+    /// The id of the fact this rests on. Empty for a finding the check itself
+    /// produced, which has no counted fact behind it.
     pub fact: String,
-    /// The fact as a sentence: *2 assertion calls are added*.
+    /// The rule slug this finding bears on. Empty for a counted observation that
+    /// bears on no claim: a note.
+    #[serde(default)]
+    pub claim: String,
+    /// What was found, in a sentence.
     pub statement: String,
+    /// What kind of finding it is, which decides what follows.
+    #[serde(default)]
+    pub kind: Kind,
     /// Who observed it — `diff`, `pmat 2.4`, a model's reading.
     pub source: String,
 }
@@ -172,19 +298,13 @@ impl Decision {
     /// Derive every section from what the decision already knows.
     ///
     /// The one place the document is composed. Called once, when the verdict is
-    /// formed, so the sections and the machine fields (`reasons`, `checks`) are
-    /// the same data seen twice and cannot drift. `facts` are the mechanical
-    /// facts the decision was formed over; an abstention passes none.
-    pub fn fill_sections(&mut self, facts: &[facty_model::Fact]) {
-        self.findings = facts
-            .iter()
-            .filter(|fact| fact.values.value_num != Some(0.0))
-            .map(|fact| Finding {
-                fact: fact.id.clone(),
-                statement: sentence(&fact.predicate, fact.values.value_num),
-                source: fact.source.clone().unwrap_or_default(),
-            })
-            .collect();
+    /// formed, so the sections and the machine fields (`reasons`, `checks`) are the
+    /// same data seen twice and cannot drift. The verdict is not passed in: it is
+    /// what the findings oblige, through the policy, which is the separation §4.8
+    /// asks for. `facts` are the mechanical facts the decision was formed over; an
+    /// abstention passes none.
+    pub fn fill_sections(&mut self, policy: &DispositionPolicy, facts: &[facty_model::Fact]) {
+        self.findings = findings_from(&self.checks, facts);
         self.issues = self.checks.iter().filter_map(issue).collect();
         self.analysis = self
             .checks
@@ -205,10 +325,12 @@ impl Decision {
             .collect();
         self.credibility = credibility(facts);
         self.authorities = Vec::new();
+        // The verdict is what the findings oblige, and the reasons are the claims
+        // that did not hold. Neither is a caller's opinion.
+        self.verdict = verdict_of(&self.findings, policy).to_string();
+        self.reasons = failed_claims(&self.findings);
         self.order = order_for(&self.verdict, &self.reasons);
-        if self.summary.is_empty() {
-            self.summary = summarise(&self.verdict, &self.reasons);
-        }
+        self.summary = summarise(&self.verdict, &self.reasons);
     }
 
     /// The document as sections, ready for either rendering.
@@ -223,10 +345,16 @@ impl Decision {
             Section {
                 key: "findings",
                 heading: SECTIONS[1].1,
+                // A note names its source because the sentence alone does not say
+                // who counted it. A finding about a claim does not need to: the
+                // claim is the subject, and the analysis says where it came from.
                 lines: self
                     .findings
                     .iter()
-                    .map(|f| format!("{} ({})", f.statement, f.source))
+                    .map(|finding| match finding.kind {
+                        Kind::Note => format!("{} ({})", finding.statement, finding.source),
+                        _ => format!("{} — {}", finding.statement, outcome_word(finding.kind)),
+                    })
                     .collect(),
                 empty: NOTHING_FOUND,
             },
@@ -339,6 +467,87 @@ impl Decision {
     }
 }
 
+/// What the decision found: the claims that did not hold, the claims that could not
+/// be read, and the counted facts a reviewer would want to know.
+///
+/// A claim that held is not a finding — it is an issue, and `issues` carries it.
+/// What appears here is what there is to say.
+fn findings_from(checks: &[Check], facts: &[facty_model::Fact]) -> Vec<Finding> {
+    let mut findings: Vec<Finding> = checks
+        .iter()
+        .filter(|check| crate::claim_slugs().contains(&check.rule.as_str()))
+        .filter_map(|check| {
+            // The claim, then what became of it, then what was counted. A reader
+            // scanning "what I found" must see which line is the one that blocked.
+            let statement = match check.detail.trim().is_empty() {
+                true => reasons::condition(&check.rule).to_string(),
+                false => format!("{}: {}", reasons::condition(&check.rule), check.detail),
+            };
+            match (check.evaluated, check.fired) {
+                (true, true) => Some(Finding {
+                    claim: check.rule.clone(),
+                    statement,
+                    kind: Kind::Hard,
+                    source: "diff".into(),
+                    ..Default::default()
+                }),
+                // A claim the gate could not read asks for the evidence; it does
+                // not refuse and it does not pass.
+                (false, _) => Some(Finding {
+                    claim: check.rule.clone(),
+                    statement,
+                    kind: Kind::Richness,
+                    source: "gate".into(),
+                    ..Default::default()
+                }),
+                (true, false) => None,
+            }
+        })
+        .collect();
+    findings.extend(
+        facts
+            .iter()
+            .filter(|fact| fact.values.value_num != Some(0.0))
+            .map(|fact| Finding {
+                fact: fact.id.clone(),
+                claim: String::new(),
+                statement: sentence(&fact.predicate, fact.values.value_num),
+                kind: Kind::Note,
+                source: fact.source.clone().unwrap_or_default(),
+            }),
+    );
+    findings
+}
+
+/// The claims that did not hold, in the order the registry knows them.
+fn failed_claims(findings: &[Finding]) -> Vec<String> {
+    let mut reasons: Vec<String> = findings
+        .iter()
+        .filter(|finding| finding.kind == Kind::Hard && !finding.claim.is_empty())
+        .map(|finding| finding.claim.clone())
+        .collect();
+    reasons.sort();
+    reasons.dedup();
+    reasons
+}
+
+/// What the findings oblige, which is the whole of §4.8 in one function.
+///
+/// A withholding finding decides it alone. An asking one makes the decision
+/// `unproven` unless something worse already holds. A comment and a note change
+/// nothing about whether the change may merge.
+pub fn verdict_of(findings: &[Finding], policy: &DispositionPolicy) -> &'static str {
+    let mut ask = false;
+    for finding in findings {
+        match policy.disposition(finding.kind) {
+            Disposition::Withhold => return "blocked",
+            Disposition::Ask => ask = true,
+            Disposition::Comment | Disposition::Nothing => {}
+        }
+    }
+    if ask { "unproven" } else { "ready" }
+}
+
 /// Fill the target on every element of the order, and the key that makes the
 /// element idempotent for it.
 ///
@@ -414,6 +623,16 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// What a finding of this kind says happened, in words a reader already has.
+fn outcome_word(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Hard => "did not hold",
+        Kind::Soft => "worth knowing",
+        Kind::Richness => "not established",
+        Kind::Note => "",
+    }
 }
 
 fn non_empty(text: &str) -> Vec<String> {
@@ -644,7 +863,7 @@ mod tests {
             ..Default::default()
         };
         let facts = vec![fact("assertion_calls", 2.0)];
-        decision.fill_sections(&facts);
+        decision.fill_sections(&DispositionPolicy::default(), &facts);
         decision
     }
 
@@ -730,6 +949,102 @@ mod tests {
         assert_eq!(decision.credibility.len(), 1);
         assert_eq!(decision.credibility[0].source, "diff");
         assert_eq!(decision.credibility[0].class, "direct");
+    }
+
+    /// The exit criterion for stage 1, at the level of the mechanism: the verdict
+    /// is a function of the findings, so removing the one that fired changes it.
+    /// If this can pass with the finding gone, dispositions are decoration.
+    #[test]
+    fn removing_the_hard_finding_changes_the_verdict() {
+        let hollow = check("hollow-test", true, true, "0 assertion call(s)");
+        let clean = check("hollow-test", false, true, "2 assertion call(s)");
+
+        let mut with = Decision {
+            checks: vec![hollow],
+            ..Default::default()
+        };
+        with.fill_sections(&DispositionPolicy::default(), &[]);
+        assert_eq!(with.verdict, "blocked");
+        assert_eq!(with.reasons, vec!["hollow-test"]);
+
+        let mut without = Decision {
+            checks: vec![clean],
+            ..Default::default()
+        };
+        without.fill_sections(&DispositionPolicy::default(), &[]);
+        assert_eq!(
+            without.verdict, "ready",
+            "the same decision without the finding passes"
+        );
+        assert!(without.reasons.is_empty());
+    }
+
+    /// A repository may lower the temperature on its own risk appetite. It may not
+    /// talk itself out of a falsified invariant.
+    #[test]
+    fn a_policy_cannot_move_a_hard_finding() {
+        let policy = DispositionPolicy::from_pairs(std::iter::once(("hard", "nothing")));
+        assert_eq!(
+            policy.disposition(Kind::Hard),
+            Disposition::Withhold,
+            "hard withholds whatever the document says"
+        );
+        let mut decision = Decision {
+            checks: vec![check("hollow-test", true, true, "0 assertion call(s)")],
+            ..Default::default()
+        };
+        decision.fill_sections(&policy, &[]);
+        assert_eq!(decision.verdict, "blocked");
+    }
+
+    /// A soft finding is a risk observation. By default it is said out loud and the
+    /// merge stands; a repository that does not want it said can say so.
+    #[test]
+    fn a_soft_finding_comments_by_default_and_the_merge_stands() {
+        let findings = vec![Finding {
+            statement: "the change touches a hot path".into(),
+            kind: Kind::Soft,
+            ..Default::default()
+        }];
+        let default = DispositionPolicy::default();
+        assert_eq!(default.disposition(Kind::Soft), Disposition::Comment);
+        assert_eq!(verdict_of(&findings, &default), "ready");
+
+        let quiet = DispositionPolicy::from_pairs(std::iter::once(("soft", "nothing")));
+        assert_eq!(quiet.disposition(Kind::Soft), Disposition::Nothing);
+        assert_eq!(verdict_of(&findings, &quiet), "ready");
+    }
+
+    /// The evidence could not carry the claim, so the decision asks for it. This is
+    /// `unproven`: not a pass, not a refusal.
+    #[test]
+    fn a_richness_finding_asks_rather_than_refuses() {
+        let findings = vec![Finding {
+            statement: "Description matches the diff — no API key".into(),
+            kind: Kind::Richness,
+            ..Default::default()
+        }];
+        assert_eq!(
+            verdict_of(&findings, &DispositionPolicy::default()),
+            "unproven"
+        );
+    }
+
+    /// A note never decides anything, and it is still rendered: a passing verdict
+    /// explains the shape of the change rather than saying only that nothing fired.
+    #[test]
+    fn a_note_is_rendered_and_decides_nothing() {
+        let mut decision = Decision::default();
+        let facts = vec![fact("assertion_calls", 2.0)];
+        decision.fill_sections(&DispositionPolicy::default(), &facts);
+        assert_eq!(decision.verdict, "ready");
+        assert_eq!(decision.findings.len(), 1);
+        assert_eq!(decision.findings[0].kind, Kind::Note);
+        let comment = render_comment(&decision, None);
+        assert!(
+            comment.contains("2 assertion call(s) are added"),
+            "a note a reviewer would want to know:{comment}"
+        );
     }
 
     #[test]

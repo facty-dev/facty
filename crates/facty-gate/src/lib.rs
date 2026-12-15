@@ -262,7 +262,7 @@ pub struct Explanation {
 /// caller should crash on: it becomes an abstention, because a verdict that
 /// cannot be replayed must not merge.
 macro_rules! pinned {
-    ($cache:expr, $prompt:expr, $checks:expr, $trace:expr, $calls:expr) => {{
+    ($cache:expr, $prompt:expr, $claim:expr, $checks:expr, $trace:expr, $calls:expr) => {{
         // A replay costs nothing; only a fetch is a paid call.
         if !$cache.is_cached(&$prompt) {
             $calls += 1;
@@ -273,7 +273,8 @@ macro_rules! pinned {
                 return Ok(crate::unpinned_decision(
                     $checks.clone(),
                     $trace.clone(),
-                    format!("claim not pinned ({what})"),
+                    $claim,
+                    format!("not pinned ({what})"),
                 ));
             }
             Err(e) => return Err(e),
@@ -283,18 +284,29 @@ macro_rules! pinned {
 
 /// The decision when the gate cannot form a claim: no live model call is
 /// allowed at merge time, and a claim that is not pinned cannot be replayed.
-fn unpinned_decision(checks: Vec<Check>, trace: Vec<String>, why: String) -> Decision {
-    let mut trace = trace;
+fn unpinned_decision(
+    mut checks: Vec<Check>,
+    mut trace: Vec<String>,
+    claim: &str,
+    why: String,
+) -> Decision {
     trace.push(format!("not proven: {why}"));
+    // The claim that could not be read is recorded as one that was never
+    // evaluated, which is what makes the verdict `unproven` rather than `ready`:
+    // an abstention is a richness finding, not the absence of one.
+    checks.push(Check {
+        rule: claim.to_string(),
+        fired: false,
+        detail: why,
+        evaluated: false,
+    });
     let mut decision = Decision {
-        verdict: "unproven".into(),
-        reasons: Vec::new(),
         checks,
         trace,
         ..Default::default()
     };
-    // An abstention has no facts to find: it is the decision not to form one.
-    decision.fill_sections(&[]);
+    // An abstention has no facts: it is the decision not to form one.
+    decision.fill_sections(&judgment::DispositionPolicy::default(), &[]);
     decision
 }
 
@@ -478,13 +490,14 @@ impl Ledger {
         }
     }
 
-    fn decision(&mut self, verdict: &str, facts: &[facty_model::Fact]) -> Decision {
-        self.surviving.sort();
-        self.surviving.dedup();
+    /// The document, once the claims have been settled. The verdict is not an
+    /// argument: it is what the findings oblige under the policy in force.
+    fn decision(
+        &mut self,
+        policy: &judgment::DispositionPolicy,
+        facts: &[facty_model::Fact],
+    ) -> Decision {
         let mut decision = Decision {
-            verdict: verdict.into(),
-            summary: judgment::summarise(verdict, &self.surviving),
-            reasons: self.surviving.clone(),
             checks: std::mem::take(&mut self.checks),
             trace: std::mem::take(&mut self.trace),
             calls: self.calls,
@@ -492,7 +505,7 @@ impl Ledger {
             explanations: std::mem::take(&mut self.explanations),
             ..Default::default()
         };
-        decision.fill_sections(facts);
+        decision.fill_sections(policy, facts);
         decision
     }
 }
@@ -537,12 +550,21 @@ pub fn decide(
     case_dir: &Path,
     onto: &Ontology,
     sensed: Option<&SenseCache>,
+    sensed_elsewhere: &[facty_model::Fact],
 ) -> Result<Decision, GateError> {
     let ev = case_dir.join("evidence");
     let diff_path = ev.join("diff.patch");
     let diff = read_normalized(&diff_path)?;
     let paths = diff_paths(&diff);
-    let facts = facts_from_diff(&diff, onto);
+    let mut facts = facts_from_diff(&diff, onto);
+    // Facts a caller measured elsewhere — complexity over the tree, the index from
+    // stage 4 on — join the ones the patch carries. The gate never runs an analyzer
+    // itself: a verdict is a function of its inputs, and spawning one here would
+    // make it a function of the machine.
+    facts.extend_from_slice(sensed_elsewhere);
+    facts.sort_by(|a, b| a.predicate.cmp(&b.predicate));
+    facts.dedup_by(|a, b| a.id == b.id);
+    let policy = onto.disposition_policy();
     let mut ledger = Ledger::default();
 
     // What this repository already knows about a change like this one. An
@@ -587,7 +609,7 @@ pub fn decide(
         ledger.note(format!(
             "R9 fires: added lines orphan closers — the post-patch file cannot parse ({detail}); no sensing needed"
         ));
-        return Ok(ledger.decision("blocked", &facts));
+        return Ok(ledger.decision(&policy, &facts));
     }
     ledger.eliminated();
 
@@ -607,7 +629,7 @@ pub fn decide(
             "EXEMPT: all {} file(s) match config patterns — no rules apply",
             paths.len()
         ));
-        let mut decision = ledger.decision("ready", &facts);
+        let mut decision = ledger.decision(&policy, &facts);
         decision.summary = "Ready — config-only changes, no rules apply.".into();
         return Ok(decision);
     }
@@ -688,25 +710,36 @@ pub fn decide(
                 "no API key, so the description was not read",
             );
             if ledger.surviving.is_empty() {
-                let mut decision = ledger.decision("unproven", &facts);
+                let mut decision = ledger.decision(&policy, &facts);
                 decision.calls = 0;
                 decision.tokens = 0;
                 return Ok(decision);
             }
         }
         Some(cache) => {
-            return finish_sensed(case_dir, onto, &paths, &diff, &facts, cache, ledger);
+            let judged = Judged {
+                paths: &paths,
+                diff: &diff,
+                facts: &facts,
+            };
+            return finish_sensed(case_dir, onto, judged, cache, ledger, &policy);
         }
     }
 
-    let verdict = if ledger.surviving.is_empty() {
-        "ready"
-    } else {
-        "blocked"
-    };
-    let mut decision = ledger.decision(verdict, &facts);
+    let mut decision = ledger.decision(&policy, &facts);
     decision.tokens = sensed.map(|cache| cache.tokens()).unwrap_or(0);
     Ok(decision)
+}
+
+/// What is being judged: the paths the changeset touches, the patch itself, and the
+/// facts materialised over it.
+///
+/// One argument rather than three, because they are one thing — the evidence — and a
+/// function that takes three of them separately has lost the word for what they are.
+struct Judged<'a> {
+    paths: &'a [String],
+    diff: &'a str,
+    facts: &'a [facty_model::Fact],
 }
 
 /// The sensed half of the run: the two claims whose falsifiers need the model.
@@ -717,18 +750,19 @@ pub fn decide(
 fn finish_sensed(
     case_dir: &Path,
     onto: &Ontology,
-    paths: &[String],
-    diff: &str,
-    facts: &[facty_model::Fact],
+    judged: Judged<'_>,
     cache: &SenseCache,
     mut ledger: Ledger,
+    policy: &judgment::DispositionPolicy,
 ) -> Result<Decision, GateError> {
+    let Judged { paths, diff, facts } = judged;
     // R5: a claimed contradiction must quote the description, and a second
     // narrow check must confirm it before it can block.
     let prompt = sense::description_prompt(case_dir)?;
     let answer = sense::description_claim(&pinned!(
         cache,
         prompt,
+        claim("description-mismatch").reason,
         ledger.checks,
         ledger.trace,
         ledger.calls
@@ -753,6 +787,7 @@ fn finish_sensed(
         let confirmed = sense::corroborated(&pinned!(
             cache,
             corroboration,
+            claim("description-mismatch").reason,
             ledger.checks,
             ledger.trace,
             ledger.calls
@@ -831,7 +866,14 @@ fn finish_sensed(
                 let prompt =
                     sense::coverage_prompt(case_dir, diff, &src_files, &test_files, &remaining)?;
                 let covered = sense::coverage_all(
-                    &pinned!(cache, prompt, ledger.checks, ledger.trace, ledger.calls),
+                    &pinned!(
+                        cache,
+                        prompt,
+                        claim("uncovered-source-change").reason,
+                        ledger.checks,
+                        ledger.trace,
+                        ledger.calls
+                    ),
                     &remaining,
                 );
                 ledger.check(
@@ -863,12 +905,7 @@ fn finish_sensed(
         }
     }
 
-    let verdict = if ledger.surviving.is_empty() {
-        "ready"
-    } else {
-        "blocked"
-    };
-    let mut decision = ledger.decision(verdict, facts);
+    let mut decision = ledger.decision(policy, facts);
     decision.tokens = cache.tokens();
     Ok(decision)
 }
@@ -1315,7 +1352,7 @@ diff --git a/src/c.js b/src/c.js
             "diff --git a/docs/readme.md b/docs/readme.md\n--- a/docs/readme.md\n+++ b/docs/readme.md\n@@ -1 +1 @@\n-old\n+new\n",
         )
         .unwrap();
-        let decision = decide(&dir, &onto(), None).unwrap();
+        let decision = decide(&dir, &onto(), None, &[]).unwrap();
         assert_eq!(decision.verdict, "ready");
         assert_eq!(
             decision.summary,
@@ -1407,7 +1444,7 @@ diff --git a/vendor/borrowed.js b/vendor/borrowed.js
             std::fs::write(dir.join("evidence/diff.patch"), diff).unwrap();
             std::fs::write(dir.join("evidence/title.txt"), "fix").unwrap();
             std::fs::write(dir.join("evidence/body.md"), body).unwrap();
-            let decision = decide(&dir, &onto(), None).unwrap();
+            let decision = decide(&dir, &onto(), None, &[]).unwrap();
             assert_eq!(decision.verdict, expected, "{name}: {decision:?}");
             if expected == "blocked" {
                 assert!(decision.reasons.contains(&"unexplained-file".to_string()));
@@ -1434,7 +1471,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
 ",
         )
         .unwrap();
-        let decision = decide(&dir, &onto(), None).unwrap();
+        let decision = decide(&dir, &onto(), None, &[]).unwrap();
         assert_eq!(decision.verdict, "blocked");
         assert_eq!(decision.reasons, vec!["hollow-test"]);
         // The summary names the claim that did not hold, in the words the registry
@@ -1463,7 +1500,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
             "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n",
         )
         .unwrap();
-        let decision = decide(&dir, &onto(), None).unwrap();
+        let decision = decide(&dir, &onto(), None, &[]).unwrap();
         assert_eq!(decision.verdict, "unproven");
         assert_eq!(decision.reasons, Vec::<String>::new());
         std::fs::remove_dir_all(&dir).ok();
@@ -1487,7 +1524,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
 
         let mut onto = onto();
         onto.config.path_patterns = vec!["*.md".into()];
-        let plain = decide(&dir, &onto, None).expect("a decision");
+        let plain = decide(&dir, &onto, None, &[]).expect("a decision");
 
         onto.exemptions = vec![
             serde_json::from_value(serde_json::json!({
@@ -1497,7 +1534,7 @@ diff --git a/tests/test_app.py b/tests/test_app.py
             }))
             .expect("the documented shape"),
         ];
-        let explained = decide(&dir, &onto, None).expect("a decision");
+        let explained = decide(&dir, &onto, None, &[]).expect("a decision");
 
         assert_eq!(
             plain.verdict, explained.verdict,

@@ -643,6 +643,30 @@ the same as a rule that never fires.
 This is the guard against overfitting: the question is never "what else could we block", it is
 "what does this catch that a person would have caught, and what does it wrongly stop".
 
+**As built (stage 1).** Two things here became code rather than prose, and one became
+less than planned.
+
+`Finding.kind` is one of `hard`, `soft`, `richness`, `note`, and `verdict_of` is the whole
+of the table above in one function: a `hard` finding blocks by itself, a `richness` one
+makes the verdict `unproven` unless something worse holds, and a `soft` or a `note` changes
+nothing about whether the change may merge. The verdict is no longer an argument a caller
+passes — the gate used to be told `"blocked"` and now derives it, which is what makes the
+test "remove the finding and the verdict changes" meaningful rather than circular.
+
+The policy is a field on the ontology (`dispositions`, a map from kind to `withhold`,
+`ask`, `comment` or `nothing`), so a repository states its own risk appetite and
+`problems()` rejects a kind or a disposition nobody has heard of. `hard` cannot be moved:
+a falsified invariant is not an appetite, and `DispositionPolicy::disposition` returns
+`withhold` for it before it consults anything. That is the one hard-coded row, and it is
+deliberate.
+
+What was planned and is not here: findings drawn from the **complexity measures**. They
+are real (`Pmat::complexity_facts`), but nothing in the gate's path runs the analyzer, and
+`decide` must not start one — a verdict that spawns a process is a verdict that depends on
+the machine. The seam exists instead: `decide` takes the facts a caller sensed elsewhere,
+and stage 4's index is the caller that has some. Filling the seam with no caller would have
+been a parameter nobody uses.
+
 ### 4.9 Rules about the tree: the intent is an artifact, so coherence is checkable
 
 Because the OST lives in the ontology rather than in a slide deck, the relations between its

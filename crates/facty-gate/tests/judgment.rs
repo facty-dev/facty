@@ -7,30 +7,36 @@
 //! sections are what a person is asked to read.
 
 use facty_gate::Decision;
-use facty_gate::judgment::{SECTIONS, render_comment, render_plain};
+use facty_gate::judgment::{DispositionPolicy, Kind, SECTIONS, render_comment, render_plain};
 
-fn decision(verdict: &str, reasons: Vec<String>) -> Decision {
+/// A decision built the way the gate builds one: from checks it settled, with the
+/// verdict left to follow. Nothing here states a verdict, because nothing gets to.
+fn decision(hollow: bool, described: bool) -> Decision {
     let mut decision = Decision {
-        verdict: verdict.into(),
-        reasons,
         checks: vec![
             facty_gate::Check {
                 rule: "hollow-test".into(),
-                fired: false,
-                detail: "1 test file(s), 3 assertion call(s)".into(),
+                fired: hollow,
+                detail: match hollow {
+                    true => "1 test file(s), 0 assertion call(s)".into(),
+                    false => "1 test file(s), 3 assertion call(s)".into(),
+                },
                 evaluated: true,
             },
             facty_gate::Check {
                 rule: "description-mismatch".into(),
                 fired: false,
-                detail: "not evaluated: no API key, so the description was not read".into(),
-                evaluated: false,
+                detail: match described {
+                    true => "description matches the diff".into(),
+                    false => "no API key, so the description was not read".into(),
+                },
+                evaluated: described,
             },
         ],
         trace: vec!["R1 examined the test files".into()],
         ..Default::default()
     };
-    decision.fill_sections(&[]);
+    decision.fill_sections(&DispositionPolicy::default(), &[]);
     decision
 }
 
@@ -38,7 +44,7 @@ fn decision(verdict: &str, reasons: Vec<String>) -> Decision {
 /// ten numbered sections, in the order a judgment reads.
 #[test]
 fn both_renderings_carry_all_ten_sections_in_order() {
-    let decision = decision("ready", Vec::new());
+    let decision = decision(false, true);
     let comment = render_comment(&decision, None);
     let plain = render_plain(&decision);
 
@@ -92,7 +98,7 @@ fn a_reason_with_no_section_behind_it_is_not_rendered() {
 /// must not have to tell "nothing here" from "we forgot".
 #[test]
 fn a_section_with_nothing_to_say_still_says_something() {
-    let decision = decision("ready", Vec::new());
+    let decision = decision(false, true);
     let comment = render_comment(&decision, None);
     assert!(comment.contains("none cited"), "{comment}");
     assert!(
@@ -105,7 +111,7 @@ fn a_section_with_nothing_to_say_still_says_something() {
 /// analysis, named as evidence rather than as advice.
 #[test]
 fn a_held_claim_names_the_evidence_that_would_settle_it_and_what_happened() {
-    let decision = decision("ready", Vec::new());
+    let decision = decision(false, false);
     let comment = render_comment(&decision, None);
     assert!(
         comment.contains("would have been retired by"),
@@ -129,7 +135,7 @@ fn a_held_claim_names_the_evidence_that_would_settle_it_and_what_happened() {
 /// follows. A pass recommends a merge; nothing concludes one.
 #[test]
 fn the_order_follows_from_the_verdict_and_never_concludes_the_merge() {
-    let pass = decision("ready", Vec::new());
+    let pass = decision(false, true);
     let comment = render_comment(&pass, None);
     assert!(comment.contains("recommend_merge"), "{comment}");
     assert!(
@@ -137,7 +143,7 @@ fn the_order_follows_from_the_verdict_and_never_concludes_the_merge() {
         "a pack may not conclude a merge:\n{comment}"
     );
 
-    let blocked = decision("blocked", vec!["hollow-test".into()]);
+    let blocked = decision(true, true);
     let comment = render_comment(&blocked, None);
     assert!(
         comment.contains("Merging is withheld"),
@@ -153,7 +159,7 @@ fn the_order_follows_from_the_verdict_and_never_concludes_the_merge() {
 /// each claim that did not hold, in the words the registry gives it.
 #[test]
 fn a_block_carries_the_remedy_for_every_claim_that_did_not_hold() {
-    let decision = decision("blocked", vec!["hollow-test".into()]);
+    let decision = decision(true, true);
     let comment = render_comment(&decision, None);
     assert!(
         comment.contains("Merging is withheld"),
@@ -172,7 +178,7 @@ fn a_block_carries_the_remedy_for_every_claim_that_did_not_hold() {
 /// The footer is the caller's context and never a section: where the record is.
 #[test]
 fn the_footer_names_the_record_without_joining_a_section() {
-    let decision = decision("ready", Vec::new());
+    let decision = decision(false, true);
     let plain = render_plain(&decision);
     let comment = render_comment(&decision, Some("the record is at `.facty/reviews/x.json`"));
     assert!(!plain.contains(".facty/reviews/x.json"));
@@ -183,5 +189,45 @@ fn the_footer_names_the_record_without_joining_a_section() {
                 .find(&format!("{} {}", SECTIONS.len(), SECTIONS[9].1))
                 .unwrap(),
         "the footer comes after the last section"
+    );
+}
+
+/// A repository states its own risk appetite in the ontology, and the gate obeys
+/// it. What it may not state is a disposition nobody has heard of, or a `hard`
+/// finding it would like to ignore.
+#[test]
+fn the_ontology_states_the_policy_and_problems_rejects_a_bad_one() {
+    let mut onto = facty_gate::Ontology {
+        repo: "facty-dev/facty".into(),
+        source: facty_gate::SourceTree {
+            path_pattern: "crates/**".into(),
+            ..Default::default()
+        },
+        tests: facty_gate::TestTree {
+            path_pattern: "crates/**/tests/**".into(),
+            framework: "cargo test".into(),
+            assertion_tokens: vec!["assert!".into()],
+            ..Default::default()
+        },
+        dispositions: [("soft".to_string(), "nothing".to_string())]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+
+    let policy = onto.disposition_policy();
+    assert_eq!(
+        policy.disposition(Kind::Soft),
+        facty_gate::judgment::Disposition::Nothing
+    );
+
+    onto.dispositions
+        .insert("hollow-test".into(), "ignore".into());
+    let problems = onto.problems();
+    assert!(
+        problems
+            .iter()
+            .any(|issue| issue.field == "dispositions" && issue.detail.contains("hollow-test")),
+        "an unknown kind is a validation error: {problems:?}"
     );
 }

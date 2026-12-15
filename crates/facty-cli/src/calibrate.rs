@@ -102,7 +102,7 @@ pub fn calibrate_repo(
             cache.op = "calibrate_prs".into();
             cache
         });
-        let decision = decide(&dir, onto, sensed.as_ref())?;
+        let decision = decide(&dir, onto, sensed.as_ref(), &[])?;
         cal.calls += decision.calls;
         if let Some(merged) = pr.merged_at.clone() {
             let day = merged.chars().take(10).collect::<String>();

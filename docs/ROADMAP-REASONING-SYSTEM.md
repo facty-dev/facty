@@ -102,6 +102,15 @@ finding makes the verdict change.
 
 **Retires.** The risk that findings and dispositions are one concept in disguise.
 
+**Built (2026-12-15).** `Finding` carries a `kind` and the claim it bears on; `verdict_of`
+is §4.8's table in one function, and the verdict is derived rather than passed. The policy
+lives on the ontology (`dispositions`), with `hard` immovable. The exit was demonstrated on
+the corpus: `02-hollow-test` blocks on *Tests have real assertions: 0 assertion call(s) —
+did not hold*, and `01-clean-feature` passes carrying five notes. Findings from the
+**complexity measures** were not built: nothing in the gate's path runs the analyzer, and
+`decide` must not spawn one, so `decide` now accepts facts a caller sensed elsewhere and the
+index (stage 4) becomes that caller.
+
 ## Stage 2 — the order as actions (proof of principle)
 
 **What.** Derive `comment`, `add_label` and `recommend_merge` as order elements with licences,

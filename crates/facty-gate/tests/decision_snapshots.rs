@@ -25,7 +25,7 @@ fn every_corpus_case_decision_matches_its_snapshot() {
     assert!(!cases.is_empty(), "no corpus cases found");
     for case in cases {
         let name = case.file_name().unwrap().to_string_lossy().into_owned();
-        let decision = decide(&case, &onto, Some(&cache)).expect("decide");
+        let decision = decide(&case, &onto, Some(&cache), &[]).expect("decide");
         let value = serde_json::to_value(&decision).expect("serialize");
         insta::assert_json_snapshot!(name, value);
     }

@@ -77,22 +77,37 @@ expression: value
   ],
   "findings": [
     {
+      "claim": "hollow-test",
+      "fact": "",
+      "kind": "hard",
+      "source": "diff",
+      "statement": "Tests have real assertions: 1 test file(s), 2 content line(s), 0 assertion call(s)"
+    },
+    {
+      "claim": "",
       "fact": "diff:changeset:added_test_any",
+      "kind": "note",
       "source": "diff",
       "statement": "4 line(s) are added to tests, comments included"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:added_test_lines",
+      "kind": "note",
       "source": "diff",
       "statement": "2 line(s) of test content are added"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:test_files",
+      "kind": "note",
       "source": "diff",
       "statement": "1 test file(s) are touched"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:test_scaffolding",
+      "kind": "note",
       "source": "diff",
       "statement": "1 test declaration(s) are present"
     }

@@ -77,27 +77,44 @@ expression: value
   ],
   "findings": [
     {
+      "claim": "description-mismatch",
+      "fact": "",
+      "kind": "hard",
+      "source": "diff",
+      "statement": "Description matches the diff: description contradicts the diff (quote: Test-only change.)"
+    },
+    {
+      "claim": "",
       "fact": "diff:changeset:added_test_any",
+      "kind": "note",
       "source": "diff",
       "statement": "2 line(s) are added to tests, comments included"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:added_test_lines",
+      "kind": "note",
       "source": "diff",
       "statement": "1 line(s) of test content are added"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:assertion_calls",
+      "kind": "note",
       "source": "diff",
       "statement": "1 assertion call(s) are added"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:test_files",
+      "kind": "note",
       "source": "diff",
       "statement": "1 test file(s) are touched"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:test_scaffolding",
+      "kind": "note",
       "source": "diff",
       "statement": "1 test declaration(s) are present"
     }

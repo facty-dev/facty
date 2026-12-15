@@ -379,7 +379,7 @@ fn consult(
         cache.op = "run_gate".into();
         cache
     });
-    facty_gate::decide(case, onto, cache.as_ref()).map_err(|error| error.to_string())
+    facty_gate::decide(case, onto, cache.as_ref(), &[]).map_err(|error| error.to_string())
 }
 
 /// Keep what the harness said, so a silent one leaves a trace.

@@ -75,7 +75,15 @@ expression: value
       "source": "diff"
     }
   ],
-  "findings": [],
+  "findings": [
+    {
+      "claim": "description-mismatch",
+      "fact": "",
+      "kind": "hard",
+      "source": "diff",
+      "statement": "Description matches the diff: description contradicts the diff (quote: Documentation-only change: adds a troubleshooting note to the README.)"
+    }
+  ],
   "issues": [
     {
       "claim": "Changeset parses",

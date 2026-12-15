@@ -129,6 +129,28 @@ pub struct Ontology {
     /// Changes this repository lets through that the general rule would stop.
     #[serde(default)]
     pub exemptions: Vec<Exemption>,
+    /// What this repository has decided a finding of each kind obliges:
+    /// `note`/`soft`/`richness` mapped to `nothing`, `comment`, `ask` or
+    /// `withhold`. A rule establishes a finding; this decides what follows
+    /// (REASONING-SYSTEM §4.8), which is what keeps a growing rule set from
+    /// quietly blocking more work.
+    ///
+    /// Empty is the documented default, not a missing decision: the defaults are
+    /// hard withholds, richness asks, soft comments, and a note needs no order.
+    /// `hard` cannot be moved — a falsified invariant is not a risk appetite.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dispositions: BTreeMap<String, String>,
+}
+
+impl Ontology {
+    /// The disposition policy this document states, or the documented default.
+    pub fn disposition_policy(&self) -> crate::judgment::DispositionPolicy {
+        crate::judgment::DispositionPolicy::from_pairs(
+            self.dispositions
+                .iter()
+                .map(|(kind, disposition)| (kind.as_str(), disposition.as_str())),
+        )
+    }
 }
 
 /// How this repository builds and tests itself.
@@ -247,6 +269,27 @@ impl Ontology {
             })
         };
 
+        for (kind, disposition) in &self.dispositions {
+            if !matches!(kind.as_str(), "hard" | "soft" | "richness" | "note") {
+                flag(
+                    "dispositions",
+                    format!(
+                        "`{kind}` is not a finding kind: the kinds are hard, soft, richness and note"
+                    ),
+                );
+            }
+            if !matches!(
+                disposition.as_str(),
+                "withhold" | "ask" | "comment" | "nothing"
+            ) {
+                flag(
+                    "dispositions",
+                    format!(
+                        "`{disposition}` is not a disposition: they are withhold, ask, comment and nothing"
+                    ),
+                );
+            }
+        }
         if self.repo.trim().is_empty() {
             flag(
                 "repo",
@@ -715,6 +758,9 @@ pub fn induce_ontology(root: &Path) -> Result<Ontology, GateError> {
 
     Ok(Ontology {
         version: default_version(),
+        // Induction proposes conventions; what a finding obliges is a decision, and
+        // it enters through a person's edit.
+        dispositions: BTreeMap::new(),
         other,
         repo: root
             .file_name()

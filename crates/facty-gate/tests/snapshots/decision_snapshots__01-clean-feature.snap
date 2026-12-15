@@ -90,27 +90,37 @@ expression: value
   ],
   "findings": [
     {
+      "claim": "",
       "fact": "diff:changeset:added_test_any",
+      "kind": "note",
       "source": "diff",
       "statement": "5 line(s) are added to tests, comments included"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:added_test_lines",
+      "kind": "note",
       "source": "diff",
       "statement": "3 line(s) of test content are added"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:assertion_calls",
+      "kind": "note",
       "source": "diff",
       "statement": "2 assertion call(s) are added"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:test_files",
+      "kind": "note",
       "source": "diff",
       "statement": "1 test file(s) are touched"
     },
     {
+      "claim": "",
       "fact": "diff:changeset:test_scaffolding",
+      "kind": "note",
       "source": "diff",
       "statement": "1 test declaration(s) are present"
     }

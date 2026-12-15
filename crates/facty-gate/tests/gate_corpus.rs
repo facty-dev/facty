@@ -29,7 +29,7 @@ fn cases() -> Vec<PathBuf> {
 }
 
 fn load(case: &Path, onto: &Ontology, cache: &SenseCache) -> serde_json::Value {
-    let decision = decide(case, onto, Some(cache))
+    let decision = decide(case, onto, Some(cache), &[])
         .unwrap_or_else(|e| panic!("decide {}: {e}", case.display()));
     serde_json::to_value(&decision).expect("serialize decision")
 }
@@ -148,17 +148,25 @@ fn a_cache_miss_abstains_instead_of_crashing() {
     std::fs::create_dir_all(&empty).expect("cache dir");
     let cache = SenseCache::new(&empty);
     let case = repo_root().join("tests/gate-corpus/04-claim-vs-diff");
-    let decision = decide(&case, &onto, Some(&cache)).expect("decide");
+    let decision = decide(&case, &onto, Some(&cache), &[]).expect("decide");
     assert_eq!(decision.verdict, "unproven");
     assert!(decision.reasons.is_empty());
     assert_eq!(decision.calls, 0);
     assert!(
-        decision
-            .trace
-            .iter()
-            .any(|t| t.contains("claim not pinned")),
+        decision.trace.iter().any(|t| t.contains("not pinned")),
         "{:?}",
         decision.trace
+    );
+    // The abstention is a richness finding that names the claim it could not
+    // read, which is what makes the verdict `unproven` rather than `ready`.
+    assert!(
+        decision
+            .findings
+            .iter()
+            .any(|f| f.kind == facty_gate::judgment::Kind::Richness
+                && f.claim == "description-mismatch"),
+        "{:?}",
+        decision.findings
     );
     std::fs::remove_dir_all(&empty).ok();
 }

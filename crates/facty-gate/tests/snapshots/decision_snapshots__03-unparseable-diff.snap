@@ -32,7 +32,16 @@ expression: value
   ],
   "findings": [
     {
+      "claim": "unparseable-changeset",
+      "fact": "",
+      "kind": "hard",
+      "source": "diff",
+      "statement": "Changeset parses: 1 file(s) with orphaned closers"
+    },
+    {
+      "claim": "",
       "fact": "diff:changeset:unparseable_clauses",
+      "kind": "note",
       "source": "diff",
       "statement": "1 file(s) have orphaned closers"
     }
