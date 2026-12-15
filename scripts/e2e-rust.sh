@@ -80,7 +80,11 @@ ok "unpinned claims abstain"
 
 # ── 4. explain the decision ────────────────────────────────────────────────
 info "explain"
-"$BIN" explain "$WORK/decision.json" | grep -q "Trace" || { err "explain printed no trace"; exit 1; }
+# The document, not a summary: a person reads the verdict, the reasoning and the trace
+# in one pass, and the sections are numbered so one can be cited by number.
+"$BIN" explain "$WORK/decision.json" > "$WORK/explain.out" || { err "explain failed"; exit 1; }
+grep -q "^1 Summary" "$WORK/explain.out" || { err "explain printed no summary"; cat "$WORK/explain.out"; exit 1; }
+grep -q "^10 The trace" "$WORK/explain.out" || { err "explain printed no trace"; cat "$WORK/explain.out"; exit 1; }
 ok "the decision reads back"
 
 # ── 5. sign a bundle and verify it ─────────────────────────────────────────
