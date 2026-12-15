@@ -266,6 +266,21 @@ impl Class {
     pub fn may_eliminate(self) -> bool {
         self == Class::Direct
     }
+
+    /// The class a stored name means, or `None` when the name is not one of the
+    /// five. `None` rather than a default, because a document that names a class
+    /// nobody declared is a document to fix: [`Class::name`] is the only writer, so
+    /// an unknown name came from a hand edit.
+    pub fn named(name: &str) -> Option<Class> {
+        match name {
+            "direct" => Some(Class::Direct),
+            "corroborated" => Some(Class::Corroborated),
+            "expert" => Some(Class::Expert),
+            "custom" => Some(Class::Custom),
+            "hearsay" => Some(Class::Hearsay),
+            _ => None,
+        }
+    }
 }
 
 /// What a caller brings to the document.
