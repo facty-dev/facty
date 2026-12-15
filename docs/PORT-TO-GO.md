@@ -241,7 +241,7 @@ the gate before the dashboard, the dashboard before the deletion.
 | # | Stage | Replaces | Exit criterion |
 |---|---|---|---|
 | 0 | the gate learns Go | — | `gate` on a Go-only diff returns a real verdict, not `unproven`; `.facty/ontology.json` names a `go` layer with runner `go test ./...` and assertion spelling `t.Error`, `t.Fatal`, `t.Errorf`, `t.Fatalf` |
-| 1 | the model, fresh | `facty-model` | every artifact under `bundles/` and `strategy/tree.json` decodes and re-encodes byte-identical; absent and empty stay distinct; the schema artifact matches the structs in a drift test |
+| 1 | the model, fresh | `facty-model` | every artifact under `bundles/` decodes into its type and re-encodes to the same document, with nothing invented and nothing dropped; absent and empty stay distinct; the nine signatures and every `contents` hash verify |
 | 2 | the engine, fresh | `facty-engine` | byte-identical decisions over `tests/gate-corpus/` and the bundle fixtures; the four ADR-0028 §6 invariants each a test; purity test passes; agenda order stable under a shuffled insertion of the same facts |
 | 3 | the judgment, fresh | `facty-gate/src/judgment.rs`, `order.rs` | ten sections render; an empty section says it is empty; one rendering feeds comment, CLI and card; replaying a decision yields the same action set byte-identical |
 | 4 | bundles | `facty-bundle` | 9 of 9 verify with `crypto/ed25519`; a tampered manifest fails naming the claim that failed; `~/.facty/keys` written by Rust is readable and vice versa |
@@ -257,6 +257,13 @@ Notes that decide whether a stage can be called done:
   row for Go in the ontology, with the Go tree in its source patterns and the
   `_test.go` files in its test patterns. Everything after it is judged by the
   gate it makes possible, which is the dogfood worth having.
+- **Stage 1 found two byte forms, not one.** Measured over the nine bundles:
+  every `contents` entry in a manifest is the sha256 of the file *as stored*,
+  pretty-printed whitespace included (101 of 101), while the signature covers
+  the manifest's canonical bytes — sorted keys, no whitespace, no HTML
+  escaping. Conflating the two fails a verify on a file nobody touched, so both
+  live in `internal/model` with the difference written down, and the round trip
+  is a semantic one: the artifacts are not signed in their pretty-printed form.
 - **Stage 1 inverts the schema dependency.** The artifact schema is the
   contract, and the structs are one reader of it, so the schema ships as data
   in the pack and a drift test walks the struct fields. This removes `schemars`
