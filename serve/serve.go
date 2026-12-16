@@ -368,6 +368,68 @@ func static(contentType string, body []byte) web.Handler {
 	}))
 }
 
+// QuestionRow is one question the gate could not answer for itself: what it
+// asked, which slot it fills, and where it stands.
+type QuestionRow struct {
+	ID     string
+	Slot   string
+	Text   string
+	Status string
+}
+
+// Inbox reads the questions waiting for a person, in id order.
+func Inbox(root string) []QuestionRow {
+	dir := filepath.Join(root, ".facty", "questions")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var rows []QuestionRow
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var question struct {
+			ID     string `json:"id"`
+			Slot   string `json:"slot"`
+			Text   string `json:"text"`
+			Status string `json:"status"`
+		}
+		if err := json.Unmarshal(raw, &question); err != nil {
+			continue
+		}
+		if question.Status == "" {
+			question.Status = "open"
+		}
+		rows = append(rows, QuestionRow{
+			ID: question.ID, Slot: question.Slot, Text: question.Text, Status: question.Status,
+		})
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	return rows
+}
+
+// InboxPage renders the queue. Nothing waiting is a sentence, never a blank.
+func InboxPage(rows []QuestionRow) string {
+	var out strings.Builder
+	out.WriteString("<h1>Inbox</h1>\n<p>What the gate could not read, and put to a person.</p>\n")
+	if len(rows) == 0 {
+		out.WriteString("<p>Nothing is waiting: no question has been raised that needs a person.</p>\n")
+		return out.String()
+	}
+	out.WriteString("<table>\n<tr><th>id</th><th>slot</th><th>status</th><th>what it asks</th></tr>\n")
+	for _, row := range rows {
+		fmt.Fprintf(&out, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
+			escape(row.ID), escape(row.Slot), escape(row.Status), escape(row.Text))
+	}
+	out.WriteString("</table>\n")
+	return out.String()
+}
+
 // Handler is the application as an http.Handler, so a test can drive it without
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
@@ -378,6 +440,9 @@ func Handler(root string) (http.Handler, error) {
 				route.Get("/favicon.ico", static("image/x-icon", favicon))
 				route.Get("/", func(r *web.Request) *web.Response {
 					return web.HTML(Shell("Reviews", "reviews", Page(Rows(root))))
+				})
+				route.Get("/inbox", func(r *web.Request) *web.Response {
+					return web.HTML(Shell("Inbox", "inbox", InboxPage(Inbox(root))))
 				})
 				route.Get("/policy", func(r *web.Request) *web.Response {
 					o, ok := OntologyAt(root)

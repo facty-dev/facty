@@ -3,6 +3,7 @@ package serve
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -237,5 +238,41 @@ func TestEveryScreenIsWrappedInTheShell(t *testing.T) {
 	}
 	if recorder.Body.Len() < 1000 {
 		t.Errorf("/app.css is only %d bytes", recorder.Body.Len())
+	}
+}
+
+// The inbox is the questions the gate could not read. Nothing waiting is a
+// sentence, never a blank table.
+func TestTheInboxShowsTheQuestionsWaiting(t *testing.T) {
+	handler, err := Handler(root())
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request(http.MethodGet, "/inbox"))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the page answered %d", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), "Nothing is waiting") {
+		t.Errorf("an empty inbox does not say it is empty:\n%s", recorder.Body.String())
+	}
+
+	// And one with a question in it lists the question.
+	dir := t.TempDir()
+	questions := filepath.Join(dir, ".facty", "questions")
+	if err := os.MkdirAll(questions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(filepath.Join(questions, "q1.json"),
+		[]byte(`{"id":"q1","slot":"noticeDate","text":"On what date did you notify the insurer?","status":"open"}`), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := Inbox(dir)
+	if len(rows) != 1 || rows[0].ID != "q1" || rows[0].Slot != "noticeDate" {
+		t.Fatalf("the inbox read %v", rows)
+	}
+	if page := InboxPage(rows); !strings.Contains(page, "On what date did you notify the insurer?") {
+		t.Fatalf("the page does not carry the question:\n%s", page)
 	}
 }

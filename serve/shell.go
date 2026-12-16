@@ -28,6 +28,7 @@ type NavEntry struct {
 // Nav is the console, in the order a person works through it.
 var Nav = []NavEntry{
 	{"reviews", "/", "Reviews", "what the gate judged"},
+	{"inbox", "/inbox", "Inbox", "what the gate could not read"},
 	{"ontology", "/ontology", "Ontology", "what this repository knows"},
 	{"policy", "/policy", "Policy", "what it may do, and who allowed it"},
 	{"bundles", "/bundles", "Bundles", "the signed packs"},
