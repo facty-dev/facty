@@ -507,6 +507,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   the sentence that stops a celebration when there is a false rejection. Without
   `--remote` the report says plainly that no calibration was run |
 
+| the OST reads | built | `facty strategy tree` (`ost_tree`), `facty strategy
+  slice <EXP-id>` (`ost_slice`: the chain above the slice, what it measures, the
+  spec, the runs and the reviews), `facty strategy experiment-evaluate <EXP-id>`
+  (`ost_experiment_evaluate`: met / missed / inconclusive recorded on the node).
+  The signal is a closed grammar — `reviews:<verdict>`, `json:<path>#/<pointer>` —
+  and a source nobody can read is inconclusive, never missed. `gate-pr` leaves
+  the review record the first one reads |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -519,14 +527,10 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **The OST reads a harness asks for** — the Rust registry served `ost_tree`
-   (the whole tree), `ost_slice` (why a slice exists: outcome, problems, bet,
-   signal, stage), `ost_experiment_evaluate` (read a slice's pass signal and
-   record met, missed or inconclusive) and `ost_propose_slices` (the model
-   proposes, the tree judges). None of the four is in the Go registry; the CLI
-   covers the same ground by hand (`facty strategy spec`, `facty interview`),
-   and `internal/run` reads the lineage, but a harness calling the tools by
-   name gets a refusal today.
+1. **`ost_propose_slices`** — the model proposes candidate slices for a bet and
+   the tree refuses the ones that break its contract (Rust:
+   `crates/facty-gate/src/slices.rs` + `propose.rs`). The one OST read a
+   harness names that is still missing; it is the only read that spends.
 2. **`why` and `diagnose`** — `explain` renders a decision document; the Rust
    pair read a case (pack + facts) and rendered the reasoning. Porting them
    means a `why` over `internal/engine`'s own output.
