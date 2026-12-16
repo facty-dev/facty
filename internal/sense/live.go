@@ -49,7 +49,7 @@ func (c *Cache) Ask(prompt string, live bool, endpoint, apiKey string) (string, 
 	if err := c.pin(key, text); err != nil {
 		return "", err
 	}
-	c.ledger(prompt, key, tokens)
+	c.ledger(key, tokens)
 	return text, nil
 }
 
@@ -159,7 +159,7 @@ func (c *Cache) pin(key, text string) error {
 
 // ledger appends one line per call that reached a provider. A ledger that cannot
 // be written is not a reason to fail a call: bookkeeping, not evidence.
-func (c *Cache) ledger(prompt, key string, tokens int) {
+func (c *Cache) ledger(key string, tokens int) {
 	line, err := json.Marshal(map[string]any{
 		"at":       time.Now().UTC().Format(time.RFC3339Nano),
 		"op":       "gate",

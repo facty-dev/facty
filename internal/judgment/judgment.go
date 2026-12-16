@@ -59,6 +59,7 @@ const PackLicence = "pack:review-gate"
 // says it too, so a surface that renders only Text is still telling the truth.
 type Tone string
 
+// The tones a line can wear; the text says the same thing.
 const (
 	Plain    Tone = ""
 	Held     Tone = "held"
@@ -92,6 +93,7 @@ type Section struct {
 // counted fact with no consequence.
 type Kind string
 
+// The four kinds of finding: what one obliges is the policy's answer.
 const (
 	KindHard     Kind = "hard"
 	KindSoft     Kind = "soft"
@@ -102,6 +104,7 @@ const (
 // Disposition is what a finding of some kind obliges.
 type Disposition string
 
+// The four dispositions a finding of some kind can oblige.
 const (
 	Withhold Disposition = "withhold"
 	Ask      Disposition = "ask"
@@ -115,6 +118,8 @@ type DispositionPolicy struct {
 	pairs map[string]Disposition
 }
 
+// DefaultPolicy is the documented default: hard withholds, richness asks,
+// soft comments, and a note needs no order.
 func DefaultPolicy() DispositionPolicy {
 	return DispositionPolicy{pairs: map[string]Disposition{
 		string(KindHard):     Withhold,
@@ -137,6 +142,7 @@ func PolicyFromPairs(pairs map[string]string) DispositionPolicy {
 	return policy
 }
 
+// Of is the disposition for one kind of finding.
 func (p DispositionPolicy) Of(kind Kind) Disposition {
 	if p.pairs == nil {
 		return DefaultPolicy().Of(kind)
@@ -522,7 +528,7 @@ func (d *Decision) FillSections(policy DispositionPolicy, facts []model.Fact, ci
 	d.Summary = Summarise(d.Verdict, d.Reasons)
 }
 
-// Authority staleness: thirty days is a declared number, not a hidden one.
+// StaleAfterDays is thirty days: a declared number, not a hidden one.
 const StaleAfterDays = 30
 
 // IsStale says whether a precedent is old enough to be read as history rather

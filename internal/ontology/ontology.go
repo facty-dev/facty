@@ -79,6 +79,7 @@ func Load(file string) (*Ontology, error) {
 	return FromJSON(raw)
 }
 
+// FromJSON reads a document already in memory.
 func FromJSON(raw []byte) (*Ontology, error) {
 	var onto Ontology
 	if err := json.Unmarshal(raw, &onto); err != nil {
@@ -180,13 +181,13 @@ func expandBraces(pattern string) []string {
 	if open < 0 {
 		return []string{pattern}
 	}
-	close := strings.Index(pattern[open:], "}")
-	if close < 0 {
+	end := strings.Index(pattern[open:], "}")
+	if end < 0 {
 		return []string{pattern}
 	}
-	close += open
-	head, tail := pattern[:open], pattern[close+1:]
-	parts := strings.Split(pattern[open+1:close], ",")
+	end += open
+	head, tail := pattern[:open], pattern[end+1:]
+	parts := strings.Split(pattern[open+1:end], ",")
 	out := make([]string, 0, len(parts))
 	for _, part := range parts {
 		out = append(out, head+part+tail)

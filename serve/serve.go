@@ -371,7 +371,7 @@ func PolicyPage(root string, o *ontology.Ontology) string {
 
 // static serves one embedded asset.
 func static(contentType string, body []byte) web.Handler {
-	return web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(body) // the status is already sent: there is nowhere to report a short write
@@ -454,26 +454,26 @@ func Options(root string) laravel.Options {
 		Packages:   []laravel.Package{react.New(), panel},
 		Commands:   console.Commands[models.User](panel),
 		Routes: laravel.Routes{
-			Bare: func(route *routing.Router, cfg *config.Config) {
+			Bare: func(route *routing.Router, _ *config.Config) {
 				route.Get("/app.css", static("text/css; charset=utf-8", stylesheet))
 				route.Get("/favicon.ico", static("image/x-icon", favicon))
-				route.Get("/", func(r *web.Request) *web.Response {
+				route.Get("/", func(_ *web.Request) *web.Response {
 					return web.HTML(Shell("Reviews", "reviews", Page(Rows(root))))
 				})
-				route.Get("/inbox", func(r *web.Request) *web.Response {
+				route.Get("/inbox", func(_ *web.Request) *web.Response {
 					return web.HTML(Shell("Inbox", "inbox", InboxPage(Inbox(root))))
 				})
-				route.Get("/policy", func(r *web.Request) *web.Response {
+				route.Get("/policy", func(_ *web.Request) *web.Response {
 					o, ok := OntologyAt(root)
 					if !ok {
 						o = &ontology.Ontology{}
 					}
 					return web.HTML(Shell("Policy", "policy", PolicyPage(root, o)))
 				})
-				route.Get("/bundles", func(r *web.Request) *web.Response {
+				route.Get("/bundles", func(_ *web.Request) *web.Response {
 					return web.HTML(Shell("Bundles", "bundles", BundlesPage(Bundles(root))))
 				})
-				route.Get("/ontology", func(r *web.Request) *web.Response {
+				route.Get("/ontology", func(_ *web.Request) *web.Response {
 					o, ok := OntologyAt(root)
 					if !ok {
 						return web.Fail(web.Errorf(http.StatusNotFound, "this checkout has no ontology"))

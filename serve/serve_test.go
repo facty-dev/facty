@@ -14,7 +14,7 @@ import (
 // ontologyDoc is the ontology package's type, named here for the test above.
 type ontologyDoc = ontology.Ontology
 
-func root() string { return filepath.Join("..") }
+func root() string { return ".." }
 
 func request(method, path string) *http.Request {
 	r := httptest.NewRequest(method, path, nil)

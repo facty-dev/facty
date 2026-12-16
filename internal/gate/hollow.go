@@ -35,7 +35,8 @@ type HollowStats struct {
 	TestScaffolding int
 }
 
-// Hollow means tests were touched but nothing in them could ever be wrong.
+// HollowTest counts what a test-bearing diff adds, and how much of it could
+// ever be wrong. Hollow means tests were touched and nothing in them could fail.
 func HollowTest(diff string, onto *ontology.Ontology) HollowStats {
 	var stats HollowStats
 	for _, block := range testBlocks(diff) {

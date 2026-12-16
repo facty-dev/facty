@@ -89,6 +89,7 @@ type State struct {
 	Raises        map[string]bool
 }
 
+// NewState is a run state with nothing in it yet.
 func NewState() *State {
 	return &State{
 		Facts:         map[string]model.Fact{},
@@ -98,6 +99,7 @@ func NewState() *State {
 	}
 }
 
+// InsertFacts adds the evidence a run starts from.
 func (s *State) InsertFacts(facts []model.Fact) {
 	for _, fact := range facts {
 		s.Facts[fact.ID] = fact
@@ -642,14 +644,14 @@ func settleQuestions(state *State, alive map[string]bool) {
 		if answered {
 			status = "answered"
 		} else if question.Discriminates != nil && len(*question.Discriminates) > 0 {
-			any := false
+			stillAlive := false
 			for _, hypothesis := range *question.Discriminates {
 				if alive[hypothesis] {
-					any = true
+					stillAlive = true
 					break
 				}
 			}
-			if !any {
+			if !stillAlive {
 				status = "moot"
 			}
 		}

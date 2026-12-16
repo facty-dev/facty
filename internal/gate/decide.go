@@ -35,6 +35,7 @@ func (l *Ledger) Unevaluated(rule, detail string) {
 	l.Checks = append(l.Checks, judgment.Check{Rule: rule, Detail: detail})
 }
 
+// Note adds a line to the trace: the argument as it was made.
 func (l *Ledger) Note(line string) { l.Trace = append(l.Trace, line) }
 
 // Decision is the ledger as a document, with the sections derived from it.
@@ -262,15 +263,15 @@ func decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 				return nil, err
 			}
 			corroboration, ok := cache.Answer(confirmPrompt)
-			confirmed := ok && sense.Corroborated(corroboration)
-			if !ok {
+			switch {
+			case !ok:
 				ledger.Unevaluated("description-mismatch", "the corroboration prompt is not pinned")
-			} else if confirmed {
+			case sense.Corroborated(corroboration):
 				ledger.Check("description-mismatch", true,
 					"description contradicts the diff (quote: "+truncate(quoted, 120)+")")
 				ledger.Note("R5 fires: description does not match the diff (quote: " +
 					truncate(quoted, 120) + "; source: " + onto.Source.PathPattern + ")")
-			} else {
+			default:
 				ledger.Check("description-mismatch", false, "corroboration refuted the contradiction — withdrawn")
 				ledger.Note("R5 corroboration failed — claim withdrawn")
 			}

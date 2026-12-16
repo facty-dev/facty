@@ -15,7 +15,7 @@ import (
 func provider(t *testing.T, answer func(n int32) (int, string)) (*httptest.Server, *int32) {
 	t.Helper()
 	var calls int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		n := atomic.AddInt32(&calls, 1)
 		status, body := answer(n)
 		w.Header().Set("Content-Type", "application/json")

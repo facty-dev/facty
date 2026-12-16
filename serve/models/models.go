@@ -22,8 +22,13 @@ type User struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
+// AuthIdentifier is the id the session stores and finds the user by.
 func (u User) AuthIdentifier() string { return strconv.FormatInt(u.ID, 10) }
-func (u User) AuthPassword() string   { return u.Password }
+
+// AuthPassword is the hash authentication checks a login against.
+func (u User) AuthPassword() string { return u.Password }
+
+// AuthRememberToken is the remember-me token, or "" when there is none.
 func (u User) AuthRememberToken() string {
 	if u.RememberToken == nil {
 		return ""
@@ -43,6 +48,7 @@ type Goal struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// TableName is the table the projection reads.
 func (Goal) TableName() string { return "strategy_goals" }
 
 // Opportunity is a problem in the way of the goal.
@@ -55,6 +61,7 @@ type Opportunity struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// TableName is the table the projection reads.
 func (Opportunity) TableName() string { return "strategy_opportunities" }
 
 // Solution is a bet: what would answer one opportunity.
@@ -69,6 +76,7 @@ type Solution struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// TableName is the table the projection reads.
 func (Solution) TableName() string { return "strategy_solutions" }
 
 // Experiment is a slice: the smallest test of one bet.
@@ -86,6 +94,7 @@ type Experiment struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// TableName is the table the projection reads.
 func (Experiment) TableName() string { return "strategy_experiments" }
 
 // Evidence is what was attached to a node: a reference and what it showed.
@@ -99,4 +108,5 @@ type Evidence struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// TableName is the table the projection reads.
 func (Evidence) TableName() string { return "strategy_evidence" }
