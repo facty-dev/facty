@@ -3,6 +3,7 @@ package gate
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"facty.dev/facty/internal/judgment"
@@ -173,7 +174,7 @@ func decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 	if fires {
 		parts := make([]string, 0, len(orphaned))
 		for _, delta := range orphaned {
-			parts = append(parts, delta.Path+": added "+itoa(delta.Added)+" vs deleted "+itoa(delta.Deleted))
+			parts = append(parts, delta.Path+": added "+strconv.Itoa(delta.Added)+" vs deleted "+strconv.Itoa(delta.Deleted))
 		}
 		ledger.Note("R9 fires: added lines orphan closers — the post-patch file cannot parse (" +
 			strings.Join(parts, "; ") + "); no sensing needed")
@@ -190,7 +191,7 @@ func decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 		decision.Summary = "Ready — config-only changes, no rules apply."
 		return decision, nil
 	}
-	ledger.Check("config-only-exemption", false, itoa(len(paths))+" file(s), not config-only")
+	ledger.Check("config-only-exemption", false, strconv.Itoa(len(paths))+" file(s), not config-only")
 
 	// A code file the repository's own structure cannot place. A description
 	// that names the file withdraws the claim.
@@ -214,7 +215,7 @@ func decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 			shown = shown[:3]
 		}
 		ledger.Check("unexplained-file", true, strings.Join(shown, ", "))
-		ledger.Note("R5 fires (unexplained file): " + itoa(len(unexplained)) + " source(s): " + strings.Join(shown, ", "))
+		ledger.Note("R5 fires (unexplained file): " + strconv.Itoa(len(unexplained)) + " source(s): " + strings.Join(shown, ", "))
 	}
 
 	// A hollow test: addition-dominant, assertion-free test content.
@@ -296,7 +297,7 @@ func decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 			coveredHere := sense.SelfCovered(diff, behavioral, onto.Tests.AssertionTokens)
 			remaining := without(behavioral, coveredHere)
 			if len(remaining) == 0 {
-				ledger.Check("uncovered-source-change", false, itoa(len(behavioral))+
+				ledger.Check("uncovered-source-change", false, strconv.Itoa(len(behavioral))+
 					" source file(s) with behaviour changes, each adding its own assertion")
 				break
 			}
@@ -315,7 +316,7 @@ func decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 				verdictWord = "accounted for"
 			}
 			ledger.Check("uncovered-source-change", !covered,
-				itoa(len(behavioral))+" source file(s) with behavior changes, "+verdictWord)
+				strconv.Itoa(len(behavioral))+" source file(s) with behavior changes, "+verdictWord)
 			if !covered {
 				shown := remaining
 				if len(shown) > 3 {
@@ -376,28 +377,9 @@ func truncate(text string, limit int) string {
 }
 
 func quantityText(facts []model.Fact, predicate string) string {
-	return itoa(int(quantity(facts, predicate)))
+	return strconv.Itoa(int(quantity(facts, predicate)))
 }
 
 func countOf(n int, noun string) string {
-	return itoa(n) + " " + noun
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	negative := n < 0
-	if negative {
-		n = -n
-	}
-	var digits []byte
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	if negative {
-		return "-" + string(digits)
-	}
-	return string(digits)
+	return strconv.Itoa(n) + " " + noun
 }

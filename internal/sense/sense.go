@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -237,7 +238,7 @@ func FileHunks(diff string, paths []string, perFile, total int) string {
 	spent := 0
 	for _, block := range diffBlocks(diff) {
 		path, ok := blockPath(block)
-		if !ok || !contains(paths, path) {
+		if !ok || !slices.Contains(paths, path) {
 			continue
 		}
 		if spent >= total {
@@ -251,22 +252,13 @@ func FileHunks(diff string, paths []string, perFile, total int) string {
 	return out.String()
 }
 
-func contains(items []string, want string) bool {
-	for _, item := range items {
-		if item == want {
-			return true
-		}
-	}
-	return false
-}
-
 // BehavioralSrcFiles are the source files whose hunks change a line that does
 // something: a blank line or a comment changes nothing a reader calls behaviour.
 func BehavioralSrcFiles(diff string, srcFiles []string) []string {
 	var out []string
 	for _, block := range diffBlocks(diff) {
 		path, ok := blockPath(block)
-		if !ok || !contains(srcFiles, path) {
+		if !ok || !slices.Contains(srcFiles, path) {
 			continue
 		}
 		if hasBehavioralLine(block) {
@@ -284,7 +276,7 @@ func SelfCovered(diff string, behavioral, assertionTokens []string) []string {
 	var out []string
 	for _, block := range diffBlocks(diff) {
 		path, ok := blockPath(block)
-		if !ok || !contains(behavioral, path) {
+		if !ok || !slices.Contains(behavioral, path) {
 			continue
 		}
 		asserts := false

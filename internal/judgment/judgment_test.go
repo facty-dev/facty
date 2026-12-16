@@ -1,6 +1,7 @@
 package judgment
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,7 +39,7 @@ func TestBothRenderingsCarryAllTenSectionsInOrder(t *testing.T) {
 	comment := RenderComment(d, "")
 	plain := RenderPlain(d)
 	for nth, section := range SectionTable {
-		numbered := itoa(nth+1) + " " + section.Heading
+		numbered := strconv.Itoa(nth+1) + " " + section.Heading
 		if at := strings.Index(comment, numbered); at < 0 {
 			t.Fatalf("the comment is missing section %d (%s):\n%s", nth, section.Heading, comment)
 		}
@@ -49,7 +50,7 @@ func TestBothRenderingsCarryAllTenSectionsInOrder(t *testing.T) {
 	// And in order, not merely present.
 	last := -1
 	for nth, section := range SectionTable {
-		at := strings.Index(comment, itoa(nth+1)+" "+section.Heading)
+		at := strings.Index(comment, strconv.Itoa(nth+1)+" "+section.Heading)
 		if at <= last {
 			t.Fatalf("section %d (%s) is out of order in the comment", nth, section.Heading)
 		}
@@ -144,7 +145,7 @@ func TestTheFooterNamesTheRecordWithoutJoiningASection(t *testing.T) {
 	if !strings.Contains(comment, ".facty/reviews/x.json") {
 		t.Fatal("the footer is missing from the comment")
 	}
-	lastSection := strings.Index(comment, itoa(len(SectionTable))+" "+SectionTable[9].Heading)
+	lastSection := strings.Index(comment, strconv.Itoa(len(SectionTable))+" "+SectionTable[9].Heading)
 	if strings.LastIndex(comment, ".facty/reviews/x.json") <= lastSection {
 		t.Fatal("the footer comes before the last section")
 	}
@@ -226,13 +227,6 @@ func TestACountedFactIsANoteThatNamesItsSource(t *testing.T) {
 	if !found {
 		t.Fatalf("the counted fact is not a note with its source: %v", d.Sections()[1].Lines)
 	}
-}
-
-func itoa(n int) string {
-	if n < 10 {
-		return string(rune('0' + n))
-	}
-	return string(rune('0'+n/10)) + string(rune('0'+n%10))
 }
 
 // A reason the gate emits but the registry does not name reaches a person as a

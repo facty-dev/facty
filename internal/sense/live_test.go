@@ -20,7 +20,7 @@ func provider(t *testing.T, answer func(n int32) (int, string)) (*httptest.Serve
 		status, body := answer(n)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		w.Write([]byte(body))
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
 	return server, &calls
@@ -113,8 +113,8 @@ func TestTheRequestIsTheOneCall(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer key" {
 			t.Errorf("the authorization header is %q", r.Header.Get("Authorization"))
 		}
-		json.NewDecoder(r.Body).Decode(&seen)
-		w.Write([]byte(completion("done", 10)))
+		_ = json.NewDecoder(r.Body).Decode(&seen)
+		_, _ = w.Write([]byte(completion("done", 10)))
 	}))
 	defer server.Close()
 	cache := &Cache{Dir: dir, Backend: "pydantic", Model: "the-model"}

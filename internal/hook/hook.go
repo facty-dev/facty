@@ -28,9 +28,9 @@ func Run(stdin string) map[string]any {
 	case "pre_tool":
 		tool := payload.string("tool_name")
 		switch {
-		case contains(tool, "edit"):
+		case strings.Contains(tool, "edit"):
 			return preToolEdit(payload)
-		case contains(tool, "write"):
+		case strings.Contains(tool, "write"):
 			return preToolWrite(payload)
 		}
 	case "post_agent":
@@ -169,25 +169,12 @@ func toolPath(p payload) string {
 
 func langFor(path string) string {
 	switch {
-	case endsWith(path, ".py"):
+	case strings.HasSuffix(path, ".py"):
 		return "py"
-	case endsWith(path, ".rs"):
+	case strings.HasSuffix(path, ".rs"):
 		return "rust"
-	case endsWith(path, ".go"):
+	case strings.HasSuffix(path, ".go"):
 		return "go"
 	}
 	return "js"
-}
-
-func endsWith(text, suffix string) bool {
-	return len(text) >= len(suffix) && text[len(text)-len(suffix):] == suffix
-}
-
-func contains(text, part string) bool {
-	for i := 0; i+len(part) <= len(text); i++ {
-		if text[i:i+len(part)] == part {
-			return true
-		}
-	}
-	return false
 }

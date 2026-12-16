@@ -26,7 +26,10 @@ func main() {
 	// demand: a checkout with no DATABASE_URL gets a SQLite file beside its other
 	// machine-local state.
 	if os.Getenv("DATABASE_URL") == "" {
-		os.Setenv("DATABASE_URL", "sqlite://"+filepath.Join(mustAbs(root), ".facty", "serve.sqlite"))
+		if err := os.Setenv("DATABASE_URL", "sqlite://"+filepath.Join(mustAbs(root), ".facty", "serve.sqlite")); err != nil {
+			fmt.Fprintln(os.Stderr, "facty-serve:", err)
+			os.Exit(1)
+		}
 	}
 
 	// A command this application registers (migrate, halogen:doctor,
@@ -54,7 +57,7 @@ func main() {
 	if host == "127.0.0.1" || host == "::1" {
 		shown = "http://localhost:" + port
 		if os.Getenv("APP_ENV") == "" {
-			os.Setenv("APP_ENV", "local")
+			_ = os.Setenv("APP_ENV", "local") // a default, and the process is starting
 		}
 	}
 	handler, err := serve.Handler(root)

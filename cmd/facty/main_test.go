@@ -18,7 +18,9 @@ func runCaptured(t *testing.T, args ...string) string {
 	}
 	os.Stdout = writer
 	runErr := run(args)
-	writer.Close()
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
 	os.Stdout = old
 	out, _ := io.ReadAll(reader)
 	if runErr != nil {

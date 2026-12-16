@@ -374,7 +374,7 @@ func static(contentType string, body []byte) web.Handler {
 	return web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(http.StatusOK)
-		w.Write(body)
+		_, _ = w.Write(body) // the status is already sent: there is nowhere to report a short write
 	}))
 }
 

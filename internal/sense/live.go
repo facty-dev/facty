@@ -90,13 +90,13 @@ func (c *Cache) fetch(endpoint, apiKey, prompt string) (string, int, error) {
 				return "", total, err
 			}
 			body, err := io.ReadAll(response.Body)
-			response.Body.Close()
+			_ = response.Body.Close()
 			if err != nil {
 				return "", total, err
 			}
 			if response.StatusCode >= 300 {
 				// The API's own message survives into ours: it says what to fix.
-				return "", total, fmt.Errorf("HTTP %d: %s", response.StatusCode, cut(string(body), 300))
+				return "", total, fmt.Errorf("HTTP %d: %s", response.StatusCode, string(body)[:min(len(body), 300)])
 			}
 			var payload struct {
 				Usage struct {
@@ -145,13 +145,6 @@ func contentText(raw json.RawMessage) string {
 	return out
 }
 
-func cut(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	return text[:limit]
-}
-
 // pin writes the answer where a replay will find it.
 func (c *Cache) pin(key, text string) error {
 	if err := os.MkdirAll(c.Dir, 0o755); err != nil {
@@ -185,6 +178,8 @@ func (c *Cache) ledger(prompt, key string, tokens int) {
 	if err != nil {
 		return
 	}
-	defer file.Close()
-	file.Write(append(line, '\n'))
+	defer func() { _ = file.Close() }()
+	// The ledger is bookkeeping, not evidence: a line that cannot be written
+	// does not fail the call that spent the tokens.
+	_, _ = file.Write(append(line, '\n'))
 }

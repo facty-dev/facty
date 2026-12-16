@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -74,6 +75,23 @@ func gofmt() error {
 	return nil
 }
 
+// lookTool finds a Go-installed tool: on PATH, or where `go install` puts
+// binaries, which is often not on a shell's PATH.
+func lookTool(name string) string {
+	if path, err := exec.LookPath(name); err == nil {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	candidate := filepath.Join(home, "go", "bin", name)
+	if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+		return candidate
+	}
+	return ""
+}
+
 func lint() error {
 	if err := gofmt(); err != nil {
 		return err
@@ -81,8 +99,8 @@ func lint() error {
 	if err := run("go", "vet", "./..."); err != nil {
 		return err
 	}
-	if path, err := exec.LookPath("golangci-lint"); err == nil {
-		return run(path, "run")
+	if path := lookTool("golangci-lint"); path != "" {
+		return run(path, "run", "./...")
 	}
 	fmt.Println("facty-dev: golangci-lint is not installed; fmt and vet are what ran")
 	return nil
