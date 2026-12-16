@@ -11,9 +11,12 @@ package ops
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
+	"facty.dev/facty/internal/bundle"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
@@ -58,6 +61,38 @@ var Registry = []Op{
 		MCP:    true,
 		spends: true,
 		Run:    runGate,
+	},
+	{
+		Name:    "cases",
+		CLI:     []string{"cases"},
+		Summary: "List the signed packs under this checkout and verify each one.",
+		Params: []Param{
+			{Name: "root", Description: "the checkout to read", Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			root := text(args, "root")
+			if root == "" {
+				root = "."
+			}
+			return CasesText(Cases(root)), nil
+		},
+	},
+	{
+		Name:    "explain",
+		CLI:     []string{"explain"},
+		Summary: "Render a decision document: the verdict, the remedy and the trace.",
+		Params: []Param{
+			{Name: "decision", Description: "the path to a decision JSON file", Required: true, Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			raw, err := os.ReadFile(text(args, "decision"))
+			if err != nil {
+				return "", err
+			}
+			return ExplainText(raw)
+		},
 	},
 	{
 		Name:    "ost_opportunity_create",
@@ -119,6 +154,70 @@ var Registry = []Op{
 			return tree.AttachEvidence(text(args, "node"), text(args, "kind"), text(args, "reference"), text(args, "note"))
 		}),
 	},
+}
+
+// CasesRow is one signed pack as the catalog shows it: what it is and whether
+// it verifies. A pack that fails is listed with the reason rather than hidden.
+type CasesRow struct {
+	ID       string `json:"id"`
+	Version  string `json:"version"`
+	Kind     string `json:"kind"`
+	Verified bool   `json:"verified"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// Cases lists every signed pack under a checkout and verifies each.
+func Cases(root string) []CasesRow {
+	dirs, err := bundle.Bundles(root)
+	if err != nil {
+		return nil
+	}
+	sort.Strings(dirs)
+	rows := make([]CasesRow, 0, len(dirs))
+	for _, dir := range dirs {
+		raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+		if err != nil {
+			continue
+		}
+		var manifest struct {
+			ID      string `json:"id"`
+			Version string `json:"version"`
+			Kind    string `json:"kind"`
+		}
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			continue
+		}
+		row := CasesRow{ID: manifest.ID, Version: manifest.Version, Kind: manifest.Kind}
+		if err := bundle.Verify(dir); err != nil {
+			row.Reason = err.Error()
+		} else {
+			row.Verified = true
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// CasesText is the catalog as a person reads it.
+func CasesText(rows []CasesRow) string {
+	var out strings.Builder
+	for _, row := range rows {
+		state := "verified"
+		if !row.Verified {
+			state = "NOT VERIFIED — " + row.Reason
+		}
+		fmt.Fprintf(&out, "%-32s %-8s %-8s %s\n", row.ID, row.Version, row.Kind, state)
+	}
+	return out.String()
+}
+
+// ExplainText renders a decision document the way the gate prints one.
+func ExplainText(raw []byte) (string, error) {
+	var decision judgment.Decision
+	if err := json.Unmarshal(raw, &decision); err != nil {
+		return "", fmt.Errorf("the file is not a decision document: %w", err)
+	}
+	return judgment.RenderPlain(&decision), nil
 }
 
 // treeWrite is one operating on the tree: load the document, call the

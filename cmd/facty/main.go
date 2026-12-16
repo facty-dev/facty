@@ -131,7 +131,7 @@ func callOp(op ops.Op, rest []string) error {
 func usage() error {
 	fmt.Println(`facty — the review gate
 
-  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live] [--root <repo>]
+  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live] [--root <repo>] [--json]
       Judge one changeset and print the judgment document. With --cache the
       claims that need a reading are answered from pinned answers; --live (or
       FACTY_SENSE=live) lets a miss be paid for instead of refused. --root
@@ -178,14 +178,14 @@ func indexCommand(args []string) error {
 	asJSON := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--json":
+			asJSON = true
 		case "--root":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--root needs a directory")
 			}
 			root = args[i+1]
 			i++
-		case "--json":
-			asJSON = true
 		}
 	}
 	onto, err := ontology.Load(filepath.Join(root, ".facty", "ontology.json"))
@@ -279,6 +279,7 @@ func gateCommand(args []string) error {
 	cacheDir := ""
 	rootDir := ""
 	live := false
+	asJSON := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--ontology":
@@ -295,6 +296,8 @@ func gateCommand(args []string) error {
 			i++
 		case "--live":
 			live = true
+		case "--json":
+			asJSON = true
 		case "--root":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--root needs a directory")
@@ -349,6 +352,14 @@ func gateCommand(args []string) error {
 	decision, err := gate.DecideCited(caseDir, onto, judgment.DefaultPolicy(), cache, cited)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		encoded, err := json.MarshalIndent(decision, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(encoded))
+		return nil
 	}
 	fmt.Print(judgment.RenderPlain(decision))
 	return nil
