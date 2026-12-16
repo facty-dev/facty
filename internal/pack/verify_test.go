@@ -2,6 +2,7 @@ package pack
 
 import (
 	"encoding/json"
+	"facty.dev/facty/internal/keys"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,4 +115,53 @@ func copyTree(from, to string) error {
 		}
 		return os.WriteFile(target, raw, info.Mode())
 	})
+}
+
+// A pack signed here verifies with the key that signed it: the loop from a key
+// to a signature to a check closes.
+func TestAPackSignedHereVerifies(t *testing.T) {
+	dirs, err := Packs(repoRoot())
+	if err != nil || len(dirs) == 0 {
+		t.Fatalf("packs: %v", err)
+	}
+	copied := t.TempDir()
+	if err := copyTree(dirs[0], copied); err != nil {
+		t.Fatalf("copy: %v", err)
+	}
+	keyDir := t.TempDir()
+	fingerprint, err := keys.Create(keyDir)
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	if err := Sign(copied, keyDir, fingerprint); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	if err := Verify(copied); err != nil {
+		t.Fatalf("a pack signed here did not verify: %v", err)
+	}
+	// Change a file after signing: the contents hash no longer holds.
+	victim := filepath.Join(copied, "bundle.json")
+	raw, err := os.ReadFile(victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(victim, append(raw, ' '), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(copied); err == nil {
+		t.Fatal("a change made after signing verified")
+	}
+}
+
+// A key that is not in the store is an error that says so, not a signature over
+// nothing.
+func TestSigningNeedsAKey(t *testing.T) {
+	dirs, _ := Packs(repoRoot())
+	copied := t.TempDir()
+	if err := copyTree(dirs[0], copied); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sign(copied, t.TempDir(), "deadbeefdeadbeef"); err == nil {
+		t.Fatal("signing with a key that does not exist succeeded")
+	}
 }

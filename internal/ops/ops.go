@@ -199,6 +199,28 @@ var Registry = []Op{
 		},
 	},
 	{
+		Name:    "pack_sign",
+		CLI:     []string{"pack", "sign"},
+		Summary: "Sign a pack's canonical manifest with a key from the store, and name that key in the manifest.",
+		Params: []Param{
+			{Name: "dir", Description: "the pack directory", Required: true, Kind: "string"},
+			{Name: "fingerprint", Description: "the key to sign with, as `facty keys list` names it", Required: true, Kind: "string"},
+			{Name: "keys", Description: "the key store; FACTY_KEYS_DIR or ~/.facty/keys by default", Kind: "string"},
+		},
+		MCP: false, // a model does not sign packs
+		Run: func(args map[string]any) (string, error) {
+			dir, fingerprint := text(args, "dir"), text(args, "fingerprint")
+			keysDir := text(args, "keys")
+			if keysDir == "" {
+				keysDir = keys.Dir()
+			}
+			if err := pack.Sign(dir, keysDir, fingerprint); err != nil {
+				return "", err
+			}
+			return dir + ": signed by " + fingerprint, nil
+		},
+	},
+	{
 		Name:    "pack_verify",
 		CLI:     []string{"pack", "verify"},
 		Summary: "Verify a signed pack: the signature over the canonical manifest, and every contents hash.",
