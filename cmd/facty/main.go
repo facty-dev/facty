@@ -207,11 +207,13 @@ func usage() error {
       pre_tool edit that orphans a closer is denied; a whole-file write reports
       an imbalance and is allowed.
 
-  facty gate-pr <owner/repo> <number> --ontology <file> [--cache <dir>] [--live] [--comment] [--label]
+  facty gate-pr <owner/repo> <number> --ontology <file> [--cache <dir>] [--live] [--comment] [--label] [--merge] [--repo-dir <dir>]
       Judge one pull request where it lives: the forge holds the title, the body
       and the diff, and the same gate a terminal asks reaches the verdict. With
       --comment the judgment is posted as a comment, with --label a label names
-      the verdict. Merging is not a flag here: it is a person's decision.
+      the verdict. --merge merges, and only when the repository wrote
+      .facty/auto-merge.json, the verdict is ready and the repository's own
+      checks are green: the flag is not the permission, the file is.
 
   facty calibrate-prs <owner/repo> --ontology <file> [--cache <dir>] [--live] [--limit N] [--out <file>]
       Measure the gate against the repository's own merged pull requests. Every
@@ -353,6 +355,8 @@ func gatePrCommand(args []string) error {
 	live := false
 	comment := false
 	label := false
+	merge := false
+	repoDir := "."
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--ontology":
@@ -373,6 +377,14 @@ func gatePrCommand(args []string) error {
 			comment = true
 		case "--label":
 			label = true
+		case "--merge":
+			merge = true
+		case "--repo-dir":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--repo-dir needs a directory")
+			}
+			repoDir = args[i+1]
+			i++
 		default:
 			if strings.HasPrefix(args[i], "-") {
 				return fmt.Errorf("unknown flag %q", args[i])
@@ -420,6 +432,20 @@ func gatePrCommand(args []string) error {
 		return err
 	}
 	fmt.Println(prgate.Summary(result))
+	if merge {
+		// Merging is the one action that cannot be taken back, so it is refused
+		// unless the repository's licence, the verdict and the repository's own
+		// checks all allow it, and the refusal is printed rather than swallowed.
+		pull, err := client.Pull(context.Background(), repo, number)
+		if err != nil {
+			return err
+		}
+		if err := prgate.Merge(context.Background(), client, client, repo, number, pull,
+			repoDir, result.Verdict); err != nil {
+			return err
+		}
+		fmt.Println("merged " + repo + "#" + strconv.Itoa(number))
+	}
 	return nil
 }
 

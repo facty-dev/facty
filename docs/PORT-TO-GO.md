@@ -493,6 +493,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   is one. Writes `.facty/calibration.json` (with the merged-date range, so a
   sample that reaches back a decade is visible) and nothing back to the forge |
 
+| merging, when a person opts in | built | `.facty/auto-merge.json` (`{enabled,
+  by}`) is the licence, and no file means no licence. `facty gate-pr … --merge`
+  merges only when the licence is there, the verdict is `ready` and the
+  repository's own checks are green — the gate's own check is excluded, because
+  it is running while it decides. The merge lives on its own interface
+  (`forge.Merger`), which no operation is served from: a surface holding only a
+  `Forge` cannot merge by mistake. A refusal is printed, never swallowed |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -505,9 +513,7 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **Merge, when a person opts in** — `gate-pr` can comment and label and
-   deliberately cannot merge. The opt-in is a file (`.facty/auto-merge.json`),
-   and the two things that still stop a merge are the repository's own checks
-   being green and the gate's own check being excluded from that test. Neither
-   the checks read nor the merge call is in this build.
-2. **`why` as a name** — `explain` already renders the same judgment document.
+1. **`why` as a name** — `explain` already renders the same judgment document.
+2. **A live forge** — every GitHub path is proved against a test server and a
+   fake forge; none of it has been driven against api.github.com from here (no
+   network in this sandbox), so the first live run is the one to watch.

@@ -308,3 +308,66 @@ func TestOpsPrintsTheRegistry(t *testing.T) {
 		t.Fatal("the JSON table does not carry the gate operation")
 	}
 }
+
+// Merging happens only when the repository wrote the licence and its checks are
+// green: the flag is not the permission, the file is.
+func TestGatePrMergesOnlyWithTheLicenceAndGreenChecks(t *testing.T) {
+	caseDir, ontologyPath := corpus(t, "01-clean-feature")
+	evidence := filepath.Join(caseDir, "evidence")
+	read := func(name string) string {
+		raw, err := os.ReadFile(filepath.Join(evidence, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return string(raw)
+	}
+	var merged bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/merge"):
+			merged = true
+			_, _ = w.Write([]byte(`{"merged": true}`))
+		case strings.Contains(r.URL.Path, "/check-runs"):
+			_, _ = w.Write([]byte(`{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`))
+		case r.Header.Get("Accept") == "application/vnd.github.v3.diff":
+			_, _ = w.Write([]byte(read("diff.patch")))
+		default:
+			payload, _ := json.Marshal(map[string]any{
+				"number": 12, "state": "open", "title": read("title.txt"), "body": read("body.md"),
+				"head": map[string]string{"sha": "0123456789abcdef"}, "base": map[string]string{"ref": "main"},
+			})
+			_, _ = w.Write(payload)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("GITHUB_TOKEN", "a-token")
+	t.Setenv("FACTY_FORGE_BASE", server.URL)
+	cacheDir := filepath.Join("..", "..", "tests", "gate-corpus", ".cache-rs")
+
+	checkout := t.TempDir()
+	if err := run([]string{"gate-pr", "owner/repo", "12", "--ontology", ontologyPath,
+		"--cache", cacheDir, "--merge", "--repo-dir", checkout}); err == nil {
+		t.Fatal("a repository that never wrote the licence merged")
+	} else if !strings.Contains(err.Error(), "no licence") {
+		t.Fatalf("the refusal does not name the licence: %v", err)
+	}
+	if merged {
+		t.Fatal("the merge was called without a licence")
+	}
+
+	licence := filepath.Join(checkout, ".facty", "auto-merge.json")
+	if err := os.MkdirAll(filepath.Dir(licence), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(licence, []byte(`{"enabled": true, "by": "chart"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := runCaptured(t, "gate-pr", "owner/repo", "12", "--ontology", ontologyPath,
+		"--cache", cacheDir, "--merge", "--repo-dir", checkout)
+	if !strings.Contains(out, "merged owner/repo#12") {
+		t.Fatalf("gate-pr said %q", out)
+	}
+	if !merged {
+		t.Fatal("a licensed ready pull request was not merged")
+	}
+}

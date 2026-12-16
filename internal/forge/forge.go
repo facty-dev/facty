@@ -55,6 +55,30 @@ type Forge interface {
 	Comment(ctx context.Context, repo string, number int, body string) error
 	// Label adds one label, keeping the ones already there.
 	Label(ctx context.Context, repo string, number int, name string) error
+	// Checks reads the checks that ran on one commit. Merging waits on them:
+	// facty is a layer on top of what the repository already enforces, not a
+	// replacement for it.
+	Checks(ctx context.Context, repo, sha string) ([]Check, error)
+}
+
+// Check is one check on one commit: what ran, and how it ended.
+type Check struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`     // queued, in_progress, completed
+	Conclusion string `json:"conclusion"` // success, failure, skipped, …
+}
+
+// Passed says whether this check is finished and green. A check still running
+// is not green: nobody knows yet.
+func (c Check) Passed() bool {
+	return strings.EqualFold(c.Status, "completed") && strings.EqualFold(c.Conclusion, "success")
+}
+
+// Merger is the one capability that stays a person's, and it is a separate
+// interface on purpose: no operation is served from it, and a surface that only
+// holds a Forge cannot merge even by mistake.
+type Merger interface {
+	Merge(ctx context.Context, repo string, number int) error
 }
 
 // ErrNoToken is what a host answers when it has no credential.

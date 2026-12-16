@@ -37,6 +37,8 @@ type fake struct {
 	diffs    map[int]string
 	comments []string
 	labels   []string
+	checks   []forge.Check
+	merged   []int
 }
 
 func (f *fake) Pull(_ context.Context, _ string, number int) (forge.PullRequest, error) {
@@ -271,5 +273,75 @@ func TestCalibratingCountsFalseRejectionsOverShippedWork(t *testing.T) {
 	if !strings.Contains(string(raw), `"falseRejections"`) ||
 		!strings.Contains(string(raw), `"sampled": 2`) {
 		t.Errorf("the calibration on disk is not the calibration:\n%s", raw)
+	}
+}
+
+func (f *fake) Checks(context.Context, string, string) ([]forge.Check, error) { return f.checks, nil }
+
+func (f *fake) Merge(_ context.Context, _ string, number int) error {
+	f.merged = append(f.merged, number)
+	return nil
+}
+
+// Merging is the one action that cannot be taken back, so it takes three things
+// and each is somebody's decision written down: the repository opted in, the
+// verdict is ready, and the repository's own checks are green. The gate's own
+// check is excluded from that test, because it is running while it decides.
+func TestMergingNeedsTheLicenceTheVerdictAndGreenChecks(t *testing.T) {
+	root := t.TempDir()
+	green := []forge.Check{
+		{Name: "build", Status: "completed", Conclusion: "success"},
+		{Name: GateCheckName, Status: "in_progress"},
+	}
+	run := func(verdict string, checks []forge.Check) (*fake, error) {
+		f := caseFake(t, "01-clean-feature")
+		f.checks = checks
+		err := Merge(context.Background(), f, f, "owner/repo", 12, f.pull, root, verdict)
+		return f, err
+	}
+
+	f, err := run("ready", green)
+	if err == nil || !strings.Contains(err.Error(), "no licence") {
+		t.Fatalf("a repository that never opted in merged: %v", err)
+	}
+	if len(f.merged) != 0 {
+		t.Fatalf("a merge was called without a licence: %v", f.merged)
+	}
+
+	licence := filepath.Join(root, ".facty", "auto-merge.json")
+	if err := os.MkdirAll(filepath.Dir(licence), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(licence, []byte(`{"enabled": true, "by": "chart"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err = run("ready", green)
+	if err != nil {
+		t.Fatalf("a licensed ready pull request was refused: %v", err)
+	}
+	if len(f.merged) != 1 || f.merged[0] != 12 {
+		t.Fatalf("the merge was not called: %v", f.merged)
+	}
+
+	for _, refusal := range []struct {
+		verdict string
+		checks  []forge.Check
+		want    string
+	}{
+		{"blocked", green, "only a ready verdict merges"},
+		{"unproven", green, "only a ready verdict merges"},
+		{"ready", append(append([]forge.Check{}, green...),
+			forge.Check{Name: "tests", Status: "completed", Conclusion: "failure"}), "tests is failure"},
+		{"ready", append(append([]forge.Check{}, green...),
+			forge.Check{Name: "tests", Status: "in_progress"}), "tests is in_progress"},
+	} {
+		f, err := run(refusal.verdict, refusal.checks)
+		if err == nil || !strings.Contains(err.Error(), refusal.want) {
+			t.Errorf("%s with %v merged: %v", refusal.verdict, refusal.checks, err)
+		}
+		if len(f.merged) != 0 {
+			t.Errorf("a refused merge was called: %v", f.merged)
+		}
 	}
 }
