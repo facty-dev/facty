@@ -270,6 +270,97 @@ func BundlesPage(rows []BundleRow) string {
 	return out.String()
 }
 
+// PolicyRow is one thing this system is allowed to do here, and who said so.
+// Nothing on this page decides anything: every row is read from the artifact
+// that decides it, and the row names the artifact.
+type PolicyRow struct {
+	Layer  string
+	Item   string
+	Says   string
+	Source string
+}
+
+// PolicyRows reads the four layers a policy page is asked about.
+func PolicyRows(root string, o *ontology.Ontology) []PolicyRow {
+	var rows []PolicyRow
+	for _, kind := range []string{"hard", "soft", "richness", "note"} {
+		says := ontology.DefaultDisposition(kind)
+		source := "the documented default"
+		if stated, ok := o.Dispositions[kind]; ok {
+			// `hard` cannot be moved: a falsified invariant is not a risk appetite.
+			if kind != "hard" {
+				says = stated
+				source = "stated in .facty/ontology.json"
+			} else if stated != says {
+				source = "stated as " + stated + ", refused: hard cannot be moved"
+			}
+		}
+		rows = append(rows, PolicyRow{Layer: "what a finding obliges", Item: kind, Says: says, Source: source})
+	}
+	for _, verb := range []struct {
+		name, licence, source string
+	}{
+		{"comment", "a pack may license it", "pack:review-gate"},
+		{"add_label", "a pack may license it", "pack:review-gate"},
+		{"recommend_merge", "a pack may license it", "pack:review-gate"},
+		{"merge", "no pack may license it: a policy that names a person", "constitution or the auto-merge policy"},
+	} {
+		rows = append(rows, PolicyRow{Layer: "which verbs a pack may license", Item: verb.name, Says: verb.licence, Source: verb.source})
+	}
+	enabled, licence, by := MergeState(root)
+	says := "no file, so no licence: merging is fail-closed"
+	source := filepath.Join(".facty", "auto-merge.json") + " is absent"
+	if enabled {
+		says = "enabled under " + licence + ", by " + by
+		source = filepath.Join(".facty", "auto-merge.json")
+	}
+	rows = append(rows, PolicyRow{Layer: "whether this repository merges", Item: "auto-merge", Says: says, Source: source})
+	for _, class := range []struct {
+		name, weight, source string
+	}{
+		{"direct", "may establish, may not eliminate", "a measurement by a named analyser, or a span retrievable in the artifact"},
+		{"corroborated", "establishes with more weight", "direct, confirmed by an independent source after deduplication"},
+		{"expert", "less weight than direct", "a model's reading, with the span it read"},
+		{"custom", "cannot establish on its own", "similarity to settled work products, with recency decay"},
+		{"hearsay", "cannot establish; may only prompt a question", "a summary of a source not in the record"},
+	} {
+		rows = append(rows, PolicyRow{Layer: "what each evidence class may do", Item: class.name, Says: class.weight, Source: class.source})
+	}
+	return rows
+}
+
+// MergeState reads the auto-merge policy artifact. No file is no licence: the
+// default is fail-closed.
+func MergeState(root string) (enabled bool, licence string, by string) {
+	raw, err := os.ReadFile(filepath.Join(root, ".facty", "auto-merge.json"))
+	if err != nil {
+		return false, "", ""
+	}
+	var policy struct {
+		Enabled bool   `json:"enabled"`
+		Licence string `json:"licence"`
+		By      string `json:"by"`
+	}
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return false, "", ""
+	}
+	return policy.Enabled, policy.Licence, policy.By
+}
+
+// PolicyPage renders the policy screen.
+func PolicyPage(root string, o *ontology.Ontology) string {
+	var out strings.Builder
+	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — policy</title>\n<h1>Policy</h1>\n")
+	fmt.Fprintf(&out, "<p>Read from <code>%s</code>. Nothing here decides anything.</p>\n", escape(root))
+	out.WriteString("<table>\n<tr><th>layer</th><th>what</th><th>says</th><th>read from</th></tr>\n")
+	for _, row := range PolicyRows(root, o) {
+		fmt.Fprintf(&out, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
+			escape(row.Layer), escape(row.Item), escape(row.Says), escape(row.Source))
+	}
+	out.WriteString("</table>\n")
+	return out.String()
+}
+
 // Handler is the application as an http.Handler, so a test can drive it without
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
@@ -278,6 +369,13 @@ func Handler(root string) (http.Handler, error) {
 			Bare: func(route *routing.Router, cfg *config.Config) {
 				route.Get("/", func(r *web.Request) *web.Response {
 					return web.HTML(Page(Rows(root)))
+				})
+				route.Get("/policy", func(r *web.Request) *web.Response {
+					o, ok := OntologyAt(root)
+					if !ok {
+						o = &ontology.Ontology{}
+					}
+					return web.HTML(PolicyPage(root, o))
 				})
 				route.Get("/bundles", func(r *web.Request) *web.Response {
 					return web.HTML(BundlesPage(Bundles(root)))

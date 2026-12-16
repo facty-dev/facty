@@ -153,3 +153,53 @@ func TestTheBundleCatalogVerifiesEveryPack(t *testing.T) {
 		t.Fatalf("the catalog has %d rows, want 9", len(rows))
 	}
 }
+
+// The policy screen says what this system may do here and who said so. With no
+// auto-merge file it says merging is fail-closed, and no pack may license a
+// merge.
+func TestThePolicyPageReadsEveryLayer(t *testing.T) {
+	handler, err := Handler(root())
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request(http.MethodGet, "/policy"))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the page answered %d", recorder.Code)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{
+		"what a finding obliges", "which verbs a pack may license",
+		"whether this repository merges", "what each evidence class may do",
+		"no pack may license it", "no file, so no licence", "may establish, may not eliminate",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the policy page is missing %q", want)
+		}
+	}
+}
+
+// A stated disposition is read from the document; `hard` is refused whoever
+// states it, because a falsified invariant is not a risk appetite.
+func TestAStatedDispositionIsReadAndHardCannotBeMoved(t *testing.T) {
+	o := &ontologyDoc{Dispositions: map[string]string{"soft": "nothing", "hard": "comment"}}
+	rows := PolicyRows(root(), o)
+	sawSoft, sawHard := false, false
+	for _, row := range rows {
+		if row.Layer != "what a finding obliges" {
+			continue
+		}
+		if row.Item == "soft" && row.Says == "nothing" && strings.Contains(row.Source, "stated in") {
+			sawSoft = true
+		}
+		if row.Item == "hard" {
+			sawHard = row.Says == "withhold" && strings.Contains(row.Source, "refused")
+		}
+	}
+	if !sawSoft {
+		t.Error("a stated soft disposition was not read from the document")
+	}
+	if !sawHard {
+		t.Error("`hard` was moved")
+	}
+}

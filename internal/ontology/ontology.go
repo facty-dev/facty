@@ -49,6 +49,25 @@ type Ontology struct {
 	Config  ConfigTree `json:"config"`
 	Other   []string   `json:"other,omitempty"`
 	Build   Build      `json:"build,omitempty"`
+	// Dispositions is what this repository has decided a finding of each kind
+	// obliges: note/soft/richness mapped to nothing, comment, ask or withhold.
+	// Empty is the documented default, not a missing decision, and `hard`
+	// cannot be moved — a falsified invariant is not a risk appetite.
+	Dispositions map[string]string `json:"dispositions,omitempty"`
+}
+
+// DefaultDisposition is what a finding of each kind obliges when the document
+// states nothing.
+func DefaultDisposition(kind string) string {
+	switch kind {
+	case "hard":
+		return "withhold"
+	case "richness":
+		return "ask"
+	case "soft":
+		return "comment"
+	}
+	return "nothing"
 }
 
 // Load reads a document from disk.
