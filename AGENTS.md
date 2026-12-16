@@ -1,5 +1,46 @@
 # AGENTS.md — Facty
 
+> ## Update — 2026-12-16: the implementation is Go
+>
+> The Rust workspace this file describes was deleted on 2026-12-16 (see
+> [docs/PORT-TO-GO.md](docs/PORT-TO-GO.md), stage 9). There is one implementation
+> and it is a Go module at the repository root: `facty.dev/facty`.
+>
+> | What | Where it is now |
+> |---|---|
+> | the artifact model | `internal/model` |
+> | the deterministic engine | `internal/engine` — chain, prune, rank, verdict |
+> | the judgement document | `internal/judgment` + `internal/reasons` |
+> | the review gate | `internal/gate` (+ `internal/rules` over `internal/index`) |
+> | the one model client | `internal/sense` |
+> | the intent tree's operations | `internal/strategy` |
+> | the dashboard | `serve/` on `go.laravel.com`, with a Halogen panel at `/admin` |
+> | the binaries | `cmd/facty` (the CLI), `cmd/facty-serve` (the dashboard), `cmd/facty-dev` (tasks) |
+>
+> Build and run:
+>
+> ```bash
+> go build -o bin/ ./cmd/...       # facty, facty-serve, facty-dev
+> ./bin/facty selftest --bundles bundles
+> ./bin/facty gate tests/gate-corpus/02-hollow-test \
+>     --ontology .facty/ontologies/facty-dev-facty.corpus.json \
+>     --cache tests/gate-corpus/.cache-rs
+> ./bin/facty index --root .       # the code index: files, spans, imports, tests
+> go run ./cmd/facty-dev lint      # gofmt, go vet, golangci-lint when installed
+> go test ./...                    # every package
+> ```
+>
+> `cargo`, `cargo xtask`, `pmat` and `rust-toolchain.toml` are gone with the
+> crates. The dashboard needs a database and a key the first time:
+> `APP_ENV=local ./bin/facty-serve migrate`, `key:generate`, `db:seed
+> ProjectIntentTree`, then `make:halogen-user`.
+>
+> **Where this file still says Rust, this block is what holds.** The domain
+> rules — the engine owns the verdict, a judgement is claims and falsifiers,
+> time is data, the projection is derived — did not move with the language, and
+> the sections below remain the place they are stated. What did move is every
+> command, path and tool name.
+
 Instructions for AI agents working in this repo. Read the
 [README.md](README.md) for the ELI5 pitch and
 [ADR-0003](docs/adr/0003-detective-dss-neurosymbolic-core.md) for the

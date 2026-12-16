@@ -452,14 +452,16 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | 6 the gate | built | `internal/gate`: all six corpus cases replay their frozen verdict |
 | 7 the surfaces | partly built | `facty gate`, `selftest`, `ops`, `mcp`, `hook`; the other fourteen operations are not ported |
 | 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, bundles, policy, shell; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
-| 9 the flip | not started | `crates/` and the Rust toolchain are still in the tree |
+| 9 the flip | built | `crates/`, `Cargo.*`, `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are deleted; the ontology, the wrapper and the workflows speak Go |
 | CI | partly built | `.github/workflows/go.yml` runs gofmt, vet, build, test and the binary; the Rust workflows still run beside it |
 
 What is **not** here yet, in the order it is worth doing:
 
-1. **The flip.** `crates/`, `Cargo.toml`, `rust-toolchain.toml`, `xtask`, the
-   workflows that build Rust, `scripts/*.sh`. `./facty` already prefers
-   `bin/facty`; once the crates go, the wrapper's Rust branches go with them.
+1. ~~The flip.~~ **Done.** `crates/`, `Cargo.toml`, `Cargo.lock`,
+   `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are gone; the
+   ontology claims Go alone (`internal/**`, `cmd/**`, `serve/**`, `**/*_test.go`,
+   `go test`), and `./facty` has one candidate. AGENTS.md and README.md carry a
+   dated Update block: their domain sections still apply, their commands do not.
 2. ~~Writes through the tree's operations.~~ **Built.** Each Halogen resource
    creates through `CreateRecordFunc`: `internal/strategy` applies the tree's
    validations, saves `strategy/tree.json`, and the seeder re-projects. Edits

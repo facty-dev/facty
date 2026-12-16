@@ -1,5 +1,10 @@
 # Facty — merge AI-written pull requests without reading them
 
+> **The implementation is Go** (one module at the repository root). The Rust
+> workspace this README was written against was deleted on 2026-12-16; see
+> [docs/PORT-TO-GO.md](docs/PORT-TO-GO.md) for what moved where and what is not
+> ported yet.
+
 *put the fact in software factory*
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
