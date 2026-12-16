@@ -9,15 +9,39 @@ package admin
 
 import (
 	"context"
+	"os"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"halogenhq.dev/halogen"
 	"halogenhq.dev/halogen/form"
 	"halogenhq.dev/halogen/react"
 	"halogenhq.dev/halogen/table"
 
+	"facty.dev/facty/internal/strategy"
 	"facty.dev/facty/serve/models"
+	"facty.dev/facty/serve/seeders"
 )
+
+// root is the checkout whose tree the panel writes: FACTY_ROOT, or here.
+func root() string {
+	if value := os.Getenv("FACTY_ROOT"); value != "" {
+		return value
+	}
+	return "."
+}
+
+// projected is the sentence every locked form carries: the row is a projection
+// and nothing writes one by hand (ADR-0025).
+func locked(context.Context, *models.Goal) (string, error)           { return projectionReason, nil }
+func lockedOpp(context.Context, *models.Opportunity) (string, error) { return projectionReason, nil }
+func lockedSol(context.Context, *models.Solution) (string, error)    { return projectionReason, nil }
+func lockedExp(context.Context, *models.Experiment) (string, error)  { return projectionReason, nil }
+func lockedEv(context.Context, *models.Evidence) (string, error)     { return projectionReason, nil }
+
+const projectionReason = "this row is a projection of strategy/tree.json: the tree is the record, " +
+	"and its operations are what change it. A new node is created here; changes to an existing " +
+	"one go through the operation that owns them."
 
 // everyone allows every user whom the panel admits. There is no team tier yet,
 // so admission is the whole of the policy and the panel's own access check is
@@ -56,6 +80,28 @@ func Goals() *halogen.Resource[models.Goal, models.User] {
 				table.NewTextColumn(&g.Status),
 			)
 		}).
+		CreateRecordFunc(func(ctx context.Context, record *models.Goal) (*models.Goal, error) {
+			tree, err := strategy.Load(root())
+			if err != nil {
+				return nil, err
+			}
+			id, err := tree.SetGoal(record.Statement, record.Measure, record.Horizon)
+			if err != nil {
+				return nil, err
+			}
+			if err := tree.Save(root()); err != nil {
+				return nil, err
+			}
+			if err := seeders.ProjectIntentTree(ctx); err != nil {
+				return nil, err
+			}
+			row, err := db.SelectOne[models.Goal](ctx, "SELECT * FROM strategy_goals WHERE key = ?", id)
+			if err != nil {
+				return nil, err
+			}
+			return &row, nil
+		}).
+		FormLockedFunc(locked).
 		Policy(open[models.Goal]())
 }
 
@@ -77,6 +123,28 @@ func Opportunities() *halogen.Resource[models.Opportunity, models.User] {
 				table.NewTextColumn(&o.Status),
 			)
 		}).
+		CreateRecordFunc(func(ctx context.Context, record *models.Opportunity) (*models.Opportunity, error) {
+			tree, err := strategy.Load(root())
+			if err != nil {
+				return nil, err
+			}
+			id, err := tree.AddOpportunity(record.Statement, "", record.Status)
+			if err != nil {
+				return nil, err
+			}
+			if err := tree.Save(root()); err != nil {
+				return nil, err
+			}
+			if err := seeders.ProjectIntentTree(ctx); err != nil {
+				return nil, err
+			}
+			row, err := db.SelectOne[models.Opportunity](ctx, "SELECT * FROM strategy_opportunities WHERE key = ?", id)
+			if err != nil {
+				return nil, err
+			}
+			return &row, nil
+		}).
+		FormLockedFunc(lockedOpp).
 		Policy(open[models.Opportunity]())
 }
 
@@ -101,6 +169,28 @@ func Solutions() *halogen.Resource[models.Solution, models.User] {
 				table.NewTextColumn(&s.Status),
 			)
 		}).
+		CreateRecordFunc(func(ctx context.Context, record *models.Solution) (*models.Solution, error) {
+			tree, err := strategy.Load(root())
+			if err != nil {
+				return nil, err
+			}
+			id, err := tree.AddSolution(record.Opportunity, record.Statement, record.Bet)
+			if err != nil {
+				return nil, err
+			}
+			if err := tree.Save(root()); err != nil {
+				return nil, err
+			}
+			if err := seeders.ProjectIntentTree(ctx); err != nil {
+				return nil, err
+			}
+			row, err := db.SelectOne[models.Solution](ctx, "SELECT * FROM strategy_solutions WHERE key = ?", id)
+			if err != nil {
+				return nil, err
+			}
+			return &row, nil
+		}).
+		FormLockedFunc(lockedSol).
 		Policy(open[models.Solution]())
 }
 
@@ -129,6 +219,28 @@ func Experiments() *halogen.Resource[models.Experiment, models.User] {
 				table.NewTextColumn(&e.Status),
 			)
 		}).
+		CreateRecordFunc(func(ctx context.Context, record *models.Experiment) (*models.Experiment, error) {
+			tree, err := strategy.Load(root())
+			if err != nil {
+				return nil, err
+			}
+			id, err := tree.AddExperiment(record.Solution, record.Statement, record.Journey, record.Measure, "operator", 0)
+			if err != nil {
+				return nil, err
+			}
+			if err := tree.Save(root()); err != nil {
+				return nil, err
+			}
+			if err := seeders.ProjectIntentTree(ctx); err != nil {
+				return nil, err
+			}
+			row, err := db.SelectOne[models.Experiment](ctx, "SELECT * FROM strategy_experiments WHERE key = ?", id)
+			if err != nil {
+				return nil, err
+			}
+			return &row, nil
+		}).
+		FormLockedFunc(lockedExp).
 		Policy(open[models.Experiment]())
 }
 
@@ -151,6 +263,27 @@ func Evidence() *halogen.Resource[models.Evidence, models.User] {
 				table.NewTextColumn(&e.Reference).Searchable(),
 			)
 		}).
+		CreateRecordFunc(func(ctx context.Context, record *models.Evidence) (*models.Evidence, error) {
+			tree, err := strategy.Load(root())
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tree.AttachEvidence(record.Node, record.Kind, record.Reference, record.Note); err != nil {
+				return nil, err
+			}
+			if err := tree.Save(root()); err != nil {
+				return nil, err
+			}
+			if err := seeders.ProjectIntentTree(ctx); err != nil {
+				return nil, err
+			}
+			row, err := db.SelectOne[models.Evidence](ctx, "SELECT * FROM strategy_evidence WHERE reference = ? LIMIT 1", record.Reference)
+			if err != nil {
+				return nil, err
+			}
+			return &row, nil
+		}).
+		FormLockedFunc(lockedEv).
 		Policy(open[models.Evidence]())
 }
 
