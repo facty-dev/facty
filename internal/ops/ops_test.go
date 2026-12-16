@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,5 +65,25 @@ func TestTheRegistryIsWellFormed(t *testing.T) {
 		if op.MCP && strings.Contains(op.Name, "merge") {
 			t.Errorf("%s may be called by a model", op.Name)
 		}
+	}
+}
+
+// The inbox is a sentence when nothing waits and the question when one does.
+func TestTheInboxSaysWhatIsWaiting(t *testing.T) {
+	empty := t.TempDir()
+	if got := InboxText(empty); !strings.Contains(got, "nothing is waiting") {
+		t.Fatalf("an empty inbox says %q", got)
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".facty", "questions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	question := `{"id":"q1","slot":"noticeDate","text":"When did you notify?","status":"open"}`
+	if err := os.WriteFile(filepath.Join(dir, ".facty", "questions", "q1.json"), []byte(question), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := InboxText(dir)
+	if !strings.Contains(got, "q1") || !strings.Contains(got, "When did you notify?") {
+		t.Fatalf("the inbox says %q", got)
 	}
 }

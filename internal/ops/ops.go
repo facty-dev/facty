@@ -156,6 +156,22 @@ var Registry = []Op{
 		}),
 	},
 	{
+		Name:    "inbox",
+		CLI:     []string{"inbox"},
+		Summary: "List the questions waiting on a person, from .facty/questions.",
+		Params: []Param{
+			{Name: "root", Description: "the checkout to read", Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			root := text(args, "root")
+			if root == "" {
+				root = "."
+			}
+			return InboxText(root), nil
+		},
+	},
+	{
 		Name:    "keys_init",
 		CLI:     []string{"keys", "init"},
 		Summary: "Make an Ed25519 keypair in the key store and print its fingerprint.",
@@ -329,6 +345,42 @@ func ExplainText(raw []byte) (string, error) {
 		return "", fmt.Errorf("the file is not a decision document: %w", err)
 	}
 	return judgment.RenderPlain(&decision), nil
+}
+
+// InboxText lists the questions waiting on a person, from .facty/questions.
+func InboxText(root string) string {
+	entries, err := os.ReadDir(filepath.Join(root, ".facty", "questions"))
+	if err != nil {
+		return "nothing is waiting: no question needs a person\n"
+	}
+	var lines []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root, ".facty", "questions", entry.Name()))
+		if err != nil {
+			continue
+		}
+		var question struct {
+			ID     string `json:"id"`
+			Slot   string `json:"slot"`
+			Status string `json:"status"`
+			Text   string `json:"text"`
+		}
+		if err := json.Unmarshal(raw, &question); err != nil {
+			continue
+		}
+		if question.Status == "" {
+			question.Status = "open"
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s", question.ID, question.Slot, question.Status, question.Text))
+	}
+	sort.Strings(lines)
+	if len(lines) == 0 {
+		return "nothing is waiting: no question needs a person\n"
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // treeWrite is one operating on the tree: load the document, call the
