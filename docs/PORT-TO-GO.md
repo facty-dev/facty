@@ -427,7 +427,9 @@ worth preserving.
 
 ## As built — where the port stands
 
-Nineteen commits on `feat/go-port`, from `6ab6a5f` (stage 0) to `a06515a`.
+Twenty-two commits on `feat/go-port`, from `6ab6a5f` (stage 0) to `e7488f6`
+(CI): the reasoning layer, the gate, the model client, the surfaces that exist,
+three dashboard screens, and a Go workflow that runs beside the Rust one.
 `go test ./...` is green across thirteen packages and `go vet` is clean.
 
 | Stage | State | Evidence |
@@ -442,6 +444,7 @@ Nineteen commits on `feat/go-port`, from `6ab6a5f` (stage 0) to `a06515a`.
 | 7 the surfaces | partly built | `facty gate`, `selftest`, `ops`, `mcp`, `hook`; the other fourteen operations are not ported |
 | 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology; no Postgres projection, no inbox or strategy screens |
 | 9 the flip | not started | `crates/` and the Rust toolchain are still in the tree |
+| CI | partly built | `.github/workflows/go.yml` runs gofmt, vet, build, test and the binary; the Rust workflows still run beside it |
 
 What is **not** here yet, in the order it is worth doing:
 
