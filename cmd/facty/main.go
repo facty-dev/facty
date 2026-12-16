@@ -205,12 +205,13 @@ func usage() error {
       in the tree, the spec it entails, and which attempt this is. Nothing is
       started and nothing is written.
 
-  facty run <EXP-id> --proposer <command> [--test <command>] [--attempts N]
+  facty run <EXP-id> --proposer <command> [--test <command>] [--attempts N] [--no-gate]
       Work the slice: a worktree on the branch facty/<EXP-id>, the brief on the
       proposer's stdin, then the repository's own test command judges the
-      attempt. A failure is handed back for the next attempt; a proposer that
-      hangs is stopped at FACTY_RUN_TIMEOUT rather than retried. The record is
-      at .facty/runs/<EXP-id>.json.
+      attempt, and the gate judges what was written. A failure is handed back
+      for the next attempt; a proposer that hangs is stopped at FACTY_RUN_TIMEOUT
+      rather than retried. --no-gate judges by the tests alone. The record is at
+      .facty/runs/<EXP-id>.json.
 
   facty version
       Say which build answered.
@@ -334,6 +335,7 @@ func runCommand(args []string) error {
 	proposer := ""
 	testCommand := ""
 	attempts := 1
+	skipGate := false
 	printPrompt := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -351,6 +353,8 @@ func runCommand(args []string) error {
 			i++
 		case "--print-prompt":
 			printPrompt = true
+		case "--no-gate":
+			skipGate = true
 		case "--proposer":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--proposer needs a command")
@@ -400,7 +404,7 @@ func runCommand(args []string) error {
 	}
 	record, err := slicerun.Run(slicerun.Options{
 		Root: rootDir, Experiment: experiment, Proposer: proposer,
-		Test: testCommand, Ontology: ontologyPath, MaxAttempts: attempts,
+		Test: testCommand, Ontology: ontologyPath, MaxAttempts: attempts, SkipGate: skipGate,
 	})
 	if err != nil {
 		return err

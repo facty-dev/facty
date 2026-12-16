@@ -41,6 +41,9 @@ type Options struct {
 	Test string
 	// Ontology is where the repository's document lives.
 	Ontology string
+	// SkipGate judges an attempt by the tests alone: a run that can afford no
+	// further reading still has the repository's own check to go by.
+	SkipGate bool
 	// MaxAttempts bounds the work. One attempt by default.
 	MaxAttempts int
 	// ProposerTimeout and TestTimeout bound one attempt.
@@ -56,6 +59,9 @@ type Record struct {
 	Attempts   int      `json:"attempts"`
 	Green      bool     `json:"green"`
 	Failures   []string `json:"failures,omitempty"`
+	// Verdict is what the gate said about the last attempt: ready, blocked or
+	// unproven. Empty when the gate was not asked.
+	Verdict string `json:"verdict,omitempty"`
 	// Stopped is why the loop ended when it did, when that was not the tests.
 	Stopped string `json:"stopped,omitempty"`
 }
@@ -86,6 +92,8 @@ func Run(opts Options) (Record, error) {
 	if findExperiment(tree, opts.Experiment) == nil {
 		return Record{}, fmt.Errorf("%s is not a slice in this tree", opts.Experiment)
 	}
+	slice := findExperiment(tree, opts.Experiment)
+	statement := slice.Statement
 	brief, err := PrintPrompt(opts.Root, opts.Experiment, opts.Ontology)
 	if err != nil {
 		return Record{}, err
@@ -120,11 +128,29 @@ func Run(opts Options) (Record, error) {
 			continue
 		}
 		verdict := runBounded(test, worktree, "", opts.TestTimeout, opts.Experiment)
-		if verdict.ok {
+		if !verdict.ok {
+			failures = append(failures, verdict.failure(attempt))
+			record.Failures = failures
+			continue
+		}
+		// The tests are the repository's own check. The gate is the second one,
+		// and it is the verdict a reviewer gets: an attempt whose tests pass but
+		// whose change is not explained is not a slice that shipped.
+		if opts.SkipGate {
 			record.Green = true
 			break
 		}
-		failures = append(failures, verdict.failure(attempt))
+		judged, err := Judge(worktree, ontologyPath(opts), statement)
+		if err != nil {
+			return record, err
+		}
+		record.Verdict = judged.Name
+		if Acceptable(judged.Name, false) {
+			record.Green = true
+			break
+		}
+		failures = append(failures,
+			fmt.Sprintf("attempt %d: %s", attempt, JudgeText(judged)))
 		record.Failures = failures
 	}
 	record.Stopped = stopReason(record)
@@ -290,6 +316,14 @@ func saveRecord(root string, record Record) error {
 	}
 	path := filepath.Join(dir, record.Experiment+".json")
 	return os.WriteFile(path, append(raw, '\n'), 0o644)
+}
+
+// ontologyPath is the repository's document, named once.
+func ontologyPath(opts Options) string {
+	if opts.Ontology != "" {
+		return opts.Ontology
+	}
+	return filepath.Join(opts.Root, ".facty", "ontology.json")
 }
 
 // loadTree reads the intent tree.

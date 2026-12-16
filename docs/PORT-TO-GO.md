@@ -470,10 +470,13 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | the run loop | built | `facty run <EXP-id> --proposer <command>`: a worktree on the
   branch `facty/<EXP-id>` (`.facty/worktrees/run-<EXP-id>`), the brief on the
   proposer's stdin with `FACTY_SLICE` set, the repository's own test command to
-  judge the attempt, the failure handed back for the next attempt, a deadline per
-  attempt that kills the process group (`FACTY_RUN_TIMEOUT`,
-  `FACTY_TEST_TIMEOUT`), and a record at `.facty/runs/<EXP-id>.json`. A proposer
-  that hangs fails the attempt instead of being counted as one |
+  judge the attempt, **then the gate's verdict over the diff** (the worktree's
+  changes as a case directory, the index's findings cited; a claim nobody evaluated
+  is `unproven`, a pass only when the loop could not have read the description),
+  the failure handed back for the next attempt, a deadline per attempt that kills
+  the process group (`FACTY_RUN_TIMEOUT`, `FACTY_TEST_TIMEOUT`), and a record at
+  `.facty/runs/<EXP-id>.json`. A proposer that hangs fails the attempt instead of
+  being counted as one. `--no-gate` judges by the tests alone |
 
 What is **not** here yet, in the order it is worth doing:
 
