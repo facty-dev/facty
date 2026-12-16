@@ -460,12 +460,12 @@ What is **not** here yet, in the order it is worth doing:
 1. **The flip.** `crates/`, `Cargo.toml`, `rust-toolchain.toml`, `xtask`, the
    workflows that build Rust, `scripts/*.sh`. `./facty` already prefers
    `bin/facty`; once the crates go, the wrapper's Rust branches go with them.
-2. **Writes through the tree's operations.** The panel's forms write rows
-   today. ADR-0025 says the projection is derived and nothing writes a row by
-   hand, so each create/update must call the tree operation (goal-create,
-   opportunity-create, solution-create, experiment-create, evidence-attach) and
-   the seeder re-projects afterwards. The read screens still read artifacts
-   directly; the projection is SQLite for local use, Postgres when it lands.
+2. ~~Writes through the tree's operations.~~ **Built.** Each Halogen resource
+   creates through `CreateRecordFunc`: `internal/strategy` applies the tree's
+   validations, saves `strategy/tree.json`, and the seeder re-projects. Edits
+   lock with a sentence saying why. What is left here is **deletion and
+   editing** of an existing node: both go through operations the Rust side did
+   not have either. The projection is SQLite; Postgres is a later swap.
 3. **The index.** `syn` left with Rust and the Go parser replaces it: `go/ast`
    is in the standard library, so the index for a Go tree needs no dependency.
    Nothing in `internal/` reads a symbol yet.
