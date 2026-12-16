@@ -519,7 +519,20 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`why` as a name** — `explain` already renders the same judgment document.
-2. **A live forge** — every GitHub path is proved against a test server and a
+1. **The OST reads a harness asks for** — the Rust registry served `ost_tree`
+   (the whole tree), `ost_slice` (why a slice exists: outcome, problems, bet,
+   signal, stage), `ost_experiment_evaluate` (read a slice's pass signal and
+   record met, missed or inconclusive) and `ost_propose_slices` (the model
+   proposes, the tree judges). None of the four is in the Go registry; the CLI
+   covers the same ground by hand (`facty strategy spec`, `facty interview`),
+   and `internal/run` reads the lineage, but a harness calling the tools by
+   name gets a refusal today.
+2. **`why` and `diagnose`** — `explain` renders a decision document; the Rust
+   pair read a case (pack + facts) and rendered the reasoning. Porting them
+   means a `why` over `internal/engine`'s own output.
+3. **`observe` and drift** — the reading that says a tree has moved away from
+   its document since it was induced. `internal/ontology` has the document and
+   `Induce` the reading; the comparison is not built.
+4. **A live forge** — every GitHub path is proved against a test server and a
    fake forge; none of it has been driven against api.github.com from here (no
    network in this sandbox), so the first live run is the one to watch.
