@@ -222,6 +222,79 @@ func (t *Tree) AddExperiment(solution, statement, journey, measure, source strin
 	return id, nil
 }
 
+// SetStatus records where a node stands. A node that was in force and no longer
+// is stays in the tree: a verdict that relied on it must still be able to
+// explain itself, so retiring is a status and never a removal.
+func (t *Tree) SetStatus(node, status string) error {
+	if strings.TrimSpace(status) == "" {
+		return fmt.Errorf("a status says where the node stands; an empty one says nothing")
+	}
+	if !t.hasNode(node) {
+		return fmt.Errorf("%s is not a node in this tree", node)
+	}
+	changed := false
+	for i := range t.Opportunities {
+		if t.Opportunities[i].ID == node {
+			t.Opportunities[i].Status = status
+			changed = true
+		}
+	}
+	for i := range t.Solutions {
+		if t.Solutions[i].ID == node {
+			t.Solutions[i].Status = status
+			changed = true
+		}
+	}
+	for i := range t.Experiments {
+		if t.Experiments[i].ID == node {
+			t.Experiments[i].Status = status
+			changed = true
+		}
+	}
+	if node == t.Goal.ID {
+		t.Goal.Status = status
+		changed = true
+	}
+	if !changed {
+		return fmt.Errorf("%s is not a node in this tree", node)
+	}
+	return nil
+}
+
+// SetStatement states a node in other words. It is not a new decision: the id,
+// the parent and everything the node is evidence for stay where they are.
+func (t *Tree) SetStatement(node, statement string) error {
+	if strings.TrimSpace(statement) == "" {
+		return fmt.Errorf("a node needs a statement; an empty one says nothing")
+	}
+	if !t.hasNode(node) {
+		return fmt.Errorf("%s is not a node in this tree", node)
+	}
+	for i := range t.Opportunities {
+		if t.Opportunities[i].ID == node {
+			t.Opportunities[i].Statement = strings.TrimSpace(statement)
+			return nil
+		}
+	}
+	for i := range t.Solutions {
+		if t.Solutions[i].ID == node {
+			t.Solutions[i].Statement = strings.TrimSpace(statement)
+			return nil
+		}
+	}
+	for i := range t.Experiments {
+		if t.Experiments[i].ID == node {
+			t.Experiments[i].Statement = strings.TrimSpace(statement)
+			return nil
+		}
+	}
+	if node == t.Goal.ID {
+		t.Goal.Statement = strings.TrimSpace(statement)
+		return nil
+	}
+	return fmt.Errorf("%s is not a node in this tree", node)
+}
+
 // AttachEvidence records what was seen, on a node that has to exist.
 func (t *Tree) AttachEvidence(node, kind, reference, note string) (string, error) {
 	if !t.hasNode(node) {

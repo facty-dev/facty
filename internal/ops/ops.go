@@ -154,6 +154,35 @@ var Registry = []Op{
 			return tree.AttachEvidence(text(args, "node"), text(args, "kind"), text(args, "reference"), text(args, "note"))
 		}),
 	},
+	{
+		Name:    "ost_node_update",
+		CLI:     []string{"strategy", "node-update"},
+		Summary: "Restate a node, or record where it stands. A retired node stays in the tree.",
+		Params: []Param{
+			{Name: "node", Description: "the node, such as OPP-8", Required: true, Kind: "string"},
+			{Name: "statement", Description: "the node in other words", Kind: "string"},
+			{Name: "status", Description: "where it stands: supported, validated, retired", Kind: "string"},
+		},
+		MCP: false, // intent enters from a person
+		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
+			node := text(args, "node")
+			statement, status := text(args, "statement"), text(args, "status")
+			if statement == "" && status == "" {
+				return "", fmt.Errorf("node-update needs a statement, a status, or both")
+			}
+			if statement != "" {
+				if err := tree.SetStatement(node, statement); err != nil {
+					return "", err
+				}
+			}
+			if status != "" {
+				if err := tree.SetStatus(node, status); err != nil {
+					return "", err
+				}
+			}
+			return node + " updated", nil
+		}),
+	},
 }
 
 // CasesRow is one signed pack as the catalog shows it: what it is and whether

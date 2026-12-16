@@ -110,3 +110,49 @@ func TestASliceNeedsAMeasure(t *testing.T) {
 		t.Fatalf("the new slice took %s, want EXP-9", id)
 	}
 }
+
+// Retiring a node records the status and keeps the node: a verdict that relied
+// on it must still be able to explain itself.
+func TestRetiringANodeKeepsIt(t *testing.T) {
+	root := copyTree(t)
+	tree, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(tree.Opportunities)
+	if err := tree.SetStatus("OPP-1", "retired"); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+	if len(tree.Opportunities) != before {
+		t.Fatal("retiring removed the node")
+	}
+	if tree.Opportunities[0].Status != "retired" {
+		t.Fatalf("OPP-1 stands at %q", tree.Opportunities[0].Status)
+	}
+	if err := tree.SetStatus("OPP-999", "retired"); err == nil {
+		t.Fatal("a node that does not exist was given a status")
+	}
+	if err := tree.SetStatus("OPP-1", " "); err == nil {
+		t.Fatal("an empty status was accepted")
+	}
+}
+
+// A statement can be restated, and an empty one is refused: it says nothing.
+func TestAStatementCanBeRestated(t *testing.T) {
+	tree, err := Load(copyTree(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tree.SetStatement("SOL-1", "the bet, said in different words"); err != nil {
+		t.Fatalf("restate: %v", err)
+	}
+	if tree.Solutions[0].Statement != "the bet, said in different words" {
+		t.Fatalf("the solution reads %q", tree.Solutions[0].Statement)
+	}
+	if err := tree.SetStatement("SOL-1", "  "); err == nil {
+		t.Fatal("an empty statement was accepted")
+	}
+	if err := tree.SetStatement("SOL-999", "x"); err == nil {
+		t.Fatal("a node that does not exist was restated")
+	}
+}
