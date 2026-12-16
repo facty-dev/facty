@@ -154,6 +154,15 @@ vendor it, and re-read the docs there, because the module's public API may move
 between commits. ADR-0020 is what keeps that reversible: the ops registry is
 the contract, and the UI is not.
 
+**Decided (PO, 2026-12-16): adopt it for the dashboard.** The module is pinned
+by pseudo-version (`v0.0.0-20261216010357-485c130db611`), the proxy still lists
+no tags, and the docs' warning stands: any commit may change public APIs. The
+CRUD screens are for the OST the tree holds today — goal (1), opportunities
+(23), solutions (2), experiments (8), and evidence attached to nodes — with
+writes routed to the tree operations rather than to a projection row, because
+the tree is one committed document whose invariants are between nodes (ADR-0025
+says nothing writes a projection row by hand).
+
 The CLI row is worth stating as a design decision. Today `clap` declares 31
 subcommands and `ops.rs` declares 16 operations, which is the same operation
 declared twice. In Go the registry is the only table: `os.Args` is matched
