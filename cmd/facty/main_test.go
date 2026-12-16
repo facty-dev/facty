@@ -83,6 +83,41 @@ func TestSelftestReplaysEverySignedPack(t *testing.T) {
 	}
 }
 
+// Adopt reads a checkout from the command line and leaves the document the
+// gate loads beside the report a maintainer reads.
+func TestAdoptWritesTheDocumentAndTheReport(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "internal", "one.go")
+	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(source, []byte("package internal\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	test := filepath.Join(dir, "internal", "one_test.go")
+	if err := os.WriteFile(test, []byte("package internal\n"), 0o644); err != nil {
+		t.Fatalf("write test: %v", err)
+	}
+	out := runCaptured(t, "adopt", dir)
+	if !strings.Contains(out, "adopted "+dir) {
+		t.Fatalf("adopt printed %q", out)
+	}
+	if !strings.Contains(out, "adopt-report.md") {
+		t.Fatalf("adopt did not name the report: %q", out)
+	}
+	document, err := os.ReadFile(filepath.Join(dir, ".facty", "ontology.json"))
+	if err != nil {
+		t.Fatalf("no document: %v", err)
+	}
+	if !strings.Contains(string(document), `"path_pattern": "{internal/**}"`) &&
+		!strings.Contains(string(document), `"path_pattern": "internal/**"`) {
+		t.Fatalf("the document does not name the source tree:\n%s", document)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".facty", "adopt-report.md")); err != nil {
+		t.Fatalf("no report: %v", err)
+	}
+}
+
 func TestVersionAndHelpAnswer(t *testing.T) {
 	if got := strings.TrimSpace(runCaptured(t, "version")); got != version {
 		t.Fatalf("version printed %q", got)

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"facty.dev/facty/internal/adopt"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/keys"
@@ -50,6 +51,28 @@ func (o Op) Spends() bool { return o.spends }
 
 // Registry is the table. One entry today; the surface is written for the set.
 var Registry = []Op{
+	{
+		Name:    "adopt",
+		CLI:     []string{"adopt"},
+		Summary: "Induce an ontology from a checkout and write the report a maintainer reads.",
+		Params: []Param{
+			{Name: "checkout", Description: "the checkout to read", Required: true, Kind: "string"},
+		},
+		MCP: false, // adoption is a person's decision, and it writes into their checkout
+		Run: func(args map[string]any) (string, error) {
+			checkout := text(args, "checkout")
+			induced, err := ontology.Induce(checkout)
+			if err != nil {
+				return "", err
+			}
+			adopted := adopt.Adopted{Dir: checkout, Ontology: induced}
+			report, err := adopt.Write(adopted, checkout)
+			if err != nil {
+				return "", err
+			}
+			return adopted.Summary() + "\nreport: " + report, nil
+		},
+	},
 	{
 		Name:    "gate",
 		CLI:     []string{"gate"},

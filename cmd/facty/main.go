@@ -147,6 +147,11 @@ func usage() error {
       The operation registry: every operation, its CLI path, whether a model may
       call it, and whether it may spend.
 
+  facty adopt <checkout>
+      Read a checkout and propose the document that says where its source, tests
+      and config live. Writes .facty/ontology.json and the report a maintainer
+      reads; it is a reading until a person edits it.
+
   facty mcp
       Serve the model-callable operations on stdio. tools/list and tools/call
       are the registry's, and a call that may spend is capped per session.

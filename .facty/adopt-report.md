@@ -4,28 +4,35 @@ Repository: `.`
 
 ## What facty found
 
-- source: `{.agents/**,crates/**}`
-- language: rust
-- tests: `crates/**/tests/**`
+- source: `{.agents/**,cmd/**,internal/**,serve/**}`
+- language: go
+- tests: `**/*_test.go`
+- what a test that can fail says: `t.Errorf`, `t.Fatalf`, `t.Fatal`, `.Error(`, `expect(`, `toBe(`, `toEqual(`, `toContain(`, `===`, `!==`
+- runner: go test
+- other trees it knows: `scripts/**`
 
-## How the gate did on this repo's merged pull requests
+## What this reading does not know
 
-No calibration was run. Pass `--remote owner/repo` to measure the gate against the repository's merged history; that number is what makes enabling merging defensible.
+Nothing is missing from the document and nothing in it contradicts itself. That is soundness, not omniscience: habits and exemptions come from merge history, and this reading has not looked at any.
 
 ## What to do next
 
-1. Watch it without letting it merge:
+1. Read `.facty/ontology.json` and edit anything the reading got wrong. It is a reading until a person accepts it, and the file is where accepting it happens. `.facty/` is ignored by git, so the file has to be added by hand:
 
    ```
-   facty gate-pr <owner/repo> <number> --ontology ./.facty/ontology.json --cache ./.facty/claims --comment
+   git add -f .facty/ontology.json
    ```
 
-2. Leave it in that mode long enough to see the comments on real work. The gate writes `decision.json` beside the evidence it read, so any verdict can be replayed with `facty explain`.
-
-3. When you trust it, opt in:
+2. Judge a changeset against it, before any pull request is opened:
 
    ```
-   echo '{"enabled": true}' > ./.facty/auto-merge.json
+   facty gate <case-dir> --ontology .facty/ontology.json
    ```
 
-4. To stop merging at any time, delete that file or set `enabled` to false. Nothing else needs to change.
+3. Merging stays off. Turning it on is a file, written by the person who decides:
+
+   ```
+   echo '{"enabled": true, "by": "<you>"}' > .facty/auto-merge.json
+   ```
+
+   No file means no licence. Turning it off again is deleting that file.
