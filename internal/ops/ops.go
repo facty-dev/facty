@@ -10,6 +10,7 @@ package ops
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +21,14 @@ import (
 	"time"
 
 	"facty.dev/facty/internal/adopt"
+	"facty.dev/facty/internal/forge"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/interview"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/keys"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/pack"
+	"facty.dev/facty/internal/prgate"
 	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/senses"
@@ -137,6 +140,7 @@ var Registry = []Op{
 		Summary: "Induce an ontology from a checkout and write the report a maintainer reads.",
 		Params: []Param{
 			{Name: "checkout", Description: "the checkout to read", Required: true, Kind: "string"},
+			{Name: "remote", Description: "owner/repo: also measure the gate against its merged pull requests", Kind: "string"},
 		},
 		MCP: false, // adoption is a person's decision, and it writes into their checkout
 		Run: func(args map[string]any) (string, error) {
@@ -146,6 +150,16 @@ var Registry = []Op{
 				return "", err
 			}
 			adopted := adopt.Adopted{Dir: checkout, Ontology: induced}
+			if remote := text(args, "remote"); remote != "" {
+				calibration, err := calibrate(ctx(), remote, induced)
+				if err != nil {
+					return "", err
+				}
+				adopted.Calibration = &calibration
+				if _, err := prgate.SaveCalibration(prgate.CalibrationPath(checkout), calibration); err != nil {
+					return "", err
+				}
+			}
 			report, err := adopt.Write(adopted, checkout)
 			if err != nil {
 				return "", err
@@ -649,6 +663,22 @@ func text(args map[string]any, key string) string {
 		return value
 	}
 	return ""
+}
+
+// ctx is the context an operation runs under: a CLI has no request to cancel.
+func ctx() context.Context { return context.Background() }
+
+// calibrate measures the gate against a repository's merged pull requests. The
+// forge base may be a test's server, which is what FACTY_FORGE_BASE is for.
+func calibrate(c context.Context, remote string, onto *ontology.Ontology) (prgate.Calibration, error) {
+	client, err := forge.FromEnv()
+	if err != nil {
+		return prgate.Calibration{}, err
+	}
+	if base := os.Getenv("FACTY_FORGE_BASE"); base != "" {
+		client.Base = base
+	}
+	return prgate.Calibrate(c, client, remote, 20, onto, prgate.Options{})
 }
 
 // root is the checkout an operation reads, `.` when nobody names one.

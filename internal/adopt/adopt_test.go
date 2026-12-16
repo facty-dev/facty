@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/prgate"
 )
 
 func reading() *ontology.Ontology {
@@ -85,5 +86,37 @@ func TestOutputsLandOnDiskAndAreStable(t *testing.T) {
 	}
 	if len(onto.Problems()) != 0 {
 		t.Errorf("a sound reading has problems: %v", onto.Problems())
+	}
+}
+
+// A calibration the caller asked for is in the report, and a false rejection
+// stops the celebration: the number is what makes enabling merging defensible.
+func TestTheReportCarriesTheCalibration(t *testing.T) {
+	adopted := Adopted{Dir: "/tmp/repo", Ontology: reading()}
+	if text := adopted.Report(); !strings.Contains(text, "No calibration was run") {
+		t.Errorf("a report with no calibration does not say so:\n%s", text)
+	}
+	if text := adopted.Summary(); !strings.Contains(text, "--remote") {
+		t.Errorf("the summary does not name how to measure it: %q", text)
+	}
+	clean := &prgate.Calibration{Repo: "o/r", Sampled: 12, Ready: 12}
+	adopted.Calibration = clean
+	text := adopted.Report()
+	for _, want := range []string{
+		"sample: 12 merged pull requests", "passed: 12", "false rejections: 0",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report is missing %q:\n%s", want, text)
+		}
+	}
+	if !strings.Contains(adopted.Summary(), "12 merged pull requests sampled") {
+		t.Errorf("the summary does not carry the numbers: %q", adopted.Summary())
+	}
+	dirty := &prgate.Calibration{Repo: "o/r", Sampled: 12, Ready: 11,
+		FalseRejections: []prgate.Rejection{{Number: 7, Why: "hollow-test"}}}
+	adopted.Calibration = dirty
+	text = adopted.Report()
+	if !strings.Contains(text, "#7: hollow-test") || !strings.Contains(text, "Do not enable merging") {
+		t.Errorf("a false rejection did not stop the celebration:\n%s", text)
 	}
 }

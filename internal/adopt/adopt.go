@@ -9,11 +9,13 @@ package adopt
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/prgate"
 )
 
 // Adopted is what a run of adopt found, before anything is written.
@@ -22,12 +24,18 @@ type Adopted struct {
 	Dir string
 	// Ontology is the induced document.
 	Ontology *ontology.Ontology
+	// Calibration is the gate measured against the repository's merged history,
+	// when the caller asked for it. Nil says nobody measured it.
+	Calibration *prgate.Calibration
 }
 
 // Summary is the one line adopt prints when it finishes.
 func (a Adopted) Summary() string {
-	return "adopted " + a.Dir + " — ontology induced. The gate has not been measured " +
-		"on this repository's pull requests: that needs the forge, which is not built in this port yet."
+	if a.Calibration != nil {
+		return "adopted " + a.Dir + " — " + a.Calibration.Headline()
+	}
+	return "adopted " + a.Dir + " — ontology induced, not yet measured: pass --remote owner/repo " +
+		"to measure the gate against merged pull requests."
 }
 
 // Report is the markdown a maintainer reads. Deterministic: the same inputs
@@ -69,6 +77,29 @@ func (a Adopted) Report() string {
 		lines = append(lines, "Nothing is missing from the document and nothing in it contradicts itself. "+
 			"That is soundness, not omniscience: habits and exemptions come from merge history, "+
 			"and this reading has not looked at any.")
+	}
+	lines = append(lines, "")
+
+	lines = append(lines, "## How the gate did on this repository's merged pull requests", "")
+	if a.Calibration == nil {
+		lines = append(lines, "No calibration was run. Pass --remote owner/repo to measure the gate "+
+			"against the repository's merged history; that number is what makes enabling merging defensible.")
+	} else {
+		lines = append(lines,
+			fmt.Sprintf("- sample: %d merged pull requests", a.Calibration.Sampled),
+			fmt.Sprintf("- passed: %d", a.Calibration.Ready),
+			fmt.Sprintf("- not proven: %d", a.Calibration.Unproven),
+			fmt.Sprintf("- false rejections: %d", len(a.Calibration.FalseRejections)),
+		)
+		for _, rejection := range a.Calibration.FalseRejections {
+			lines = append(lines, fmt.Sprintf("  - #%d: %s", rejection.Number, rejection.Why))
+		}
+		if !a.Calibration.Clean() {
+			lines = append(lines, "",
+				"A merged pull request the gate would block is a false rejection. Do not enable merging "+
+					"on this repository until that number is zero, or until the rule that fired is "+
+					"narrowed and the calibration re-run.")
+		}
 	}
 	lines = append(lines, "")
 

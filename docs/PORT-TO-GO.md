@@ -501,6 +501,12 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   (`forge.Merger`), which no operation is served from: a surface holding only a
   `Forge` cannot merge by mistake. A refusal is printed, never swallowed |
 
+| adopt with the measurement | built | `facty adopt <checkout> --remote owner/repo`
+  also calibrates: `prgate.Calibrate` over the merged pull requests, written to
+  `.facty/calibration.json`, and the report says what the gate did on them, with
+  the sentence that stops a celebration when there is a false rejection. Without
+  `--remote` the report says plainly that no calibration was run |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
