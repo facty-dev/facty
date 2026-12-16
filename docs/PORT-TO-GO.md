@@ -457,23 +457,27 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 
 What is **not** here yet, in the order it is worth doing:
 
-1. ~~The flip.~~ **Done.** `crates/`, `Cargo.toml`, `Cargo.lock`,
-   `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are gone; the
-   ontology claims Go alone (`internal/**`, `cmd/**`, `serve/**`, `**/*_test.go`,
-   `go test`), and `./facty` has one candidate. AGENTS.md and README.md carry a
-   dated Update block: their domain sections still apply, their commands do not.
-2. ~~Writes through the tree's operations.~~ **Built.** Each Halogen resource
-   creates through `CreateRecordFunc`: `internal/strategy` applies the tree's
-   validations, saves `strategy/tree.json`, and the seeder re-projects. Edits
-   lock with a sentence saying why. What is left here is **deletion and
-   editing** of an existing node: both go through operations the Rust side did
-   not have either. The projection is SQLite; Postgres is a later swap.
-3. ~~The index.~~ **Built** on `go/ast`: structure (package, kind, span),
-   imports, tests and the census, with `facty index` to read it. The rules over
-   it — untested change, blast radius, no suite — are built too and read the
-   facts alone. What is left here is the wiring: the rules are not yet called
-   from `gate`, which needs the repository root rather than the case directory.
-4. ~~`post_agent`.~~ **Built**, with `pre_agent` and `session_start`: the hook
-   answers every event the harness sends.
-5. **The other fourteen operations** in the registry, and the schema artifact
-   with its drift test.
+The twelve-stage path is built end to end: the reasoning system, the gate with
+both acceptance contracts, the model client, the index and the rules over it, the
+dashboard on Laravel for Go with a Halogen panel whose writes go through the
+tree, the hook's four events, keys, signing and verification, the CLI's thirteen
+operations, CI, the strict linters and the schema drift test. The Rust tree is
+gone.
+
+What is left is the factory's own commands, which need a network or a harness to
+prove rather than a document to read:
+
+1. **`adopt`** — induce an ontology from a checkout. `internal/ontology` reads a
+   document; nothing induces one from a tree yet, and that is the largest single
+   remaining piece.
+2. **`run`** — the slice harness loop: brief, worktree, attempts, the gate's
+   second judgement.
+3. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
+   client, the comment and label, the three calibration numbers.
+4. **`interview`, `inbox`, `answer`** — the question lifecycle on the CLI. The
+   dashboard reads `.facty/questions`; nothing in Go writes there yet.
+5. **The Halogen edit pages.** `strategy node-update` exists and the panel's
+   forms are locked; wiring the two together is a small piece of the framework's
+   save hooks.
+6. **The remaining Rust operations** — `senses pmat`, `why`/`diagnose`, the
+   review rendering, the ops-parity test.
