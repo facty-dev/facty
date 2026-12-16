@@ -31,6 +31,7 @@ import (
 	"facty.dev/facty/serve/seeders"
 
 	"facty.dev/facty/internal/gate"
+	"facty.dev/facty/internal/interview"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/pack"
@@ -441,6 +442,26 @@ func Options(root string) laravel.Options {
 				route.Get("/inbox", func(_ *web.Request) *web.Response {
 					return web.HTML(Shell("Inbox", "inbox", InboxPage(Inbox(root))))
 				})
+				route.Get("/strategy/interview", func(_ *web.Request) *web.Response {
+					page, err := InterviewPage(interview.Ost, root)
+					if err != nil {
+						return web.Fail(web.Errorf(http.StatusInternalServerError, "%s", err.Error()))
+					}
+					return web.HTML(Shell("Tree interview", "tree", page))
+				})
+				route.Post("/strategy/interview", func(r *web.Request) *web.Response {
+					return answer(r, interview.Ost, root)
+				})
+				route.Get("/interview/ontology", func(_ *web.Request) *web.Response {
+					page, err := InterviewPage(interview.Ontology, root)
+					if err != nil {
+						return web.Fail(web.Errorf(http.StatusInternalServerError, "%s", err.Error()))
+					}
+					return web.HTML(Shell("Ontology interview", "ontology-interview", page))
+				})
+				route.Post("/interview/ontology", func(r *web.Request) *web.Response {
+					return answer(r, interview.Ontology, root)
+				})
 				route.Get("/policy", func(_ *web.Request) *web.Response {
 					o, ok := OntologyAt(root)
 					if !ok {
@@ -475,4 +496,29 @@ func Options(root string) laravel.Options {
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
 	return laravel.New(Options(root))
+}
+
+// answer reads the form and hands the answer to the interview that asked for
+// it. A refusal comes back on the same screen rather than being dropped: the
+// question is still the one to answer, and the reason is beside it.
+func answer(r *web.Request, kind interview.Kind, root string) *web.Response {
+	form, err := r.Bind[answerForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if _, err := AnswerInterview(kind, root, form.Slot, form.Value); err != nil {
+		page, pageErr := InterviewPage(kind, root)
+		if pageErr != nil {
+			return web.Fail(web.Errorf(http.StatusInternalServerError, "%s", pageErr.Error()))
+		}
+		body := fmt.Sprintf("<p class=\"error\">%s</p>\n%s", escape(err.Error()), page)
+		return web.HTML(Shell(titleOf(kind)+" interview", activeKey(kind), body))
+	}
+	return web.Redirect(answerPath(kind))
+}
+
+// answerForm is one answer as the screen's form sends it.
+type answerForm struct {
+	Slot  string `json:"slot"`
+	Value string `json:"value"`
 }

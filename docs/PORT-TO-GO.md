@@ -454,7 +454,7 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | the question lifecycle | built | `internal/questions`: an unevaluated claim or a richness finding raises a question (`facty gate … --queue <root>` writes it), `facty answer` settles it into a fact that names the person, `facty decline` records why nobody could, and both readers (`facty inbox`, the dashboard's inbox screen) read that one queue |
 | the interview | built | `internal/interview`: the slots of `ost` (eight) and `ontology` (five) as tables, the next question decided by `internal/engine` rather than a scan, the record at `.facty/interviews/<kind>.json`, and three surfaces over one chain — `facty interview` (the feed, JSON), `facty interview answer <slot> <value>`, `facty interview guide`. A tree's answer is refused by name and goes through the operation that owns the edit |
 | cold start | built | `internal/ontology/induce.go` reads a checkout: `facty adopt .` on this repository induces `{.agents/**,cmd/**,internal/**,serve/**}` and `**/*_test.go`, which is what the hand-written `.facty/ontology.json` says; a manifest outranks a file count, and a tree with no tests says so instead of guessing. `internal/adopt` writes the document and the report (`facty adopt <checkout>`, a person's operation, not a model's) |
-| 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, packs, policy, shell; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
+| 8 the dashboard | built, short of the Halogen edit pages | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, packs, policy, shell, and **the two interview screens** (`/strategy/interview`, `/interview/ontology`) that render the chain's next question and post the answer to the operation that owns it; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
 | 9 the flip | built | `crates/`, `Cargo.*`, `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are deleted; the ontology, the wrapper and the workflows speak Go |
 | CI | built for the tree, not yet for the forge | `.github/workflows/go.yml` runs gofmt, vet, build, test and the binary; the five cargo workflows are gone and no remaining workflow names cargo or rust — `agentic-sdlc`, `comment-handler` and `merge-trigger` are the pipeline's own |
 
@@ -475,10 +475,8 @@ prove rather than a document to read:
 2. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
    client, the comment and label, the three calibration numbers. `adopt` writes
    its two files without them; the third (`calibration.json`) is what they add.
-3. **The dashboard's interview screens** — `serve/` has no `/strategy/interview`
-   route; the terminal and `facty interview` are the surfaces today.
-4. **The Halogen edit pages.** `strategy node-update` exists and the panel's
+3. **The Halogen edit pages.** `strategy node-update` exists and the panel's
    forms are locked; wiring the two together is a small piece of the framework's
    save hooks.
-5. **The remaining Rust operations** — `senses pmat`, `why`/`diagnose`, the
+4. **The remaining Rust operations** — `senses pmat`, `why`/`diagnose`, the
    review rendering, the ops-parity test.

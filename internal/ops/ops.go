@@ -9,7 +9,9 @@
 package ops
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -115,11 +117,16 @@ var Registry = []Op{
 			if err != nil {
 				return "", err
 			}
-			raw, err := json.MarshalIndent(feed, "", "  ")
-			if err != nil {
+			// The feed carries the words a person reads, angle brackets and all:
+			// escaping them would show a harness a placeholder nobody typed.
+			var out bytes.Buffer
+			encoder := json.NewEncoder(&out)
+			encoder.SetEscapeHTML(false)
+			encoder.SetIndent("", "  ")
+			if err := encoder.Encode(feed); err != nil {
 				return "", err
 			}
-			return string(raw), nil
+			return strings.TrimRight(out.String(), "\n"), nil
 		},
 	},
 	{
@@ -527,7 +534,12 @@ func treeWrite(op func(tree *strategy.Tree, args map[string]any) (string, error)
 		}
 		tree, err := strategy.Load(root)
 		if err != nil {
-			return "", err
+			if !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
+			// A checkout with no tree is the first turn of the interview, not a
+			// failure: the first answer is what makes the document.
+			tree = &strategy.Tree{}
 		}
 		id, err := op(tree, args)
 		if err != nil {

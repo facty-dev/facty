@@ -107,13 +107,17 @@ func Load(root string) (*Tree, error) {
 }
 
 // Save writes the tree back, and is the last thing an operation does: the
-// document is the record, and a row that is not in it is a bug.
+// document is the record, and a row that is not in it is a bug. A tree saved
+// where there was none is a checkout's first answer, so the directory is made.
 func (t *Tree) Save(root string) error {
 	raw, err := json.MarshalIndent(t, "", "  ")
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(root, TreePath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	return os.WriteFile(path, append(raw, '\n'), 0o644)
 }
 

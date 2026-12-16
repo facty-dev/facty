@@ -29,6 +29,8 @@ type NavEntry struct {
 var Nav = []NavEntry{
 	{"reviews", "/", "Reviews", "what the gate judged"},
 	{"inbox", "/inbox", "Inbox", "what the gate could not read"},
+	{"tree", "/strategy/interview", "Tree interview", "what is still unstated"},
+	{"ontology-interview", "/interview/ontology", "Ontology interview", "what the shape still needs"},
 	{"ontology", "/ontology", "Ontology", "what this repository knows"},
 	{"policy", "/policy", "Policy", "what it may do, and who allowed it"},
 	{"packs", "/packs", "Packs", "the signed packs"},
