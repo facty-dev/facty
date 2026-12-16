@@ -19,6 +19,7 @@ import (
 	"facty.dev/facty/internal/bundle"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
+	"facty.dev/facty/internal/keys"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/strategy"
@@ -153,6 +154,49 @@ var Registry = []Op{
 		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
 			return tree.AttachEvidence(text(args, "node"), text(args, "kind"), text(args, "reference"), text(args, "note"))
 		}),
+	},
+	{
+		Name:    "keys_init",
+		CLI:     []string{"keys", "init"},
+		Summary: "Make an Ed25519 keypair in the key store and print its fingerprint.",
+		Params: []Param{
+			{Name: "dir", Description: "the key store; FACTY_KEYS_DIR or ~/.facty/keys by default", Kind: "string"},
+		},
+		MCP: false, // a model does not mint keys
+		Run: func(args map[string]any) (string, error) {
+			dir := text(args, "dir")
+			if dir == "" {
+				dir = keys.Dir()
+			}
+			fingerprint, err := keys.Create(dir)
+			if err != nil {
+				return "", err
+			}
+			return fingerprint, nil
+		},
+	},
+	{
+		Name:    "keys_list",
+		CLI:     []string{"keys", "list"},
+		Summary: "List the keys in the store, by fingerprint.",
+		Params: []Param{
+			{Name: "dir", Description: "the key store", Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			dir := text(args, "dir")
+			if dir == "" {
+				dir = keys.Dir()
+			}
+			fingerprints, err := keys.List(dir)
+			if err != nil {
+				return "", err
+			}
+			if len(fingerprints) == 0 {
+				return "no key in " + dir + ": make one with `facty keys init`", nil
+			}
+			return strings.Join(fingerprints, "\n") + "\n", nil
+		},
 	},
 	{
 		Name:    "bundle_verify",
