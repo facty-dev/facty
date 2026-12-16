@@ -109,7 +109,7 @@ func TestTheOntologyPageShowsTheDocumentAndItsProblems(t *testing.T) {
 		t.Fatalf("the page answered %d", recorder.Code)
 	}
 	body := recorder.Body.String()
-	for _, want := range []string{"crates/**", "internal/**", "cargo test", "No problems"} {
+	for _, want := range []string{"internal/**", "serve/**", "go test", "No problems"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page is missing %q:\n%s", want, body)
 		}

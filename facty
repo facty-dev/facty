@@ -1,12 +1,12 @@
 #!/bin/sh
 # facty — the CLI (the product), run from this checkout without installing.
 #
-#   ./facty <args>                            newest of release, then debug
+#   ./facty <args>                            the binary at bin/facty
 #   FACTY_BIN=/path/to/facty ./facty <args>   pin an exact binary
 #
-# The workspace root is this directory and every crate lives under crates/.
-# The dashboard is a separate application crate (crates/facty-serve, ADR-0023)
-# and is not reached through this wrapper.
+# The build is `go build -o bin/facty ./cmd/facty`, or `go build -o bin/ ./cmd/...`
+# for the dashboard and the dev tasks beside it. The dashboard itself is
+# `bin/facty-serve` and is not reached through this wrapper.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -20,57 +20,33 @@ choose() {
         return 1
     fi
 
-    # The Go build, when there is one: `go build -o bin/facty ./cmd/facty`.
-    # It is the port's binary and sits beside the crates while both are here.
-    go_bin="$DIR/bin/facty"
-    release="$DIR/target/release/facty"
-    debug="$DIR/target/debug/facty"
-
-    if [ -x "$go_bin" ]; then
-        printf '%s\n' "$go_bin"
+    bin="$DIR/bin/facty"
+    if [ -x "$bin" ]; then
+        printf '%s\n' "$bin"
         return 0
     fi
 
-
-    # In a git worktree there is no `target/` — the build lives in the main
+    # In a git worktree there is no `bin/` — the build lives in the main
     # checkout, and the common git dir is how to find it. Without this a worktree
     # runs nothing, which is the case that matters: `facty run` works in one, and
     # the MCP server a session spawns there resolves this wrapper. An MCP child
     # does not inherit the session's environment, so FACTY_BIN cannot rescue it.
-    if [ ! -x "$release" ] && [ ! -x "$debug" ]; then
-        common="$(git -C "$DIR" rev-parse --git-common-dir 2>/dev/null || true)"
-        if [ -n "$common" ]; then
-            case "$common" in
-                /*) ;;
-                *) common="$DIR/$common" ;;
-            esac
-            main="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
-            if [ -n "$main" ] && [ "$main" != "$DIR" ]; then
-                go_bin="$main/bin/facty"
-                release="$main/target/release/facty"
-                debug="$main/target/debug/facty"
-            fi
+    common="$(git -C "$DIR" rev-parse --git-common-dir 2>/dev/null || true)"
+    if [ -n "$common" ]; then
+        case "$common" in
+            /*) ;;
+            *) common="$DIR/$common" ;;
+        esac
+        main="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
+        if [ -n "$main" ] && [ "$main" != "$DIR" ] && [ -x "$main/bin/facty" ]; then
+            printf '%s\n' "$main/bin/facty"
+            return 0
         fi
     fi
 
-    # Newest wins. Preferring release unconditionally runs a stale binary after
-    # a plain `cargo build`, which is the one build you least want to debug with.
-    if [ -x "$release" ] && [ -x "$debug" ]; then
-        if [ "$debug" -nt "$release" ]; then
-            printf '%s\n' "$debug"
-        else
-            printf '%s\n' "$release"
-        fi
-    elif [ -x "$release" ]; then
-        printf '%s\n' "$release"
-    elif [ -x "$debug" ]; then
-        printf '%s\n' "$debug"
-    else
-        printf 'facty: no build found. Build it first:\n' >&2
-        printf '  cargo build            # debug\n' >&2
-        printf '  cargo build --release  # release\n' >&2
-        return 1
-    fi
+    printf 'facty: no build found. Build it first:\n' >&2
+    printf '  go build -o bin/facty ./cmd/facty\n' >&2
+    return 1
 }
 
 BIN="$(choose)"

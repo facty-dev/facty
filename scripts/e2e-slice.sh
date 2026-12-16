@@ -40,7 +40,7 @@ if [ ! -x "$BIN" ]; then
         BIN="$PROJECT_DIR/target/debug/facty"
         warn "no release build; using $BIN"
     else
-        err "no binary at $BIN — run: cargo build --release"
+        err "no binary at $BIN — run: go build -o bin/facty ./cmd/facty"
         exit 1
     fi
 fi

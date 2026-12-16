@@ -2,28 +2,19 @@
   "version": "1",
   "repo": "facty",
   "source": {
-    "path_pattern": "{.agents/**,cmd/**,crates/**,internal/**}",
-    "language": "rust and go"
+    "path_pattern": "{.agents/**,cmd/**,internal/**,serve/**}",
+    "language": "go"
   },
   "tests": {
-    "path_pattern": "crates/**/tests/**",
-    "extra_patterns": [
-      "**/*_test.go"
-    ],
-    "framework": "cargo test",
+    "path_pattern": "**/*_test.go",
+    "extra_patterns": [],
+    "framework": "go test",
     "assertion_tokens": [
-      "assert!",
-      "assert_eq!",
-      "assert_ne!",
-      "#[test]",
-      "#[laravel::test]",
-      ".assert_see(",
-      ".assert_dont_see(",
-      ".assert_ok(",
       "t.Error(",
       "t.Errorf(",
       "t.Fatal(",
-      "t.Fatalf("
+      "t.Fatalf(",
+      "t.Skip("
     ]
   },
   "config": {

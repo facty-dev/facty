@@ -86,7 +86,7 @@ func TestTheReposOwnOntologyClaimsBothTrees(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load the repo's ontology: %v", err)
 	}
-	for _, source := range []string{"crates/facty-gate/src/lib.rs", "internal/engine/engine.go", "cmd/facty/main.go"} {
+	for _, source := range []string{"internal/engine/engine.go", "cmd/facty/main.go", "serve/serve.go"} {
 		if !onto.Source.Touches([]string{source}) {
 			t.Errorf("%s is not source: %s", source, onto.Source.PathPattern)
 		}
@@ -97,8 +97,10 @@ func TestTheReposOwnOntologyClaimsBothTrees(t *testing.T) {
 	if !onto.Tests.Touches([]string{"internal/engine/engine_test.go"}) {
 		t.Errorf("a Go test file is not a test: %v", onto.Tests.ExtraPatterns)
 	}
-	if !onto.Tests.Touches([]string{"crates/facty-gate/tests/go_layer.rs"}) {
-		t.Errorf("a Rust test file is not a test: %s", onto.Tests.PathPattern)
+	// The Rust tree is gone; a path that used to be source is claimed by no
+	// tree at all, so a change there is the gate's business rather than code's.
+	if onto.Source.Touches([]string{"crates/facty-gate/src/lib.rs"}) {
+		t.Errorf("the document still claims crates/: %s", onto.Source.PathPattern)
 	}
 	if !onto.KnowsTheShape() {
 		t.Error("the document does not say enough to judge a change")
