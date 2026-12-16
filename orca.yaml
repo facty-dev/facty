@@ -1,0 +1,14 @@
+# Orca configuration for this repository.
+#
+# The recipe that runs a workspace on a disposable VM lives in the
+# `orca-multipass-workspace` plugin, not here: it is machine knowledge, and a
+# plugin contributes it to every project without an orca.yaml. A project that
+# would rather not install a plugin can paste
+# `recipes/multipass-workspace.yaml` from that folder under `environmentRecipes`
+# below and get the same commands from the repository.
+#
+# What stays here is the part that is this repository's own: what to install
+# once a checkout exists. It runs once per workspace, from the worktree root.
+
+scripts:
+  setup: bash scripts/workspace-setup.sh

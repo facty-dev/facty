@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#
+# Purpose: prepare a fresh workspace checkout of this repository. This is the
+#          scripts.setup entry in orca.yaml, run once per workspace with the
+#          worktree root as the working directory.
+#
+# Usage:   run by Orca on workspace creation, and by
+#            orca vm env doctor --run-setup
+#          to check it still exits 0. To run it by hand, stand in the checkout
+#          you want prepared.
+#
+# It installs no toolchain on a machine that has none. The environment image
+# carries the compiler (provisioned from this repository's Cargo.toml), so a
+# missing cargo means the workspace is running somewhere else, and the run
+# should say so instead of spending minutes repairing a machine nobody
+# provisioned.
+
+set -euo pipefail
+
+warn() { printf 'warn %s\n' "$*" >&2; }
+
+if ! command -v cargo >/dev/null 2>&1; then
+  printf 'cargo is not on PATH. This workspace is not running in a provisioned\n' >&2
+  printf 'environment: run it on the Multipass workspace, or install the\n' >&2
+  printf 'toolchain from rust-toolchain.toml on this machine.\n' >&2
+  exit 1
+fi
+
+# rust-toolchain.toml names the channel. Cargo installs a missing one on first
+# use, which is a minute of silence on a cold image, so say what is happening.
+channel="$(awk -F'"' '/^[[:space:]]*channel[[:space:]]*=/{print $2; exit}' rust-toolchain.toml 2>/dev/null || true)"
+if [ -n "$channel" ] && command -v rustup >/dev/null 2>&1; then
+  if ! rustup toolchain list | grep -q "^$channel"; then
+    printf 'installing the pinned toolchain %s\n' "$channel" >&2
+    rustup toolchain install "$channel" --component rustfmt --component clippy
+  fi
+fi
+
+# Fetch now so the first build in this workspace does not spend its first
+# minute downloading crates.
+cargo fetch --quiet
+
+if ! command -v vibe >/dev/null 2>&1; then
+  warn "no agent CLI on PATH; the workspace is ready for cargo but not for a session"
+fi
+
+printf 'workspace ready: %s\n' "$(cargo --version)"

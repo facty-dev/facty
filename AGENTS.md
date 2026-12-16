@@ -388,6 +388,32 @@ Phase vocabularies differ by surface: the decision agent uses
   coverage, test, and description-vs-diff checks are the product
   proving itself; that is where the ceremony earns its keep.
 
+### Per-workspace environments (`orca.yaml`)
+
+A workspace can run on a disposable four-CPU Ubuntu VM with Multipass, reached
+over SSH. The recipe lives in the `orca-multipass-workspace` Orca plugin, not in
+this repository: it is machine knowledge, and a plugin contributes it to every
+project. `orca.yaml` here keeps the part that is this repository's own,
+`scripts.setup`.
+
+- `scripts/workspace-setup.sh` installs the pinned toolchain when it is missing
+  and fetches crates. It fails loudly on a machine nobody provisioned rather
+  than bootstrapping a toolchain there.
+- `orca vm env doctor --run-setup --json` runs inside the VM and checks the
+  environment itself: cargo, an agent CLI, Git fetch and a dry-run push, the
+  setup script, free disk.
+- The image installs by the same manifest rules that doctor checks against
+  (`Cargo.toml`, `go.mod`, `package.json`, `uv.lock`, `Gemfile`), so a
+  workspace's toolchains follow the checkout.
+- Git authenticates through `gh`; no script writes a token. A new machine needs
+  one interactive sign-in:
+  `ssh -i ~/.local/state/orca/multipass/id_ed25519 ubuntu@<ip> 'gh auth login --web'`.
+  Vibe is installed but needs `MISTRAL_API_KEY` in the session before it works.
+- `orca vm recipe doctor` reads only a repository's `orca.yaml`, so it cannot
+  check a plugin recipe from inside a project. The plugin's own `check.sh` does
+  it against a throwaway repository, and `check.sh --repo <dir> --provision`
+  runs the whole lifecycle against a real checkout.
+
 ### Rust (the only implementation)
 
 - One workspace at the repository root, `crates/`. `facty-model` (artifact types),
