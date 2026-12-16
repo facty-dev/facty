@@ -37,6 +37,8 @@ func Run(stdin string) map[string]any {
 		return postAgent(payload)
 	case "pre_agent":
 		return preAgent(payload)
+	case "session_start":
+		return sessionStart(payload)
 	}
 	return map[string]any{}
 }
@@ -82,6 +84,22 @@ func preAgent(payload payload) map[string]any {
 		}
 	}
 	return map[string]any{}
+}
+
+// sessionStart is what a session is told before it reads a line of the task: the
+// slice it is working and the command that runs the tests. A session that opens
+// with the goal in front of it does not have to find it.
+func sessionStart(payload payload) map[string]any {
+	cwd := payload.string("cwd")
+	lines := []string{"This checkout is facty: Go, one module at the repository root."}
+	if id := sliceID(cwd); id != "" {
+		lines = append(lines, "Working "+id+": the gate judges the diff, not the summary of it.")
+	}
+	lines = append(lines,
+		"Build with `go build -o bin/ ./cmd/...`; test with `go test ./...`; lint with `go run ./cmd/facty-dev lint`.")
+	return map[string]any{
+		"hook_specific_output": map[string]any{"additional_context": strings.Join(lines, "\n")},
+	}
 }
 
 // sliceID is the slice a session is working: FACTY_SLICE when a run sets it,

@@ -473,7 +473,7 @@ What is **not** here yet, in the order it is worth doing:
    it — untested change, blast radius, no suite — are built too and read the
    facts alone. What is left here is the wiring: the rules are not yet called
    from `gate`, which needs the repository root rather than the case directory.
-4. ~~`post_agent`.~~ **Built**, with `pre_agent`; the hook answers every event
-   the harness sends except `session_start`.
+4. ~~`post_agent`.~~ **Built**, with `pre_agent` and `session_start`: the hook
+   answers every event the harness sends.
 5. **The other fourteen operations** in the registry, and the schema artifact
    with its drift test.

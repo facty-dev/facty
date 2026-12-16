@@ -61,9 +61,9 @@ func TestAnUnknownOrUnreadablePayloadGetsAnEmptyAnswer(t *testing.T) {
 	if answer := Run("not json at all"); len(answer) != 0 {
 		t.Fatalf("an unreadable payload got %v", answer)
 	}
-	// session_start is not ported: it gets the empty answer, and the harness
-	// fail-opens.
-	if answer := Run(`{"hook_event_name":"session_start","tool_input":{}}`); len(answer) != 0 {
+	// An event this build has never heard of gets the empty answer, and the
+	// harness fail-opens.
+	if answer := Run(`{"hook_event_name":"something_else","tool_input":{}}`); len(answer) != 0 {
 		t.Fatalf("an event this build does not answer got %v", answer)
 	}
 }
@@ -117,6 +117,20 @@ func TestABalancedTurnIsAllowed(t *testing.T) {
 	}
 	if answer := Run(`{"hook_event_name":"post_agent","cwd":"` + dir + `"}`); answer["decision"] != "allow" {
 		t.Fatalf("a balanced change was denied: %v", answer)
+	}
+}
+
+// A session opens with the checkout, the slice and the commands in front of it:
+// a session that is told nothing has to find all three first.
+func TestTheSessionStartSaysWhatThisCheckoutIs(t *testing.T) {
+	t.Setenv("FACTY_SLICE", "EXP-7")
+	answer := Run(`{"hook_event_name":"session_start","cwd":"."}`)
+	output, _ := answer["hook_specific_output"].(map[string]any)
+	context, _ := output["additional_context"].(string)
+	for _, want := range []string{"facty", "EXP-7", "go test ./..."} {
+		if !strings.Contains(context, want) {
+			t.Errorf("the session context is missing %q:\n%s", want, context)
+		}
 	}
 }
 
