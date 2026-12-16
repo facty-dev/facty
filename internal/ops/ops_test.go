@@ -1,11 +1,13 @@
 package ops
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"facty.dev/facty/internal/questions"
+	"facty.dev/facty/internal/strategy"
 )
 
 // Every signed pack is listed, and each one verifies: the catalogue reports what
@@ -91,5 +93,75 @@ func TestTheInboxSaysWhatIsWaiting(t *testing.T) {
 	}
 	if got := InboxText(dir); !strings.Contains(got, "nothing is waiting") {
 		t.Fatalf("an answered question is still in the queue: %q", got)
+	}
+}
+
+// Why a slice exists is read from the artifacts: the chain above it, what it
+// measures, and what has been tried. The evaluation reads the signal the slice
+// names and records what it concluded.
+func TestTheSliceReadsAnswerWhyItExists(t *testing.T) {
+	dir := t.TempDir()
+	atMost := 0.0
+	tree := &strategy.Tree{
+		Goal:          strategy.Goal{ID: "GOAL-1", Statement: "ship the gate", Measure: "a blocked change is caught"},
+		Opportunities: []strategy.Opportunity{{ID: "OPP-1", Statement: "nobody reads the diff"}},
+		Solutions:     []strategy.Solution{{ID: "SOL-1", Opportunity: "OPP-1", Statement: "comment on it", Bet: "reviewers see it"}},
+		Experiments: []strategy.Experiment{{
+			ID: "EXP-1", Solution: "SOL-1", Statement: "the comment appears",
+			Journey: "open a pull request and read the comment",
+			PassSignal: strategy.PassSignal{
+				Measure: "misses", Source: "json:report.json#/misses",
+				Threshold: strategy.Threshold{AtMost: &atMost},
+			},
+		}},
+	}
+	if err := tree.Save(dir); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(`{"misses": 3}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	whole, err := TreeText(dir)
+	if err != nil || !strings.Contains(whole, `"EXP-1"`) {
+		t.Fatalf("the tree read %q, err %v", whole, err)
+	}
+	doc, err := SliceDoc(dir, "EXP-1")
+	if err != nil {
+		t.Fatalf("slice: %v", err)
+	}
+	for _, want := range []string{`"SOL-1"`, `"OPP-1"`, `"at most 0"`, `"EXP-1"`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("the slice document is missing %q:\n%s", want, doc)
+		}
+	}
+
+	out, err := evaluate(dir, "EXP-1", "2026-12-16T00:00:00Z")
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if !strings.Contains(out, "missed") || !strings.Contains(out, "Measured 3") {
+		t.Fatalf("evaluate said %q", out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(`{"misses": 0}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := evaluate(dir, "EXP-1", "2026-12-16T01:00:00Z"); err != nil || !strings.Contains(out, "met") {
+		t.Fatalf("evaluate said %q, err %v", out, err)
+	}
+	reloaded, err := strategy.Load(dir)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if reloaded.Experiments[0].Outcome == nil || reloaded.Experiments[0].Outcome.Status != "met" {
+		t.Errorf("the conclusion is not on the node: %+v", reloaded.Experiments[0].Outcome)
+	}
+
+	// A signal nobody can read is inconclusive, never missed.
+	if err := os.Remove(filepath.Join(dir, "report.json")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := evaluate(dir, "EXP-1", "2026-12-16T02:00:00Z"); err != nil || !strings.Contains(out, "inconclusive") {
+		t.Fatalf("evaluate said %q, err %v", out, err)
 	}
 }

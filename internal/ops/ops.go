@@ -32,6 +32,7 @@ import (
 	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/senses"
+	"facty.dev/facty/internal/signal"
 	"facty.dev/facty/internal/spec"
 	"facty.dev/facty/internal/strategy"
 )
@@ -320,6 +321,43 @@ var Registry = []Op{
 				ontologyPath = filepath.Join(root(args), ".facty", "ontology.json")
 			}
 			return spec.Derive(root(args), text(args, "experiment"), ontologyPath)
+		},
+	},
+	{
+		Name:    "ost_tree",
+		CLI:     []string{"strategy", "tree"},
+		Summary: "The intent tree as a harness reads it: the outcome, the problems, the bets, the slices.",
+		Params: []Param{
+			{Name: "root", Description: "the checkout holding the tree", Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) { return TreeText(root(args)) },
+	},
+	{
+		Name:    "ost_slice",
+		CLI:     []string{"strategy", "slice"},
+		Summary: "Why one slice exists: the chain from the outcome to it, what it measures, what has been tried.",
+		Params: []Param{
+			{Name: "experiment", Description: "the slice, such as EXP-1", Required: true, Kind: "string"},
+			{Name: "root", Description: "the checkout holding the tree", Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			return SliceDoc(root(args), text(args, "experiment"))
+		},
+	},
+	{
+		Name:    "ost_experiment_evaluate",
+		CLI:     []string{"strategy", "experiment-evaluate"},
+		Summary: "Read a slice's pass signal against its threshold and record met, missed or inconclusive. No model call.",
+		Params: []Param{
+			{Name: "experiment", Description: "the slice, such as EXP-1", Required: true, Kind: "string"},
+			{Name: "at", Description: "when the value was read; now by default", Kind: "string"},
+			{Name: "root", Description: "the checkout holding the tree", Kind: "string"},
+		},
+		MCP: true, // reading a signal spends nothing and is what a harness reports
+		Run: func(args map[string]any) (string, error) {
+			return evaluate(root(args), text(args, "experiment"), when(text(args, "at")))
 		},
 	},
 	{
@@ -663,6 +701,43 @@ func text(args map[string]any, key string) string {
 		return value
 	}
 	return ""
+}
+
+// evaluate reads one slice's pass signal, compares it with its own threshold,
+// and records the conclusion on the node.
+//
+// The reading is the closed grammar in `internal/signal`: a value nobody could
+// read is inconclusive, never missed, and nothing here reaches a model.
+func evaluate(dir, experiment, at string) (string, error) {
+	tree, err := strategy.Load(dir)
+	if err != nil {
+		return "", err
+	}
+	source := ""
+	found := false
+	for i := range tree.Experiments {
+		if tree.Experiments[i].ID == experiment {
+			source = tree.Experiments[i].PassSignal.Source
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("%s is not a slice in this tree", experiment)
+	}
+	reading := signal.Read(dir, experiment, source)
+	status, err := tree.Evaluate(experiment, reading.Measured, reading.Found, at, source)
+	if err != nil {
+		return "", err
+	}
+	if err := tree.Save(dir); err != nil {
+		return "", err
+	}
+	verdict := "Nothing to compare, so the slice is inconclusive."
+	if reading.Found {
+		verdict = fmt.Sprintf("Measured %s against %s.", reading.Measured, source)
+	}
+	return fmt.Sprintf("%s  %s  — %s. %s", experiment, status, reading.Detail, verdict), nil
 }
 
 // ctx is the context an operation runs under: a CLI has no request to cancel.

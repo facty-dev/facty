@@ -29,6 +29,13 @@ type Options struct {
 	Label bool
 	// Cache is where a reading is answered from, and where a paid one is pinned.
 	Cache *sense.Cache
+	// Record is the checkout to leave a review record in, empty for none. The
+	// record is what a slice's `reviews:` signal reads, so a judge that leaves
+	// none leaves the signal blind.
+	Record string
+	// Experiment, when the caller knows it, stamps the record so that slice's
+	// signal can find it.
+	Experiment string
 }
 
 // Result is what the gate said about one pull request, and what it wrote back.
@@ -71,6 +78,11 @@ func Gate(ctx context.Context, f forge.Forge, repo string, number int,
 	result := Result{
 		Repo: repo, Number: number, Verdict: decision.Verdict,
 		Reasons: decision.Reasons, Decision: decision,
+	}
+	if opts.Record != "" {
+		if err := recordReview(opts, repo, number, decision.Verdict); err != nil {
+			return result, err
+		}
 	}
 	if opts.Comment {
 		result.Comment = judgment.RenderComment(decision, footer(pull, repo))

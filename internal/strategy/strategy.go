@@ -81,9 +81,11 @@ type Experiment struct {
 	Mode       string     `json:"mode,omitempty"`
 	// Spec is where the spec derived from this slice lives, relative to the
 	// checkout: the document a person works from, derived and never hand-edited.
-	Spec     string `json:"spec,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Evidence []any  `json:"evidence,omitempty"`
+	Spec string `json:"spec,omitempty"`
+	// Outcome is what the last evaluation read and concluded, when one ran.
+	Outcome  *Outcome `json:"outcome,omitempty"`
+	Status   string   `json:"status,omitempty"`
+	Evidence []any    `json:"evidence,omitempty"`
 }
 
 // Tree is the document.

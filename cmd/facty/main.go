@@ -356,6 +356,7 @@ func gatePrCommand(args []string) error {
 	comment := false
 	label := false
 	merge := false
+	experiment := ""
 	repoDir := "."
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -379,6 +380,12 @@ func gatePrCommand(args []string) error {
 			label = true
 		case "--merge":
 			merge = true
+		case "--experiment":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--experiment needs a slice, such as EXP-1")
+			}
+			experiment = args[i+1]
+			i++
 		case "--repo-dir":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--repo-dir needs a directory")
@@ -427,7 +434,8 @@ func gatePrCommand(args []string) error {
 		}
 	}
 	result, err := prgate.Gate(context.Background(), client, repo, number, onto,
-		prgate.Options{Comment: comment, Label: label, Cache: cache})
+		prgate.Options{Comment: comment, Label: label, Cache: cache,
+			Record: repoDir, Experiment: experiment})
 	if err != nil {
 		return err
 	}

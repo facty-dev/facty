@@ -220,7 +220,8 @@ func TestGatePrJudgesAPullRequestThroughTheForge(t *testing.T) {
 	t.Setenv("FACTY_FORGE_BASE", server.URL)
 
 	out := runCaptured(t, "gate-pr", "owner/repo", "12", "--ontology", ontologyPath,
-		"--cache", filepath.Join("..", "..", "tests", "gate-corpus", ".cache-rs"), "--comment")
+		"--cache", filepath.Join("..", "..", "tests", "gate-corpus", ".cache-rs"), "--comment",
+		"--repo-dir", t.TempDir())
 	if !strings.Contains(out, "owner/repo#12: blocked") {
 		t.Fatalf("gate-pr said %q", out)
 	}
