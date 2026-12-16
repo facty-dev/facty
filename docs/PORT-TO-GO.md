@@ -459,6 +459,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | 9 the flip | built | `crates/`, `Cargo.*`, `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are deleted; the ontology, the wrapper and the workflows speak Go |
 | CI | built for the tree, not yet for the forge | `.github/workflows/go.yml` runs gofmt, vet, build, test and the binary; the five cargo workflows are gone and no remaining workflow names cargo or rust — `agentic-sdlc`, `comment-handler` and `merge-trigger` are the pipeline's own |
 
+| the spec | built | `internal/spec` + `facty strategy spec <EXP-id>`: the spec a slice
+  entails, from the tree and the ontology — the bet, the measurement, where source
+  and tests live here, and the list of what nobody has decided yet. Written to
+  `strategy/specs/<EXP>.md`, with the path recorded on the node |
+| the brief | built | `internal/run` + `facty run <EXP-id> --print-prompt`: the
+  lineage above the slice (outcome, problems outermost first, the bet, the stage),
+  the spec, and the attempt line with the last failure. Nothing is started |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -471,8 +479,11 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`run`** — the slice harness loop: brief, worktree, attempts, the gate's
-   second judgement.
+1. **`run`, the loop** — the brief is built (`internal/run`, `facty run <EXP>
+   --print-prompt`): the lineage above the slice, the spec it entails, which
+   attempt it is and what the last one got wrong. What is left is the loop
+   around it: a worktree, several attempts, a deadline per attempt, and the
+   gate's second judgement over what was written.
 2. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
    client, the comment and label, the three calibration numbers. `adopt` writes
    its two files without them; the third (`calibration.json`) is what they add.

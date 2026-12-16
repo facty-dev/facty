@@ -79,8 +79,11 @@ type Experiment struct {
 	PassSignal PassSignal `json:"passSignal"`
 	Stage      string     `json:"stage,omitempty"`
 	Mode       string     `json:"mode,omitempty"`
-	Status     string     `json:"status,omitempty"`
-	Evidence   []any      `json:"evidence,omitempty"`
+	// Spec is where the spec derived from this slice lives, relative to the
+	// checkout: the document a person works from, derived and never hand-edited.
+	Spec     string `json:"spec,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Evidence []any  `json:"evidence,omitempty"`
 }
 
 // Tree is the document.

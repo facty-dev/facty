@@ -159,6 +159,24 @@ func TestTheGateRaisesAQuestionThatAnswerSettles(t *testing.T) {
 	}
 }
 
+// A slice's brief is printed without starting anything: the chain above it, the
+// spec it entails, and which attempt this would be.
+func TestRunPrintsTheBriefWithoutStartingAProposer(t *testing.T) {
+	out := runCaptured(t, "run", "EXP-1", "--print-prompt", "--repo-dir", filepath.Join("..", ".."))
+	for _, want := range []string{
+		"## Where this slice sits", "The outcome it serves:",
+		"## The slice", "A person walks this path:",
+		"Attempt 1 of 1.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the brief is missing %q:\n%s", want, out)
+		}
+	}
+	if err := run([]string{"run", "EXP-1"}); err == nil {
+		t.Error("run without --print-prompt said nothing about the loop not being built")
+	}
+}
+
 func TestVersionAndHelpAnswer(t *testing.T) {
 	if got := strings.TrimSpace(runCaptured(t, "version")); got != version {
 		t.Fatalf("version printed %q", got)

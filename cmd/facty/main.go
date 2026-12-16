@@ -24,6 +24,7 @@ import (
 	"facty.dev/facty/internal/ops"
 	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/rules"
+	slicerun "facty.dev/facty/internal/run"
 	"facty.dev/facty/internal/selftest"
 	"facty.dev/facty/internal/sense"
 )
@@ -52,6 +53,8 @@ func run(args []string) error {
 		return hookCommand()
 	case "index":
 		return indexCommand(args[1:])
+	case "run":
+		return runCommand(args[1:])
 	case "mcp":
 		server := &mcp.Server{
 			In: os.Stdin, Out: os.Stdout,
@@ -196,6 +199,11 @@ func usage() error {
       pre_tool edit that orphans a closer is denied; a whole-file write reports
       an imbalance and is allowed.
 
+  facty run <EXP-id> --print-prompt [--repo-dir <dir>] [--ontology <file>]
+      Print the brief a proposer would work the slice from: where the slice sits
+      in the tree, the spec it entails, and which attempt this is. Nothing is
+      started and nothing is written.
+
   facty version
       Say which build answered.
 
@@ -305,6 +313,60 @@ func selftestCommand(args []string) error {
 }
 
 // gateCommand judges one case directory.
+// runCommand is the slice harness: what the proposer would be told, and the
+// loop that hands it the brief.
+//
+// Only the brief is built here. The loop needs a proposer command to run and a
+// worktree to run it in, and neither is part of this build yet, so the command
+// says so rather than pretending to have worked the slice.
+func runCommand(args []string) error {
+	experiment := ""
+	rootDir := "."
+	ontologyPath := ""
+	printPrompt := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--repo-dir":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--repo-dir needs a directory")
+			}
+			rootDir = args[i+1]
+			i++
+		case "--ontology":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--ontology needs a file")
+			}
+			ontologyPath = args[i+1]
+			i++
+		case "--print-prompt":
+			printPrompt = true
+		case "--proposer":
+			return fmt.Errorf("the loop that runs a proposer is not built in this build: " +
+				"what it would be given is what --print-prompt prints")
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return fmt.Errorf("unknown flag %q", args[i])
+			}
+			if experiment != "" {
+				return fmt.Errorf("one slice at a time")
+			}
+			experiment = args[i]
+		}
+	}
+	if experiment == "" {
+		return fmt.Errorf("which slice? `facty run <EXP-id> --print-prompt`")
+	}
+	if !printPrompt {
+		return fmt.Errorf("nothing else to do yet: pass --print-prompt to see what the slice would be worked from")
+	}
+	brief, err := slicerun.PrintPrompt(rootDir, experiment, ontologyPath)
+	if err != nil {
+		return err
+	}
+	fmt.Println(brief)
+	return nil
+}
+
 func gateCommand(args []string) error {
 	caseDir := ""
 	ontologyPath := ""

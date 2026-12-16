@@ -29,6 +29,7 @@ import (
 	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/senses"
+	"facty.dev/facty/internal/spec"
 	"facty.dev/facty/internal/strategy"
 )
 
@@ -287,6 +288,24 @@ var Registry = []Op{
 				state = pmat.Version()
 			}
 			return fmt.Sprintf("pmat\tcomplexity, satd\t%s\t%s", pmat.Bin, state), nil
+		},
+	},
+	{
+		Name:    "ost_spec_derive",
+		CLI:     []string{"strategy", "spec"},
+		Summary: "Derive the code spec a slice entails, from the tree and the ontology, and record where it lives.",
+		Params: []Param{
+			{Name: "experiment", Description: "the slice, such as EXP-1", Required: true, Kind: "string"},
+			{Name: "ontology", Description: "the repository's ontology document; .facty/ontology.json by default", Kind: "string"},
+			{Name: "root", Description: "the checkout holding the tree", Kind: "string"},
+		},
+		MCP: true, // a harness reads the spec before it works the slice
+		Run: func(args map[string]any) (string, error) {
+			ontologyPath := text(args, "ontology")
+			if ontologyPath == "" {
+				ontologyPath = filepath.Join(root(args), ".facty", "ontology.json")
+			}
+			return spec.Derive(root(args), text(args, "experiment"), ontologyPath)
 		},
 	},
 	{
