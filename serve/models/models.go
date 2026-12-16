@@ -39,7 +39,7 @@ func (u User) AuthRememberToken() string {
 // Goal is the outcome the tree serves: one per tree.
 type Goal struct {
 	ID        int64     `json:"id"`
-	Key       string    `json:"key"`
+	Key       string    `json:"key" db:",default"`
 	Statement string    `json:"statement"`
 	Measure   string    `json:"measure" db:",default"`
 	Horizon   string    `json:"horizon" db:",default"`
@@ -54,7 +54,7 @@ func (Goal) TableName() string { return "strategy_goals" }
 // Opportunity is a problem in the way of the goal.
 type Opportunity struct {
 	ID        int64     `json:"id"`
-	Key       string    `json:"key"`
+	Key       string    `json:"key" db:",default"`
 	Statement string    `json:"statement"`
 	Status    string    `json:"status" db:",default"`
 	CreatedAt time.Time `json:"created_at"`
@@ -67,7 +67,7 @@ func (Opportunity) TableName() string { return "strategy_opportunities" }
 // Solution is a bet: what would answer one opportunity.
 type Solution struct {
 	ID          int64     `json:"id"`
-	Key         string    `json:"key"`
+	Key         string    `json:"key" db:",default"`
 	Opportunity string    `json:"opportunity"`
 	Statement   string    `json:"statement"`
 	Bet         string    `json:"bet" db:",default"`
@@ -82,7 +82,7 @@ func (Solution) TableName() string { return "strategy_solutions" }
 // Experiment is a slice: the smallest test of one bet.
 type Experiment struct {
 	ID        int64     `json:"id"`
-	Key       string    `json:"key"`
+	Key       string    `json:"key" db:",default"`
 	Solution  string    `json:"solution"`
 	Statement string    `json:"statement"`
 	Journey   string    `json:"journey" db:",default"`

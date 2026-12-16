@@ -16,6 +16,7 @@ import (
 	"halogenhq.dev/halogen"
 	"halogenhq.dev/halogen/form"
 	"halogenhq.dev/halogen/react"
+	"halogenhq.dev/halogen/schema"
 	"halogenhq.dev/halogen/table"
 
 	"facty.dev/facty/internal/strategy"
@@ -33,11 +34,42 @@ func root() string {
 
 // projected is the sentence every locked form carries: the row is a projection
 // and nothing writes one by hand (ADR-0025).
-func locked(context.Context, *models.Goal) (string, error)           { return projectionReason, nil }
-func lockedOpp(context.Context, *models.Opportunity) (string, error) { return projectionReason, nil }
-func lockedSol(context.Context, *models.Solution) (string, error)    { return projectionReason, nil }
-func lockedExp(context.Context, *models.Experiment) (string, error)  { return projectionReason, nil }
-func lockedEv(context.Context, *models.Evidence) (string, error)     { return projectionReason, nil }
+// restate is the edit the panel makes: a node's statement, its status, or
+// both, written into the tree through the operation that owns them.
+//
+// The tree is the record (ADR-0025), so an edit goes there first and a refusal
+// halts the save before the row is written. `strategy.SetStatement` and
+// `strategy.SetStatus` are the same operations `facty strategy node-update`
+// calls, so the panel and the terminal cannot disagree about what an edit
+// means.
+func restate(node, statement, status string) error {
+	tree, err := strategy.Load(root())
+	if err != nil {
+		return err
+	}
+	if statement != "" {
+		if err := tree.SetStatement(node, statement); err != nil {
+			return err
+		}
+	}
+	if status != "" {
+		if err := tree.SetStatus(node, status); err != nil {
+			return err
+		}
+	}
+	return tree.Save(root())
+}
+
+// reproject re-derives the projection after a save, so the row the page shows
+// is the tree's row again: the tree is the record, and the projection is
+// replaced wholesale (ADR-0025).
+func reproject[M any](ctx context.Context, _ *M) error {
+	return seeders.ProjectIntentTree(ctx)
+}
+
+// lockedEv is the one row an edit cannot change by restating it: evidence is
+// attached by an operation, and the tree has none that rewrites an attachment.
+func lockedEv(context.Context, *models.Evidence) (string, error) { return projectionReason, nil }
 
 const projectionReason = "this row is a projection of strategy/tree.json: the tree is the record, " +
 	"and its operations are what change it. A new node is created here; changes to an existing " +
@@ -64,10 +96,10 @@ func Goals() *halogen.Resource[models.Goal, models.User] {
 		RecordTitleAttribute(func(g *models.Goal) *string { return &g.Key }).
 		Form(func(g *models.Goal) *form.Form {
 			return form.New(
-				form.NewTextInput(&g.Key).Required(),
+				form.NewTextInput(&g.Key).Disabled(),
 				form.NewTextarea(&g.Statement).Required(),
-				form.NewTextarea(&g.Measure),
-				form.NewTextInput(&g.Horizon),
+				form.NewTextarea(&g.Measure).DisabledOn(schema.OperationEdit),
+				form.NewTextInput(&g.Horizon).DisabledOn(schema.OperationEdit),
 				form.NewTextInput(&g.Status),
 			)
 		}).
@@ -101,7 +133,11 @@ func Goals() *halogen.Resource[models.Goal, models.User] {
 			}
 			return &row, nil
 		}).
-		FormLockedFunc(locked).
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Goal], _ *models.Goal) error {
+			next := data.Record()
+			return restate(next.Key, next.Statement, next.Status)
+		}).
+		AfterSave(reproject[models.Goal]).
 		Policy(open[models.Goal]())
 }
 
@@ -111,7 +147,7 @@ func Opportunities() *halogen.Resource[models.Opportunity, models.User] {
 		RecordTitleAttribute(func(o *models.Opportunity) *string { return &o.Key }).
 		Form(func(o *models.Opportunity) *form.Form {
 			return form.New(
-				form.NewTextInput(&o.Key).Required(),
+				form.NewTextInput(&o.Key).Disabled(),
 				form.NewTextarea(&o.Statement).Required(),
 				form.NewTextInput(&o.Status),
 			)
@@ -144,7 +180,11 @@ func Opportunities() *halogen.Resource[models.Opportunity, models.User] {
 			}
 			return &row, nil
 		}).
-		FormLockedFunc(lockedOpp).
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Opportunity], _ *models.Opportunity) error {
+			next := data.Record()
+			return restate(next.Key, next.Statement, next.Status)
+		}).
+		AfterSave(reproject[models.Opportunity]).
 		Policy(open[models.Opportunity]())
 }
 
@@ -154,10 +194,10 @@ func Solutions() *halogen.Resource[models.Solution, models.User] {
 		RecordTitleAttribute(func(s *models.Solution) *string { return &s.Key }).
 		Form(func(s *models.Solution) *form.Form {
 			return form.New(
-				form.NewTextInput(&s.Key).Required(),
-				form.NewTextInput(&s.Opportunity).Required(),
+				form.NewTextInput(&s.Key).Disabled(),
+				form.NewTextInput(&s.Opportunity).Required().DisabledOn(schema.OperationEdit),
 				form.NewTextarea(&s.Statement).Required(),
-				form.NewTextarea(&s.Bet),
+				form.NewTextarea(&s.Bet).DisabledOn(schema.OperationEdit),
 				form.NewTextInput(&s.Status),
 			)
 		}).
@@ -190,7 +230,11 @@ func Solutions() *halogen.Resource[models.Solution, models.User] {
 			}
 			return &row, nil
 		}).
-		FormLockedFunc(lockedSol).
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Solution], _ *models.Solution) error {
+			next := data.Record()
+			return restate(next.Key, next.Statement, next.Status)
+		}).
+		AfterSave(reproject[models.Solution]).
 		Policy(open[models.Solution]())
 }
 
@@ -200,13 +244,13 @@ func Experiments() *halogen.Resource[models.Experiment, models.User] {
 		RecordTitleAttribute(func(e *models.Experiment) *string { return &e.Key }).
 		Form(func(e *models.Experiment) *form.Form {
 			return form.New(
-				form.NewTextInput(&e.Key).Required(),
-				form.NewTextInput(&e.Solution).Required(),
+				form.NewTextInput(&e.Key).Disabled(),
+				form.NewTextInput(&e.Solution).Required().DisabledOn(schema.OperationEdit),
 				form.NewTextarea(&e.Statement).Required(),
-				form.NewTextarea(&e.Journey),
-				form.NewTextarea(&e.Measure),
-				form.NewTextInput(&e.Stage),
-				form.NewTextInput(&e.Mode),
+				form.NewTextarea(&e.Journey).DisabledOn(schema.OperationEdit),
+				form.NewTextarea(&e.Measure).DisabledOn(schema.OperationEdit),
+				form.NewTextInput(&e.Stage).DisabledOn(schema.OperationEdit),
+				form.NewTextInput(&e.Mode).DisabledOn(schema.OperationEdit),
 				form.NewTextInput(&e.Status),
 			)
 		}).
@@ -240,7 +284,11 @@ func Experiments() *halogen.Resource[models.Experiment, models.User] {
 			}
 			return &row, nil
 		}).
-		FormLockedFunc(lockedExp).
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Experiment], _ *models.Experiment) error {
+			next := data.Record()
+			return restate(next.Key, next.Statement, next.Status)
+		}).
+		AfterSave(reproject[models.Experiment]).
 		Policy(open[models.Experiment]())
 }
 

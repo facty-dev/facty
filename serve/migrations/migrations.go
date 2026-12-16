@@ -33,7 +33,7 @@ func createStrategy(ctx context.Context) error {
 	}{
 		{"strategy_goals", func(t *schema.Blueprint) {
 			t.ID()
-			t.String("key").Unique()
+			t.String("key").Unique().Default("")
 			t.Text("statement")
 			t.Text("measure").Default("")
 			t.String("horizon").Default("")
@@ -42,14 +42,14 @@ func createStrategy(ctx context.Context) error {
 		}},
 		{"strategy_opportunities", func(t *schema.Blueprint) {
 			t.ID()
-			t.String("key").Unique()
+			t.String("key").Unique().Default("")
 			t.Text("statement")
 			t.String("status").Default("")
 			t.Timestamps()
 		}},
 		{"strategy_solutions", func(t *schema.Blueprint) {
 			t.ID()
-			t.String("key").Unique()
+			t.String("key").Unique().Default("")
 			t.String("opportunity").Index()
 			t.Text("statement")
 			t.Text("bet").Default("")
@@ -58,7 +58,7 @@ func createStrategy(ctx context.Context) error {
 		}},
 		{"strategy_experiments", func(t *schema.Blueprint) {
 			t.ID()
-			t.String("key").Unique()
+			t.String("key").Unique().Default("")
 			t.String("solution").Index()
 			t.Text("statement")
 			t.Text("journey").Default("")
