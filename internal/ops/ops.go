@@ -325,6 +325,31 @@ var Registry = []Op{
 		},
 	},
 	{
+		Name:    "observe",
+		CLI:     []string{"observe"},
+		Summary: "What a tree shows before any document exists: code, tests, languages, frameworks, conventions.",
+		Params: []Param{
+			{Name: "repo", Description: "the checkout to read", Required: true, Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			return ObserveText(text(args, "repo"))
+		},
+	},
+	{
+		Name:    "ontology_drift",
+		CLI:     []string{"ontology", "drift"},
+		Summary: "Where the repository's document has stopped describing the tree; an empty report means it still does.",
+		Params: []Param{
+			{Name: "ontology", Description: "the document; .facty/ontology.json by default", Kind: "string"},
+			{Name: "root", Description: "the checkout to read", Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			return DriftText(ontologyFile(args), root(args))
+		},
+	},
+	{
 		Name:    "why",
 		CLI:     []string{"why"},
 		Summary: "The verdict, the reasoning that produced it, and what is worth asking next, in sentences.",

@@ -532,6 +532,16 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   <pack-dir>` are the two operations. `model.Rule` gained the optional `label`
   and `because` fields the trace reads |
 
+| observing and drift | built | `internal/ontology/observe.go`: `Observe` (what a
+  tree shows before any document exists — code, tests, languages, frameworks,
+  build markers, written conventions) and `ReportDrift` (code outside every tree
+  the document knows, tests it does not place, literals it names that the tree
+  no longer holds, top-level directories no pattern names). Operations:
+  `facty observe <repo>` and `facty ontology drift`. A fresh induction reports no
+  drift against its own tree; the first run of it found two real ones here (the
+  `spec` directory rule reading a Go package as a test tree, and three Cargo
+  entries left in the document after the Rust tree was deleted) |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -544,9 +554,6 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`observe` and drift** — the reading that says a tree has moved away from
-   its document since it was induced. `internal/ontology` has the document and
-   `Induce` the reading; the comparison is not built.
-2. **A live forge** — every GitHub path is proved against a test server and a
+1. **A live forge** — every GitHub path is proved against a test server and a
    fake forge; none of it has been driven against api.github.com from here (no
    network in this sandbox), so the first live run is the one to watch.

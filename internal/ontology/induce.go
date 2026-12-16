@@ -150,13 +150,15 @@ func extension(path string) string {
 
 // isTestPath says whether a path is a test by where it sits or by how it is
 // named.
+// isTestPath says whether a path is a test by how it is named or by where it
+// sits.
+//
+// The name is asked first, and for Go the name is the whole answer: a Go test
+// lives beside the code it tests as `*_test.go`, so a package that happens to be
+// called `spec` is a package, not a test tree. The directory rule is for the
+// layouts where a test tree is a place — `tests/`, `__tests__/`, `spec/`.
 func isTestPath(path string) bool {
 	segments := strings.Split(path, "/")
-	for i := len(segments) - 2; i >= 0; i-- {
-		if testSegments[segments[i]] {
-			return true
-		}
-	}
 	name := segments[len(segments)-1]
 	switch {
 	case strings.HasPrefix(name, "test_"):
@@ -166,6 +168,14 @@ func isTestPath(path string) bool {
 		return true
 	case strings.Contains(name, ".test."), strings.Contains(name, ".spec."):
 		return true
+	}
+	if strings.HasSuffix(name, ".go") {
+		return false
+	}
+	for i := len(segments) - 2; i >= 0; i-- {
+		if testSegments[segments[i]] {
+			return true
+		}
 	}
 	return false
 }
@@ -489,9 +499,15 @@ func testPatternsFor(paths []string) (string, []string) {
 // container files a repository has whether or not it names them, plus every
 // root-level file that is config by suffix or by name.
 func configPatterns(paths []string) []string {
-	config := []string{
-		"Dockerfile*", "docker-compose*", "compose.yaml", ".python-version",
-		".gitignore", ".dockerignore",
+	// A glob is a claim about any file of that shape, so it stands whether or
+	// not the tree holds one now. A literal name is a claim about a file, so it
+	// is named only when the file is there: a reading that listed files nobody
+	// has would report drift against itself.
+	config := []string{"Dockerfile*", "docker-compose*"}
+	for _, name := range []string{"compose.yaml", ".python-version", ".gitignore", ".dockerignore"} {
+		if hasFile(paths, name) {
+			config = append(config, name)
+		}
 	}
 	// The build files a repository has are named by name: a glob over the root
 	// would claim every file in it, and a repository whose manifest is not

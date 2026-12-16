@@ -34,12 +34,9 @@
       "facty",
       "LICENSE",
       "docs/**",
-      "Cargo.toml",
-      "Cargo.lock",
       "go.mod",
       "go.sum",
       "README.md",
-      "rust-toolchain.toml",
       "AGENTS.md"
     ]
   },
