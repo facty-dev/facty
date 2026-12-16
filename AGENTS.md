@@ -15,6 +15,7 @@
 > | the one model client | `internal/sense` |
 > | the intent tree's operations | `internal/strategy` |
 > | the interview, as slots | `internal/interview` — the table, the chain, the record |
+> | the questions waiting on a person | `internal/questions` — raised, answered, declined |
 > | the dashboard | `serve/` on `go.laravel.com`, with a Halogen panel at `/admin` |
 > | the binaries | `cmd/facty` (the CLI), `cmd/facty-serve` (the dashboard), `cmd/facty-dev` (tasks) |
 >

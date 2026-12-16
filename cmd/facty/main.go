@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/hook"
@@ -21,6 +22,7 @@ import (
 	"facty.dev/facty/internal/mcp"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/ops"
+	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/rules"
 	"facty.dev/facty/internal/selftest"
 	"facty.dev/facty/internal/sense"
@@ -131,13 +133,26 @@ func callOp(op ops.Op, rest []string) error {
 func usage() error {
 	fmt.Println(`facty — the review gate
 
-  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live] [--root <repo>] [--json]
+  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live] [--root <repo>] [--queue <dir>] [--json]
       Judge one changeset and print the judgment document. With --cache the
       claims that need a reading are answered from pinned answers; --live (or
       FACTY_SENSE=live) lets a miss be paid for instead of refused. --root
       builds the code index over that repository and adds what it says about
       the change: an untested symbol, a blast radius, a repository with no
-      suite.
+      suite. --queue writes the questions this decision leaves behind into that
+      checkout's queue, where facty inbox lists them and facty answer settles
+      them.
+
+  facty answer <question> <true|false> --by <name> [--because <why>] [--root <dir>]
+      Settle a question the gate could not. The answer becomes a fact that names
+      the person who gave it.
+
+  facty decline <question> --because <why> [--root <dir>]
+      Say a question cannot be answered, and why. A decline is visible on the
+      page and settles nothing.
+
+  facty inbox [--root <dir>]
+      The questions waiting on a person, from .facty/questions.
 
   facty selftest [--packs <dir>]
       Replay every signed pack to its expected verdict. This is the
@@ -295,6 +310,7 @@ func gateCommand(args []string) error {
 	ontologyPath := ""
 	cacheDir := ""
 	rootDir := ""
+	queueDir := ""
 	live := false
 	asJSON := false
 	for i := 0; i < len(args); i++ {
@@ -320,6 +336,12 @@ func gateCommand(args []string) error {
 				return fmt.Errorf("--root needs a directory")
 			}
 			rootDir = args[i+1]
+			i++
+		case "--queue":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--queue needs a directory")
+			}
+			queueDir = args[i+1]
 			i++
 		default:
 			if strings.HasPrefix(args[i], "-") {
@@ -369,6 +391,17 @@ func gateCommand(args []string) error {
 	decision, err := gate.DecideCited(caseDir, onto, judgment.DefaultPolicy(), cache, cited)
 	if err != nil {
 		return err
+	}
+	// A claim nobody evaluated is a question. The queue is where it waits for a
+	// person, and the answer becomes a fact the next decision reads.
+	if queueDir != "" {
+		raised := questions.RaisedBy(decision, time.Now().UTC().Format(time.RFC3339))
+		for _, question := range raised {
+			if err := questions.Save(queueDir, question); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(os.Stderr, "raised %d question(s) in %s\n", len(raised), questions.Dir(queueDir))
 	}
 	if asJSON {
 		encoded, err := json.MarshalIndent(decision, "", "  ")

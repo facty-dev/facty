@@ -1,10 +1,11 @@
 package ops
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"facty.dev/facty/internal/questions"
 )
 
 // Every signed pack is listed, and each one verifies: the catalogue reports what
@@ -68,22 +69,27 @@ func TestTheRegistryIsWellFormed(t *testing.T) {
 	}
 }
 
-// The inbox is a sentence when nothing waits and the question when one does.
+// The inbox is a sentence when nothing waits and the question when one does;
+// a settled question stops appearing in it.
 func TestTheInboxSaysWhatIsWaiting(t *testing.T) {
 	empty := t.TempDir()
 	if got := InboxText(empty); !strings.Contains(got, "nothing is waiting") {
 		t.Fatalf("an empty inbox says %q", got)
 	}
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".facty", "questions"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	question := `{"id":"q1","slot":"noticeDate","text":"When did you notify?","status":"open"}`
-	if err := os.WriteFile(filepath.Join(dir, ".facty", "questions", "q1.json"), []byte(question), 0o644); err != nil {
-		t.Fatal(err)
+	raised := questions.Raised("hollow-test", "2026-12-16T02:00:00Z")
+	if err := questions.Save(dir, raised); err != nil {
+		t.Fatalf("save: %v", err)
 	}
 	got := InboxText(dir)
-	if !strings.Contains(got, "q1") || !strings.Contains(got, "When did you notify?") {
+	if !strings.Contains(got, raised.ID) || !strings.Contains(got, "tests have real assertions") {
 		t.Fatalf("the inbox says %q", got)
+	}
+	settled := raised.Settled(true, "the tests assert", "chart", "2026-12-16T03:00:00Z")
+	if err := questions.Save(dir, settled); err != nil {
+		t.Fatalf("save settled: %v", err)
+	}
+	if got := InboxText(dir); !strings.Contains(got, "nothing is waiting") {
+		t.Fatalf("an answered question is still in the queue: %q", got)
 	}
 }

@@ -34,6 +34,7 @@ import (
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/pack"
+	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/sense"
 )
 
@@ -379,47 +380,24 @@ func static(contentType string, body []byte) web.Handler {
 }
 
 // QuestionRow is one question the gate could not answer for itself: what it
-// asked, which slot it fills, and where it stands.
+// asked and where it stands.
 type QuestionRow struct {
 	ID     string
-	Slot   string
+	Claim  string
 	Text   string
 	Status string
 }
 
-// Inbox reads the questions waiting for a person, in id order.
+// Inbox reads the queue, settled questions included: an answer stays on the
+// page and stops appearing in the queue a person works through.
 func Inbox(root string) []QuestionRow {
-	dir := filepath.Join(root, ".facty", "questions")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var rows []QuestionRow
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var question struct {
-			ID     string `json:"id"`
-			Slot   string `json:"slot"`
-			Text   string `json:"text"`
-			Status string `json:"status"`
-		}
-		if err := json.Unmarshal(raw, &question); err != nil {
-			continue
-		}
-		if question.Status == "" {
-			question.Status = "open"
-		}
+	listed := questions.List(root)
+	rows := make([]QuestionRow, 0, len(listed))
+	for _, question := range listed {
 		rows = append(rows, QuestionRow{
-			ID: question.ID, Slot: question.Slot, Text: question.Text, Status: question.Status,
+			ID: question.ID, Claim: question.Claim, Text: question.Sentence(), Status: string(question.Status),
 		})
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 	return rows
 }
 
@@ -431,10 +409,10 @@ func InboxPage(rows []QuestionRow) string {
 		out.WriteString("<p>Nothing is waiting: no question has been raised that needs a person.</p>\n")
 		return out.String()
 	}
-	out.WriteString("<table>\n<tr><th>id</th><th>slot</th><th>status</th><th>what it asks</th></tr>\n")
+	out.WriteString("<table>\n<tr><th>id</th><th>claim</th><th>status</th><th>what it asks</th></tr>\n")
 	for _, row := range rows {
 		fmt.Fprintf(&out, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
-			escape(row.ID), escape(row.Slot), escape(row.Status), escape(row.Text))
+			escape(row.ID), escape(row.Claim), escape(row.Status), escape(row.Text))
 	}
 	out.WriteString("</table>\n")
 	return out.String()

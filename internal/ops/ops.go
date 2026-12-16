@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"facty.dev/facty/internal/adopt"
 	"facty.dev/facty/internal/gate"
@@ -23,6 +24,7 @@ import (
 	"facty.dev/facty/internal/keys"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/pack"
+	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/strategy"
 )
@@ -185,6 +187,50 @@ var Registry = []Op{
 				return "", err
 			}
 			return ExplainText(raw)
+		},
+	},
+	{
+		Name:    "answer_question",
+		CLI:     []string{"answer"},
+		Summary: "Settle a question the gate could not: the answer becomes a fact that names the person who gave it.",
+		Params: []Param{
+			{Name: "id", Description: "the question, as `facty inbox` names it", Required: true, Kind: "string"},
+			{Name: "held", Description: "whether the claim holds: true or false", Required: true, Kind: "string"},
+			{Name: "by", Description: "who answered, by name", Required: true, Kind: "string"},
+			{Name: "because", Description: "what they said, ideally with the evidence", Kind: "string"},
+			{Name: "at", Description: "when, as an ISO 8601 instant; now by default", Kind: "string"},
+			{Name: "root", Description: "the checkout holding the queue", Kind: "string"},
+		},
+		MCP: false, // a person answers, and is named for it
+		Run: func(args map[string]any) (string, error) {
+			held, err := yesOrNo(text(args, "held"))
+			if err != nil {
+				return "", err
+			}
+			return settle(root(args), text(args, "id"), func(question questions.Question) questions.Question {
+				return question.Settled(held, text(args, "because"), text(args, "by"), when(text(args, "at")))
+			})
+		},
+	},
+	{
+		Name:    "decline_question",
+		CLI:     []string{"decline"},
+		Summary: "Say a question cannot be answered, and why. A decline is visible and settles nothing.",
+		Params: []Param{
+			{Name: "id", Description: "the question, as `facty inbox` names it", Required: true, Kind: "string"},
+			{Name: "because", Description: "why nobody can answer it", Required: true, Kind: "string"},
+			{Name: "at", Description: "when, as an ISO 8601 instant; now by default", Kind: "string"},
+			{Name: "root", Description: "the checkout holding the queue", Kind: "string"},
+		},
+		MCP: false, // a person declines, and says why
+		Run: func(args map[string]any) (string, error) {
+			because := text(args, "because")
+			if because == "" {
+				return "", fmt.Errorf("a decline says why: --because <the reason>")
+			}
+			return settle(root(args), text(args, "id"), func(question questions.Question) questions.Question {
+				return question.DeclinedBy(because, when(text(args, "at")))
+			})
 		},
 	},
 	{
@@ -460,36 +506,13 @@ func ExplainText(raw []byte) (string, error) {
 
 // InboxText lists the questions waiting on a person, from .facty/questions.
 func InboxText(root string) string {
-	entries, err := os.ReadDir(filepath.Join(root, ".facty", "questions"))
-	if err != nil {
+	waiting := questions.Waiting(root)
+	if len(waiting) == 0 {
 		return "nothing is waiting: no question needs a person\n"
 	}
-	var lines []string
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(root, ".facty", "questions", entry.Name()))
-		if err != nil {
-			continue
-		}
-		var question struct {
-			ID     string `json:"id"`
-			Slot   string `json:"slot"`
-			Status string `json:"status"`
-			Text   string `json:"text"`
-		}
-		if err := json.Unmarshal(raw, &question); err != nil {
-			continue
-		}
-		if question.Status == "" {
-			question.Status = "open"
-		}
-		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s", question.ID, question.Slot, question.Status, question.Text))
-	}
-	sort.Strings(lines)
-	if len(lines) == 0 {
-		return "nothing is waiting: no question needs a person\n"
+	lines := make([]string, 0, len(waiting))
+	for _, question := range waiting {
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s", question.ID, question.Claim, question.Status, question.Sentence()))
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -566,6 +589,40 @@ func interviewKind(name string) (interview.Kind, error) {
 		return "", fmt.Errorf("no interview kind %q: ost or ontology", name)
 	}
 	return kind, nil
+}
+
+// settle loads one question, hands it to a change, and writes it back: the
+// queue is the record, and a question that is not in it is a bug.
+func settle(dir, id string, change func(questions.Question) questions.Question) (string, error) {
+	question, err := questions.Load(dir, id)
+	if err != nil {
+		return "", err
+	}
+	question = change(question)
+	if err := questions.Save(dir, question); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s: %s", question.ID, question.Status), nil
+}
+
+// yesOrNo reads an answer a person typed: whether the claim holds.
+func yesOrNo(value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "true", "yes", "held", "1":
+		return true, nil
+	case "false", "no", "not-held", "0":
+		return false, nil
+	}
+	return false, fmt.Errorf("held needs true or false, not %q", value)
+}
+
+// when is the instant a question was answered or declined. Time is data: the
+// caller may name it, and a surface that does not is the clock a person reads.
+func when(at string) string {
+	if at != "" {
+		return at
+	}
+	return time.Now().UTC().Format(time.RFC3339)
 }
 
 // Find is the operation called name.

@@ -3,12 +3,11 @@ package serve
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/questions"
 )
 
 // ontologyDoc is the ontology package's type, named here for the test above.
@@ -259,20 +258,15 @@ func TestTheInboxShowsTheQuestionsWaiting(t *testing.T) {
 
 	// And one with a question in it lists the question.
 	dir := t.TempDir()
-	questions := filepath.Join(dir, ".facty", "questions")
-	if err := os.MkdirAll(questions, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	err = os.WriteFile(filepath.Join(questions, "q1.json"),
-		[]byte(`{"id":"q1","slot":"noticeDate","text":"On what date did you notify the insurer?","status":"open"}`), 0o644)
-	if err != nil {
+	question := questions.Raised("description-mismatch", "2026-12-16T02:00:00Z")
+	if err := questions.Save(dir, question); err != nil {
 		t.Fatal(err)
 	}
 	rows := Inbox(dir)
-	if len(rows) != 1 || rows[0].ID != "q1" || rows[0].Slot != "noticeDate" {
+	if len(rows) != 1 || rows[0].ID != question.ID || rows[0].Claim != "description-mismatch" {
 		t.Fatalf("the inbox read %v", rows)
 	}
-	if page := InboxPage(rows); !strings.Contains(page, "On what date did you notify the insurer?") {
+	if page := InboxPage(rows); !strings.Contains(page, "description matches the diff") {
 		t.Fatalf("the page does not carry the question:\n%s", page)
 	}
 }

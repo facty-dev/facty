@@ -139,6 +139,26 @@ func TestTheInterviewCommandAsksAndAnswers(t *testing.T) {
 	}
 }
 
+// A claim nobody evaluated waits in the queue, and an answer settles it: the
+// gate raises, the inbox lists, the person answers and the question leaves.
+func TestTheGateRaisesAQuestionThatAnswerSettles(t *testing.T) {
+	caseDir, ontology := corpus(t, "04-claim-vs-diff")
+	dir := t.TempDir()
+	runCaptured(t, "gate", caseDir, "--ontology", ontology, "--queue", dir)
+	listing := runCaptured(t, "inbox", "--root", dir)
+	if !strings.Contains(listing, "q:description-mismatch") {
+		t.Fatalf("the gate raised nothing a person can see:\n%s", listing)
+	}
+	out := runCaptured(t, "answer", "q:description-mismatch", "true",
+		"--because", "the body names the files", "--by", "chart", "--root", dir)
+	if !strings.Contains(out, "answered") {
+		t.Fatalf("the answer said %q", out)
+	}
+	if after := runCaptured(t, "inbox", "--root", dir); strings.Contains(after, "q:description-mismatch") {
+		t.Fatalf("an answered question stayed in the queue:\n%s", after)
+	}
+}
+
 func TestVersionAndHelpAnswer(t *testing.T) {
 	if got := strings.TrimSpace(runCaptured(t, "version")); got != version {
 		t.Fatalf("version printed %q", got)
