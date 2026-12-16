@@ -20,8 +20,17 @@ choose() {
         return 1
     fi
 
+    # The Go build, when there is one: `go build -o bin/facty ./cmd/facty`.
+    # It is the port's binary and sits beside the crates while both are here.
+    go_bin="$DIR/bin/facty"
     release="$DIR/target/release/facty"
     debug="$DIR/target/debug/facty"
+
+    if [ -x "$go_bin" ]; then
+        printf '%s\n' "$go_bin"
+        return 0
+    fi
+
 
     # In a git worktree there is no `target/` — the build lives in the main
     # checkout, and the common git dir is how to find it. Without this a worktree
@@ -37,6 +46,7 @@ choose() {
             esac
             main="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
             if [ -n "$main" ] && [ "$main" != "$DIR" ]; then
+                go_bin="$main/bin/facty"
                 release="$main/target/release/facty"
                 debug="$main/target/debug/facty"
             fi

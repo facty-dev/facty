@@ -68,3 +68,6 @@ tests/gate-corpus/.cache/embeddings/
 
 # insta writes a pending snapshot when a test fails; it is scratch, not a result
 *.snap.new
+
+# the Go build
+bin/
