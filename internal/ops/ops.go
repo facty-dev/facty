@@ -155,6 +155,22 @@ var Registry = []Op{
 		}),
 	},
 	{
+		Name:    "bundle_verify",
+		CLI:     []string{"bundle", "verify"},
+		Summary: "Verify a signed pack: the signature over the canonical manifest, and every contents hash.",
+		Params: []Param{
+			{Name: "dir", Description: "the bundle directory", Required: true, Kind: "string"},
+		},
+		MCP: true,
+		Run: func(args map[string]any) (string, error) {
+			dir := text(args, "dir")
+			if err := bundle.Verify(dir); err != nil {
+				return "", err
+			}
+			return dir + ": verified", nil
+		},
+	},
+	{
 		Name:    "ost_node_update",
 		CLI:     []string{"strategy", "node-update"},
 		Summary: "Restate a node, or record where it stands. A retired node stays in the tree.",
