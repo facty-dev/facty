@@ -61,7 +61,70 @@ func run(args []string) error {
 	case "--help", "-h", "help":
 		return usage()
 	}
+	// An operation the registry declares is dispatched from the table: one
+	// declaration, and the CLI and the MCP server answer the same set.
+	if op, ok := lookupOp(args); ok {
+		return callOp(op, args[len(op.CLI):])
+	}
 	return fmt.Errorf("no such command %q; try `facty help`", args[0])
+}
+
+// lookupOp finds the registry entry whose CLI path the arguments start with.
+func lookupOp(args []string) (ops.Op, bool) {
+	for _, op := range ops.Registry {
+		if len(args) < len(op.CLI) {
+			continue
+		}
+		match := true
+		for i, part := range op.CLI {
+			if args[i] != part {
+				match = false
+				break
+			}
+		}
+		if match {
+			return op, true
+		}
+	}
+	return ops.Op{}, false
+}
+
+// callOp turns the remaining arguments into the operation's map: a flag
+// (`--name value`) by name, a bare word into the next required parameter the
+// registry lists, so `strategy opportunity-create "a problem"` reads the way a
+// person would say it.
+func callOp(op ops.Op, rest []string) error {
+	arguments := map[string]any{}
+	next := 0
+	required := []string{}
+	for _, param := range op.Params {
+		if param.Required {
+			required = append(required, param.Name)
+		}
+	}
+	for i := 0; i < len(rest); i++ {
+		arg := rest[i]
+		if strings.HasPrefix(arg, "--") {
+			name := strings.TrimPrefix(arg, "--")
+			if i+1 >= len(rest) {
+				return fmt.Errorf("--%s needs a value", name)
+			}
+			arguments[name] = rest[i+1]
+			i++
+			continue
+		}
+		if next >= len(required) {
+			return fmt.Errorf("%s takes no more positional arguments", op.Name)
+		}
+		arguments[required[next]] = arg
+		next++
+	}
+	out, err := op.Run(arguments)
+	if err != nil {
+		return err
+	}
+	fmt.Println(out)
+	return nil
 }
 
 func usage() error {
@@ -83,6 +146,10 @@ func usage() error {
   facty mcp
       Serve the model-callable operations on stdio. tools/list and tools/call
       are the registry's, and a call that may spend is capped per session.
+
+  facty <operation> [args]
+      Every operation the registry declares is dispatched from the table, so
+      the CLI and the MCP server answer the same set: facty ops lists them.
 
   facty index [--root <dir>] [--json]
       Parse every Go file the ontology calls source or a test tree, and say

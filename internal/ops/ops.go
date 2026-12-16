@@ -18,6 +18,7 @@ import (
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/sense"
+	"facty.dev/facty/internal/strategy"
 )
 
 // Param is one argument an operation takes.
@@ -58,6 +59,89 @@ var Registry = []Op{
 		spends: true,
 		Run:    runGate,
 	},
+	{
+		Name:    "ost_opportunity_create",
+		CLI:     []string{"strategy", "opportunity-create"},
+		Summary: "State a problem in the way of the outcome.",
+		Params: []Param{
+			{Name: "statement", Description: "the problem, in the words of whoever has it", Required: true, Kind: "string"},
+			{Name: "parent", Description: "the problem this one sits under", Kind: "string"},
+			{Name: "status", Description: "supported, validated or retired", Kind: "string"},
+		},
+		MCP: false, // intent enters from a person, and the tree's invariants are between nodes
+		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
+			return tree.AddOpportunity(text(args, "statement"), text(args, "parent"), text(args, "status"))
+		}),
+	},
+	{
+		Name:    "ost_solution_create",
+		CLI:     []string{"strategy", "solution-create"},
+		Summary: "State a bet: what would answer one problem.",
+		Params: []Param{
+			{Name: "opportunity", Description: "the problem the bet answers", Required: true, Kind: "string"},
+			{Name: "statement", Description: "what you would do", Required: true, Kind: "string"},
+			{Name: "bet", Description: "what the bet is", Kind: "string"},
+		},
+		MCP: true,
+		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
+			return tree.AddSolution(text(args, "opportunity"), text(args, "statement"), text(args, "bet"))
+		}),
+	},
+	{
+		Name:    "ost_experiment_create",
+		CLI:     []string{"strategy", "experiment-create"},
+		Summary: "State a slice: the smallest test of one bet, with the signal that would pass it.",
+		Params: []Param{
+			{Name: "solution", Description: "the bet this slice tests", Required: true, Kind: "string"},
+			{Name: "statement", Description: "the hypothesis", Required: true, Kind: "string"},
+			{Name: "measure", Description: "how the signal is read", Required: true, Kind: "string"},
+			{Name: "source", Description: "where the reading comes from", Kind: "string"},
+			{Name: "journey", Description: "the path a person walks", Kind: "string"},
+		},
+		MCP: true,
+		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
+			return tree.AddExperiment(text(args, "solution"), text(args, "statement"),
+				text(args, "journey"), text(args, "measure"), text(args, "source"), 0)
+		}),
+	},
+	{
+		Name:    "ost_evidence_attach",
+		CLI:     []string{"strategy", "evidence-attach"},
+		Summary: "Record what was seen, on a node that has to exist.",
+		Params: []Param{
+			{Name: "node", Description: "the node the evidence is about", Required: true, Kind: "string"},
+			{Name: "kind", Description: "what kind of evidence", Required: true, Kind: "string"},
+			{Name: "reference", Description: "something a reader can follow", Required: true, Kind: "string"},
+			{Name: "note", Description: "what it showed", Kind: "string"},
+		},
+		MCP: true,
+		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
+			return tree.AttachEvidence(text(args, "node"), text(args, "kind"), text(args, "reference"), text(args, "note"))
+		}),
+	},
+}
+
+// treeWrite is one operating on the tree: load the document, call the
+// operation, save it. A failed validation leaves the document untouched.
+func treeWrite(op func(tree *strategy.Tree, args map[string]any) (string, error)) func(map[string]any) (string, error) {
+	return func(args map[string]any) (string, error) {
+		root := text(args, "root")
+		if root == "" {
+			root = "."
+		}
+		tree, err := strategy.Load(root)
+		if err != nil {
+			return "", err
+		}
+		id, err := op(tree, args)
+		if err != nil {
+			return "", err
+		}
+		if err := tree.Save(root); err != nil {
+			return "", err
+		}
+		return id, nil
+	}
 }
 
 func runGate(args map[string]any) (string, error) {
