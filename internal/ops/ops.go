@@ -33,6 +33,7 @@ import (
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/senses"
 	"facty.dev/facty/internal/signal"
+	"facty.dev/facty/internal/slices"
 	"facty.dev/facty/internal/spec"
 	"facty.dev/facty/internal/strategy"
 )
@@ -359,6 +360,20 @@ var Registry = []Op{
 		Run: func(args map[string]any) (string, error) {
 			return evaluate(root(args), text(args, "experiment"), when(text(args, "at")))
 		},
+	},
+	{
+		Name:    "ost_propose_slices",
+		CLI:     []string{"strategy", "propose-slices"},
+		Summary: "Ask the model for slices at a bet, and let the tree refuse the ones that break its contract.",
+		Params: []Param{
+			{Name: "solution", Description: "the bet, such as SOL-1", Required: true, Kind: "string"},
+			{Name: "cache", Description: "a directory of pinned answers, so a replay costs nothing", Kind: "string"},
+			{Name: "live", Description: "true: a miss may be paid for instead of refused", Kind: "string"},
+			{Name: "root", Description: "the checkout holding the tree", Kind: "string"},
+		},
+		MCP:    true, // the model proposing is what this operation is
+		spends: true,
+		Run:    proposeSlices,
 	},
 	{
 		Name:    "ost_goal_create",
@@ -738,6 +753,32 @@ func evaluate(dir, experiment, at string) (string, error) {
 		verdict = fmt.Sprintf("Measured %s against %s.", reading.Measured, source)
 	}
 	return fmt.Sprintf("%s  %s  — %s. %s", experiment, status, reading.Detail, verdict), nil
+}
+
+// proposeSlices asks the model for slices at one bet and lets the tree judge
+// them. It writes nothing: a proposal is a claim about what to try, and a person
+// decides what lands.
+func proposeSlices(args map[string]any) (string, error) {
+	dir := root(args)
+	tree, err := strategy.Load(dir)
+	if err != nil {
+		return "", err
+	}
+	cacheDir := text(args, "cache")
+	if cacheDir == "" {
+		cacheDir = filepath.Join(dir, ".facty", "claims")
+	}
+	cache := &sense.Cache{
+		Dir: cacheDir, Backend: "pydantic",
+		Live:     text(args, "live") == "true" || os.Getenv("FACTY_SENSE") == "live",
+		Endpoint: os.Getenv("FACTY_PROVIDER_BASE_URL"),
+		APIKey:   os.Getenv("MISTRAL_API_KEY"),
+	}
+	judged, err := slices.Ask(cache.Answer, tree, text(args, "solution"))
+	if err != nil {
+		return "", err
+	}
+	return slices.Prose(judged), nil
 }
 
 // ctx is the context an operation runs under: a CLI has no request to cancel.

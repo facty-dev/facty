@@ -515,6 +515,15 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   and a source nobody can read is inconclusive, never missed. `gate-pr` leaves
   the review record the first one reads |
 
+| proposing a slice | built | `internal/propose` (the prompt, the shape check, one
+  repair, a miss is unproven rather than a retry) and `internal/slices`: the
+  question about a bet, and the tree as the judge of every candidate — each is
+  tried on a copy, so a refusal changes nothing and `wrote` is always false.
+  `facty strategy propose-slices <SOL-id>` is the operation, `spends: true`, and
+  it is the only OST read that does. `strategy.ParseThreshold` is the closed
+  `at least 1` / `at most 0` grammar; a proposal must also name the source its
+  value is read from |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -527,11 +536,7 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`ost_propose_slices`** — the model proposes candidate slices for a bet and
-   the tree refuses the ones that break its contract (Rust:
-   `crates/facty-gate/src/slices.rs` + `propose.rs`). The one OST read a
-   harness names that is still missing; it is the only read that spends.
-2. **`why` and `diagnose`** — `explain` renders a decision document; the Rust
+1. **`why` and `diagnose`** — `explain` renders a decision document; the Rust
    pair read a case (pack + facts) and rendered the reasoning. Porting them
    means a `why` over `internal/engine`'s own output.
 3. **`observe` and drift** — the reading that says a tree has moved away from

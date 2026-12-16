@@ -171,3 +171,49 @@ func TestAStatementCanBeRestated(t *testing.T) {
 		t.Fatal("a node that does not exist was restated")
 	}
 }
+
+// A threshold is a closed grammar: a slice with a sentence in that field is a
+// slice nobody can evaluate, so it is refused when it is stated.
+func TestAThresholdIsAStatedLineOrNothing(t *testing.T) {
+	atLeast, err := ParseThreshold("at least 1")
+	if err != nil || atLeast.AtLeast == nil || *atLeast.AtLeast != 1 {
+		t.Fatalf("at least 1 = %+v, err %v", atLeast, err)
+	}
+	atMost, err := ParseThreshold("at most 0")
+	if err != nil || atMost.AtMost == nil || *atMost.AtMost != 0 {
+		t.Fatalf("at most 0 = %+v, err %v", atMost, err)
+	}
+	for _, sentence := range []string{"", "roughly none", "at least plenty"} {
+		if _, err := ParseThreshold(sentence); err == nil {
+			t.Errorf("%q was accepted as a threshold", sentence)
+		}
+	}
+}
+
+// A slice stated with the whole signal it will be judged by needs the pieces
+// that make it evaluable: a statement, a measure, a threshold and a source.
+func TestASliceNeedsASignalItCanBeJudgedBy(t *testing.T) {
+	tree, err := Load(copyTree(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := 0.0
+	good := PassSignal{
+		Measure:   "misses",
+		Threshold: Threshold{AtMost: &limit},
+		Source:    "json:r.json#/x",
+	}
+	noSource := good
+	noSource.Source = ""
+	if _, err := tree.AddSlice("SOL-1", "a slice", "a path", noSource); err == nil {
+		t.Error("a slice with no source was accepted")
+	}
+	noThreshold := good
+	noThreshold.Threshold = Threshold{}
+	if _, err := tree.AddSlice("SOL-1", "a slice", "a path", noThreshold); err == nil {
+		t.Error("a slice with no threshold was accepted")
+	}
+	if _, err := tree.AddSlice("SOL-1", "a slice", "a path", good); err != nil {
+		t.Fatalf("a stated slice was refused: %v", err)
+	}
+}
