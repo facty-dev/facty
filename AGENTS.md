@@ -391,28 +391,43 @@ Phase vocabularies differ by surface: the decision agent uses
 ### Per-workspace environments (`orca.yaml`)
 
 A workspace can run on a disposable four-CPU Ubuntu VM with Multipass, reached
-over SSH. The recipe lives in the `orca-multipass-workspace` Orca plugin, not in
-this repository: it is machine knowledge, and a plugin contributes it to every
-project. `orca.yaml` here keeps the part that is this repository's own,
-`scripts.setup`.
+over SSH. The recipe is declared here, under `environmentRecipes`, and its
+scripts are in `scripts/orca-vm/`. It is declared rather than left to the
+`orca-multipass-workspace` plugin because `orca vm recipe doctor` reads only a
+project's own `orca.yaml`: a recipe that lives only in a plugin cannot be
+checked from inside the checkout it runs. The scripts are the plugin's,
+vendored; the plugin stays the place they are developed, and projects with no
+recipe of their own still get it from there.
 
-- `scripts/workspace-setup.sh` installs the pinned toolchain when it is missing
-  and fetches crates. It fails loudly on a machine nobody provisioned rather
-  than bootstrapping a toolchain there.
+- `orca vm recipe doctor multipass-workspace` is the free gate. It boots
+  nothing and checks the recipe id, that each of create, suspend, resume and
+  destroy resolves to an executable, and that suspend and resume are paired. It
+  is clear only with no `fail` and no `warn`, and repo-relative script paths are
+  what keeps it warning-free — an inline command is reported as "not a
+  repo-relative path".
+- `scripts.setup` is `scripts/workspace-setup.sh`, the part that is this
+  repository's own. It installs the pinned toolchain when it is missing and
+  fetches crates. It fails loudly on a machine nobody provisioned rather than
+  bootstrapping a toolchain there.
 - `orca vm env doctor --run-setup --json` runs inside the VM and checks the
   environment itself: cargo, an agent CLI, Git fetch and a dry-run push, the
-  setup script, free disk.
+  setup script, free disk. `--run-setup` runs `scripts.setup` again and fails on
+  a nonzero exit; without it the doctor only reports whether setup has run.
 - The image installs by the same manifest rules that doctor checks against
   (`Cargo.toml`, `go.mod`, `package.json`, `uv.lock`, `Gemfile`), so a
   workspace's toolchains follow the checkout.
-- Git authenticates through `gh`; no script writes a token. A new machine needs
-  one interactive sign-in:
+- Git authenticates through `gh`; no script writes a token. Every VM is new, so
+  every VM starts without a credential and the dry-run push is refused until
+  somebody signs in, once per machine:
   `ssh -i ~/.local/state/orca/multipass/id_ed25519 ubuntu@<ip> 'gh auth login --web'`.
-  Vibe is installed but needs `MISTRAL_API_KEY` in the session before it works.
-- `orca vm recipe doctor` reads only a repository's `orca.yaml`, so it cannot
-  check a plugin recipe from inside a project. The plugin's own `check.sh` does
-  it against a throwaway repository, and `check.sh --repo <dir> --provision`
-  runs the whole lifecycle against a real checkout.
+  That refusal is the honest state, not a broken recipe. Vibe is installed but
+  needs `MISTRAL_API_KEY` in the session before it works.
+- Both recipes carry the id `multipass-workspace`: this one, and the plugin's,
+  for projects that declare none. Orca refuses two *plugins* claiming one id; a
+  repository's own recipe against a plugin's of the same id was not tested with
+  a workspace creation. Disabling the plugin
+  (`orca plugin disable local.orca-multipass-workspace`) is the fallback if the
+  picker lists it twice.
 
 ### Rust (the only implementation)
 

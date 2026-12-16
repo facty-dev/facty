@@ -1,14 +1,31 @@
 # Orca configuration for this repository.
 #
-# The recipe that runs a workspace on a disposable VM lives in the
-# `orca-multipass-workspace` plugin, not here: it is machine knowledge, and a
-# plugin contributes it to every project without an orca.yaml. A project that
-# would rather not install a plugin can paste
-# `recipes/multipass-workspace.yaml` from that folder under `environmentRecipes`
-# below and get the same commands from the repository.
+# A workspace can run on a disposable four-CPU Ubuntu VM with Multipass,
+# reached over SSH, with the toolchains this checkout's manifests imply. The
+# recipe is declared here rather than left to the `orca-multipass-workspace`
+# plugin so that `orca vm recipe doctor multipass-workspace` can check it from
+# inside this repository: the doctor reads a project's own orca.yaml and cannot
+# see a plugin's recipe. The scripts under scripts/orca-vm/ are that plugin's,
+# vendored verbatim at 1.0.0 apart from the recipe id in their comments, so a
+# bump is a copy rather than a merge. The plugin stays the place they are
+# developed, and a project that declares no recipe still gets it from there.
 #
-# What stays here is the part that is this repository's own: what to install
-# once a checkout exists. It runs once per workspace, from the worktree root.
+# What is this repository's own is what to do once a checkout exists inside the
+# environment. That runs once per workspace, from the worktree root.
 
 scripts:
   setup: bash scripts/workspace-setup.sh
+
+environmentRecipes:
+  - id: multipass-workspace
+    name: Multipass Workspace
+    description: A four-CPU disposable Ubuntu workspace with Multipass, reached over SSH, with toolchains installed from the checkout's manifests.
+    create: ./scripts/orca-vm/multipass-create.sh
+    suspend: ./scripts/orca-vm/multipass-suspend.sh
+    resume: ./scripts/orca-vm/multipass-resume.sh
+    destroy: ./scripts/orca-vm/multipass-destroy.sh
+    # A cold VM installs the base packages, gh, uv, the Rust toolchain from
+    # rust-toolchain.toml and the Vibe CLI before it clones anything.
+    timeoutSeconds:
+      create: 1800
+      destroy: 120
