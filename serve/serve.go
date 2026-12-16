@@ -80,7 +80,6 @@ func Rows(root string) []Row {
 // Page renders the queue.
 func Page(rows []Row) string {
 	var out strings.Builder
-	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — reviews</title>\n")
 	out.WriteString("<h1>Reviews</h1>\n<p>The verdict each case reached, as the gate decided it.</p>\n")
 	if len(rows) == 0 {
 		out.WriteString("<p>No case could be judged: the corpus or the ontology is missing.</p>\n")
@@ -104,7 +103,6 @@ func escape(text string) string {
 // would disagree with the document, so it renders the document.
 func ReviewPage(name string, decision *judgment.Decision) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — %s</title>\n", escape(name))
 	fmt.Fprintf(&out, "<h1>%s</h1>\n<p>Verdict: <strong>%s</strong></p>\n", escape(name), escape(decision.Verdict))
 	for nth, section := range decision.Sections() {
 		fmt.Fprintf(&out, "<section><h2>%d %s</h2>\n<p>%s</p>\n", nth+1, escape(section.Heading), escape(section.Question))
@@ -147,7 +145,7 @@ func Review(root, name string) (string, bool) {
 // with the gate about what a convention means.
 func OntologyPage(o *ontology.Ontology) string {
 	var out strings.Builder
-	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — ontology</title>\n<h1>Ontology</h1>\n")
+	out.WriteString("<h1>Ontology</h1>\n")
 	fmt.Fprintf(&out, "<p>Repository: <strong>%s</strong></p>\n", escape(o.Repo))
 	out.WriteString("<table>\n")
 	for _, row := range [][2]string{
@@ -252,7 +250,7 @@ func countFiles(dir string) int {
 // BundlesPage renders the catalog.
 func BundlesPage(rows []BundleRow) string {
 	var out strings.Builder
-	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — bundles</title>\n<h1>Bundles</h1>\n")
+	out.WriteString("<h1>Bundles</h1>\n")
 	if len(rows) == 0 {
 		out.WriteString("<p>No signed bundle is on disk in this checkout.</p>\n")
 		return out.String()
@@ -350,7 +348,7 @@ func MergeState(root string) (enabled bool, licence string, by string) {
 // PolicyPage renders the policy screen.
 func PolicyPage(root string, o *ontology.Ontology) string {
 	var out strings.Builder
-	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — policy</title>\n<h1>Policy</h1>\n")
+	out.WriteString("<h1>Policy</h1>\n")
 	fmt.Fprintf(&out, "<p>Read from <code>%s</code>. Nothing here decides anything.</p>\n", escape(root))
 	out.WriteString("<table>\n<tr><th>layer</th><th>what</th><th>says</th><th>read from</th></tr>\n")
 	for _, row := range PolicyRows(root, o) {
@@ -361,38 +359,49 @@ func PolicyPage(root string, o *ontology.Ontology) string {
 	return out.String()
 }
 
+// static serves one embedded asset.
+func static(contentType string, body []byte) web.Handler {
+	return web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(http.StatusOK)
+		w.Write(body)
+	}))
+}
+
 // Handler is the application as an http.Handler, so a test can drive it without
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
 	app, err := laravel.New(laravel.Options{
 		Routes: laravel.Routes{
 			Bare: func(route *routing.Router, cfg *config.Config) {
+				route.Get("/app.css", static("text/css; charset=utf-8", stylesheet))
+				route.Get("/favicon.ico", static("image/x-icon", favicon))
 				route.Get("/", func(r *web.Request) *web.Response {
-					return web.HTML(Page(Rows(root)))
+					return web.HTML(Shell("Reviews", "reviews", Page(Rows(root))))
 				})
 				route.Get("/policy", func(r *web.Request) *web.Response {
 					o, ok := OntologyAt(root)
 					if !ok {
 						o = &ontology.Ontology{}
 					}
-					return web.HTML(PolicyPage(root, o))
+					return web.HTML(Shell("Policy", "policy", PolicyPage(root, o)))
 				})
 				route.Get("/bundles", func(r *web.Request) *web.Response {
-					return web.HTML(BundlesPage(Bundles(root)))
+					return web.HTML(Shell("Bundles", "bundles", BundlesPage(Bundles(root))))
 				})
 				route.Get("/ontology", func(r *web.Request) *web.Response {
 					o, ok := OntologyAt(root)
 					if !ok {
 						return web.Fail(web.Errorf(http.StatusNotFound, "this checkout has no ontology"))
 					}
-					return web.HTML(OntologyPage(o))
+					return web.HTML(Shell("Ontology", "ontology", OntologyPage(o)))
 				})
 				route.Get("/reviews/{case}", func(r *web.Request) *web.Response {
 					page, ok := Review(root, r.PathValue("case"))
 					if !ok {
 						return web.Fail(web.Errorf(http.StatusNotFound, "no such case"))
 					}
-					return web.HTML(page)
+					return web.HTML(Shell("Review", "reviews", page))
 				})
 			},
 			Health: "/up",

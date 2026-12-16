@@ -203,3 +203,39 @@ func TestAStatedDispositionIsReadAndHardCannotBeMoved(t *testing.T) {
 		t.Error("`hard` was moved")
 	}
 }
+
+// Every screen renders inside the shell: the rail, the stylesheet link, and the
+// skip link, so the console reads as an application rather than a debug dump.
+func TestEveryScreenIsWrappedInTheShell(t *testing.T) {
+	handler, err := Handler(root())
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	for _, path := range []string{"/", "/bundles", "/policy", "/ontology", "/reviews/03-unparseable-diff"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request(http.MethodGet, path))
+		body := recorder.Body.String()
+		for _, want := range []string{
+			"<link rel=\"stylesheet\" href=\"/app.css\">",
+			"class=\"rail\"", "aria-label=\"Sections\"",
+			"Skip to content",
+			"what the gate judged", "what this repository knows",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s is missing %q", path, want)
+			}
+		}
+	}
+	// The stylesheet is served, and it is the dashboard's own.
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request(http.MethodGet, "/app.css"))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("/app.css answered %d", recorder.Code)
+	}
+	if ct := recorder.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
+		t.Errorf("/app.css is served as %q", ct)
+	}
+	if recorder.Body.Len() < 1000 {
+		t.Errorf("/app.css is only %d bytes", recorder.Body.Len())
+	}
+}
