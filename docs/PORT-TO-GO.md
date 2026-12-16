@@ -478,6 +478,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   `.facty/runs/<EXP-id>.json`. A proposer that hangs fails the attempt instead of
   being counted as one. `--no-gate` judges by the tests alone |
 
+| the pull request | built | `internal/forge` (four reads and two writes behind an
+  interface, a GitHub adapter, no merge) and `internal/prgate`: `facty gate-pr
+  <owner/repo> <number> --ontology <file> [--comment] [--label]` writes the pull
+  request's title, body and diff as a case directory, asks the same gate, and
+  posts the comment and the label the caller allowed. Proved against the corpus
+  with a fake forge and a test HTTP server; the live GitHub path is unproven here
+  (no network) |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -490,11 +498,13 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
-   client, the comment and label, the three calibration numbers. `adopt` writes
-   its two files without them; the third (`calibration.json`) is what they add.
-2. **What is left of the Rust operations** — the PR comment body (`gate-pr`
-   carries it), and `why` as a name: `explain` already renders the same judgment
-   document. The ops-parity contract is now a test (`cmd/facty/ops_parity_test.go`):
-   every model-callable operation is reachable on the CLI, and both surfaces
-   answer the same bytes.
+1. **`calibrate-prs`** — the three numbers over a repository's merged history
+   (sample, passed, false rejections) and `.facty/calibration.json`, which is
+   the third file `adopt` says it does not write. The forge it needs is built;
+   the sampling and the numbers are not.
+2. **Merge, when a person opts in** — `gate-pr` can comment and label and
+   deliberately cannot merge. The opt-in is a file (`.facty/auto-merge.json`),
+   and the two things that still stop a merge are the repository's own checks
+   being green and the gate's own check being excluded from that test. Neither
+   the checks read nor the merge call is in this build.
+3. **`why` as a name** — `explain` already renders the same judgment document.

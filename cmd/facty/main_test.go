@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,6 +177,55 @@ func TestRunPrintsTheBriefWithoutStartingAProposer(t *testing.T) {
 	}
 	if err := run([]string{"run", "EXP-1"}); err == nil {
 		t.Error("run without --print-prompt said nothing about the loop not being built")
+	}
+}
+
+// A pull request is judged through the forge: the same gate a terminal asks,
+// and the comment a reviewer reads lands where the forge puts it.
+func TestGatePrJudgesAPullRequestThroughTheForge(t *testing.T) {
+	caseDir, ontologyPath := corpus(t, "02-hollow-test")
+	evidence := filepath.Join(caseDir, "evidence")
+	read := func(name string) string {
+		raw, err := os.ReadFile(filepath.Join(evidence, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return string(raw)
+	}
+	var commented string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/comments"):
+			raw, _ := io.ReadAll(r.Body)
+			var body struct {
+				Body string `json:"body"`
+			}
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Errorf("the comment did not parse: %v", err)
+			}
+			commented = body.Body
+			_, _ = w.Write([]byte("{}"))
+		case r.Header.Get("Accept") == "application/vnd.github.v3.diff":
+			_, _ = w.Write([]byte(read("diff.patch")))
+		default:
+			payload, _ := json.Marshal(map[string]any{
+				"number": 12, "state": "open", "title": read("title.txt"), "body": read("body.md"),
+				"head": map[string]string{"sha": "0123456789abcdef"}, "base": map[string]string{"ref": "main"},
+			})
+			_, _ = w.Write(payload)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("GITHUB_TOKEN", "a-token")
+	t.Setenv("FACTY_FORGE_BASE", server.URL)
+
+	out := runCaptured(t, "gate-pr", "owner/repo", "12", "--ontology", ontologyPath,
+		"--cache", filepath.Join("..", "..", "tests", "gate-corpus", ".cache-rs"), "--comment")
+	if !strings.Contains(out, "owner/repo#12: blocked") {
+		t.Fatalf("gate-pr said %q", out)
+	}
+	if !strings.Contains(commented, "Merging is withheld") {
+		t.Fatalf("the comment posted is %q", commented)
 	}
 }
 

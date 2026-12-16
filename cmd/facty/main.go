@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"facty.dev/facty/internal/forge"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/hook"
 	"facty.dev/facty/internal/index"
@@ -23,6 +25,7 @@ import (
 	"facty.dev/facty/internal/mcp"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/ops"
+	"facty.dev/facty/internal/prgate"
 	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/rules"
 	slicerun "facty.dev/facty/internal/run"
@@ -56,6 +59,8 @@ func run(args []string) error {
 		return indexCommand(args[1:])
 	case "run":
 		return runCommand(args[1:])
+	case "gate-pr":
+		return gatePrCommand(args[1:])
 	case "mcp":
 		server := &mcp.Server{
 			In: os.Stdin, Out: os.Stdout,
@@ -200,6 +205,12 @@ func usage() error {
       pre_tool edit that orphans a closer is denied; a whole-file write reports
       an imbalance and is allowed.
 
+  facty gate-pr <owner/repo> <number> --ontology <file> [--cache <dir>] [--live] [--comment] [--label]
+      Judge one pull request where it lives: the forge holds the title, the body
+      and the diff, and the same gate a terminal asks reaches the verdict. With
+      --comment the judgment is posted as a comment, with --label a label names
+      the verdict. Merging is not a flag here: it is a person's decision.
+
   facty run <EXP-id> --print-prompt [--repo-dir <dir>] [--ontology <file>]
       Print the brief a proposer would work the slice from: where the slice sits
       in the tree, the spec it entails, and which attempt this is. Nothing is
@@ -322,6 +333,88 @@ func selftestCommand(args []string) error {
 }
 
 // gateCommand judges one case directory.
+// gatePrCommand judges one pull request where it lives: it reads the pull
+// request through the forge, asks the same gate a terminal asks, and writes back
+// what the caller allowed — a comment, a label. Merging is not a flag here at
+// all: it is the one thing a gate may not do for you.
+func gatePrCommand(args []string) error {
+	repo := ""
+	number := 0
+	ontologyPath := ""
+	cacheDir := ""
+	live := false
+	comment := false
+	label := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--ontology":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--ontology needs a file")
+			}
+			ontologyPath = args[i+1]
+			i++
+		case "--cache":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--cache needs a directory")
+			}
+			cacheDir = args[i+1]
+			i++
+		case "--live":
+			live = true
+		case "--comment":
+			comment = true
+		case "--label":
+			label = true
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return fmt.Errorf("unknown flag %q", args[i])
+			}
+			if repo == "" {
+				repo = args[i]
+				continue
+			}
+			parsed, err := forge.Number(args[i])
+			if err != nil {
+				return err
+			}
+			number = parsed
+		}
+	}
+	if repo == "" || number == 0 {
+		return fmt.Errorf("which pull request? `facty gate-pr <owner/repo> <number> --ontology <file>`")
+	}
+	if ontologyPath == "" {
+		ontologyPath = filepath.Join(".facty", "ontology.json")
+	}
+	onto, err := ontology.Load(ontologyPath)
+	if err != nil {
+		return fmt.Errorf("%s: %w", ontologyPath, err)
+	}
+	client, err := forge.FromEnv()
+	if err != nil {
+		return err
+	}
+	if base := os.Getenv("FACTY_FORGE_BASE"); base != "" {
+		client.Base = base
+	}
+	var cache *sense.Cache
+	if cacheDir != "" {
+		cache = &sense.Cache{
+			Dir: cacheDir, Backend: "pydantic",
+			Live:     live || os.Getenv("FACTY_SENSE") == "live",
+			Endpoint: os.Getenv("FACTY_PROVIDER_BASE_URL"),
+			APIKey:   os.Getenv("MISTRAL_API_KEY"),
+		}
+	}
+	result, err := prgate.Gate(context.Background(), client, repo, number, onto,
+		prgate.Options{Comment: comment, Label: label, Cache: cache})
+	if err != nil {
+		return err
+	}
+	fmt.Println(prgate.Summary(result))
+	return nil
+}
+
 // runCommand is the slice harness: what the proposer would be told, and the
 // loop that hands it the brief.
 //
