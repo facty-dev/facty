@@ -7,6 +7,7 @@
 package serve
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"facty.dev/facty/internal/bundle"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
@@ -180,6 +182,94 @@ func OntologyAt(root string) (*ontology.Ontology, bool) {
 	return o, true
 }
 
+// BundleRow is one signed pack as the catalog shows it. A pack that fails
+// verification is reported as unverified with the reason it failed: showing it
+// as signed would be a claim the engine cannot back.
+type BundleRow struct {
+	ID       string
+	Version  string
+	Kind     string
+	Evidence int
+	Fixtures int
+	Verified bool
+	Reason   string
+}
+
+// Bundles reads every pack on disk, in name order so the page does not
+// reshuffle between requests.
+func Bundles(root string) []BundleRow {
+	dir := filepath.Join(root, "bundles")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var rows []BundleRow
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		raw, err := os.ReadFile(filepath.Join(path, "manifest.json"))
+		if err != nil {
+			continue
+		}
+		var manifest struct {
+			ID      string `json:"id"`
+			Version string `json:"version"`
+			Kind    string `json:"kind"`
+		}
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			continue
+		}
+		row := BundleRow{
+			ID: manifest.ID, Version: manifest.Version, Kind: manifest.Kind,
+			Evidence: countFiles(filepath.Join(path, "evidence")),
+			Fixtures: countFiles(filepath.Join(path, "fixtures")),
+		}
+		if err := bundle.Verify(path); err != nil {
+			row.Verified = false
+			row.Reason = err.Error()
+		} else {
+			row.Verified = true
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	return rows
+}
+
+func countFiles(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			count++
+		}
+	}
+	return count
+}
+
+// BundlesPage renders the catalog.
+func BundlesPage(rows []BundleRow) string {
+	var out strings.Builder
+	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — bundles</title>\n<h1>Bundles</h1>\n")
+	if len(rows) == 0 {
+		out.WriteString("<p>No signed bundle is on disk in this checkout.</p>\n")
+		return out.String()
+	}
+	out.WriteString("<table>\n<tr><th>id</th><th>version</th><th>kind</th><th>evidence</th><th>fixtures</th><th>verified</th></tr>\n")
+	for _, row := range rows {
+		verified := "yes"
+		if !row.Verified {
+			verified = "no — " + row.Reason
+		}
+		fmt.Fprintf(&out, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%d</td><td>%s</td></tr>\n",
+			escape(row.ID), escape(row.Version), escape(row.Kind), row.Evidence, row.Fixtures, escape(verified))
+	}
+	out.WriteString("</table>\n")
+	return out.String()
+}
+
 // Handler is the application as an http.Handler, so a test can drive it without
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
@@ -188,6 +278,9 @@ func Handler(root string) (http.Handler, error) {
 			Bare: func(route *routing.Router, cfg *config.Config) {
 				route.Get("/", func(r *web.Request) *web.Response {
 					return web.HTML(Page(Rows(root)))
+				})
+				route.Get("/bundles", func(r *web.Request) *web.Response {
+					return web.HTML(BundlesPage(Bundles(root)))
 				})
 				route.Get("/ontology", func(r *web.Request) *web.Response {
 					o, ok := OntologyAt(root)

@@ -126,3 +126,30 @@ func TestAnEmptyOntologyReportsItsProblems(t *testing.T) {
 		}
 	}
 }
+
+// The catalog lists every signed pack and says whether it verifies. A pack that
+// did not would be shown with the reason, not as signed.
+func TestTheBundleCatalogVerifiesEveryPack(t *testing.T) {
+	handler, err := Handler(root())
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request(http.MethodGet, "/bundles"))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the page answered %d", recorder.Code)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{"triage-alert-flood", "epli-coverage-demand", "verified", "<td>yes</td>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the catalog is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "no —") {
+		t.Errorf("a bundle in this repository does not verify:\n%s", body)
+	}
+	rows := Bundles(root())
+	if len(rows) != 9 {
+		t.Fatalf("the catalog has %d rows, want 9", len(rows))
+	}
+}
