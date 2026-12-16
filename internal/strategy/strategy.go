@@ -144,16 +144,31 @@ func (t *Tree) NextID(prefix string) string {
 }
 
 // SetGoal states the outcome. One goal per tree, so this refuses when one is
-// already stated rather than quietly replacing the outcome the work serves.
+// already stated with different words rather than quietly replacing the outcome
+// the work serves.
+//
+// The same statement again is a fill, not a rewrite: an outcome that arrived
+// without a measure can be completed, and nothing else about it can be moved.
 func (t *Tree) SetGoal(statement, measure, horizon string) (string, error) {
-	if strings.TrimSpace(t.Goal.ID) != "" {
-		return "", fmt.Errorf("the tree already states an outcome: %s", t.Goal.ID)
-	}
+	statement = strings.TrimSpace(statement)
 	if strings.TrimSpace(statement) == "" {
 		return "", fmt.Errorf("an outcome needs a statement")
 	}
+	if strings.TrimSpace(t.Goal.ID) != "" {
+		if t.Goal.Statement != statement {
+			return "", fmt.Errorf("the tree already states an outcome: %s", t.Goal.ID)
+		}
+		if strings.TrimSpace(t.Goal.Measure) != "" {
+			return "", fmt.Errorf("%s already states how that outcome is recognised", t.Goal.ID)
+		}
+		if strings.TrimSpace(measure) == "" {
+			return "", fmt.Errorf("%s is stated: the fill has to name a measure", t.Goal.ID)
+		}
+		t.Goal.Measure = strings.TrimSpace(measure)
+		return t.Goal.ID, nil
+	}
 	t.Goal = Goal{
-		Type: "Goal", ID: "GOAL-1", Statement: strings.TrimSpace(statement),
+		Type: "Goal", ID: "GOAL-1", Statement: statement,
 		Measure: strings.TrimSpace(measure), Horizon: strings.TrimSpace(horizon),
 		Status: "active",
 	}

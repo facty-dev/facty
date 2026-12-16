@@ -18,6 +18,7 @@ import (
 
 	"facty.dev/facty/internal/adopt"
 	"facty.dev/facty/internal/gate"
+	"facty.dev/facty/internal/interview"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/keys"
 	"facty.dev/facty/internal/ontology"
@@ -51,6 +52,74 @@ func (o Op) Spends() bool { return o.spends }
 
 // Registry is the table. One entry today; the surface is written for the set.
 var Registry = []Op{
+	{
+		Name:    "interview_answer",
+		CLI:     []string{"interview", "answer"},
+		Summary: "Answer one slot of the ontology interview. A tree's answers go through the operation that owns the edit.",
+		Params: []Param{
+			{Name: "slot", Description: "the slot the answer fills, as `facty interview` names it", Required: true, Kind: "string"},
+			{Name: "value", Description: "the answer", Required: true, Kind: "string"},
+			{Name: "kind", Description: "which interview: ost or ontology; ontology by default", Kind: "string"},
+			{Name: "root", Description: "the checkout to write", Kind: "string"},
+		},
+		MCP: false, // intent enters from a person
+		Run: func(args map[string]any) (string, error) {
+			name := text(args, "kind")
+			if name == "" {
+				name = "ontology"
+			}
+			kind, err := interviewKind(name)
+			if err != nil {
+				return "", err
+			}
+			return interview.Answer(kind, root(args), text(args, "slot"), text(args, "value"))
+		},
+	},
+	{
+		Name:    "interview_guide",
+		CLI:     []string{"interview", "guide"},
+		Summary: "Conduct the interview at a terminal: ask, write the answer, ask what the write opened.",
+		Params: []Param{
+			{Name: "kind", Description: "which interview: ost or ontology; ost by default", Kind: "string"},
+			{Name: "root", Description: "the checkout to read", Kind: "string"},
+		},
+		MCP: false, // typing the answers is a person's
+		Run: func(args map[string]any) (string, error) {
+			kind, err := interviewKind(text(args, "kind"))
+			if err != nil {
+				return "", err
+			}
+			if err := interview.Guide(kind, root(args), os.Stdin, os.Stdout); err != nil {
+				return "", err
+			}
+			return "", nil
+		},
+	},
+	{
+		Name:    "interview_next",
+		CLI:     []string{"interview"},
+		Summary: "The interview's next question, as JSON: the slot still open, in the words a person reads.",
+		Params: []Param{
+			{Name: "kind", Description: "which interview: ost (the tree) or ontology (the shape of a repository)", Kind: "string"},
+			{Name: "root", Description: "the checkout to read", Kind: "string"},
+		},
+		MCP: true, // a harness reads the feed and puts the question to a person
+		Run: func(args map[string]any) (string, error) {
+			kind, err := interviewKind(text(args, "kind"))
+			if err != nil {
+				return "", err
+			}
+			feed, err := interview.NextFeed(kind, root(args))
+			if err != nil {
+				return "", err
+			}
+			raw, err := json.MarshalIndent(feed, "", "  ")
+			if err != nil {
+				return "", err
+			}
+			return string(raw), nil
+		},
+	},
 	{
 		Name:    "adopt",
 		CLI:     []string{"adopt"},
@@ -117,6 +186,25 @@ var Registry = []Op{
 			}
 			return ExplainText(raw)
 		},
+	},
+	{
+		Name:    "ost_goal_create",
+		CLI:     []string{"strategy", "goal-create"},
+		Summary: "State the outcome the tree serves: one per tree, and the first thing the interview asks for.",
+		Params: []Param{
+			{Name: "statement", Description: "the outcome, in one sentence", Required: true, Kind: "string"},
+			{Name: "measure", Description: "how you would recognise that outcome", Kind: "string"},
+			{Name: "horizon", Description: "when the outcome should hold", Kind: "string"},
+			{Name: "root", Description: "the checkout holding the tree", Kind: "string"},
+		},
+		MCP: false, // intent enters from a person
+		Run: treeWrite(func(tree *strategy.Tree, args map[string]any) (string, error) {
+			statement := text(args, "statement")
+			if statement == "" {
+				return "", fmt.Errorf("goal-create needs a statement")
+			}
+			return tree.SetGoal(statement, text(args, "measure"), text(args, "horizon"))
+		}),
 	},
 	{
 		Name:    "ost_opportunity_create",
@@ -458,6 +546,26 @@ func text(args map[string]any, key string) string {
 		return value
 	}
 	return ""
+}
+
+// root is the checkout an operation reads, `.` when nobody names one.
+func root(args map[string]any) string {
+	if given := text(args, "root"); given != "" {
+		return given
+	}
+	return "."
+}
+
+// interviewKind reads the kind a caller named, ost when nobody named one.
+func interviewKind(name string) (interview.Kind, error) {
+	if name == "" {
+		return interview.Ost, nil
+	}
+	kind, ok := interview.ParseKind(name)
+	if !ok {
+		return "", fmt.Errorf("no interview kind %q: ost or ontology", name)
+	}
+	return kind, nil
 }
 
 // Find is the operation called name.

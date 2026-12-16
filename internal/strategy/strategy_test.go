@@ -81,7 +81,8 @@ func TestEvidenceNeedsANodeAndAReference(t *testing.T) {
 }
 
 // One goal per tree: stating a second refuses rather than replacing the outcome
-// the work serves.
+// the work serves. The same statement again is a fill, so an outcome that
+// arrived without a measure can be completed and nothing else about it moves.
 func TestTheOutcomeIsStatedOnce(t *testing.T) {
 	tree, err := Load(copyTree(t))
 	if err != nil {
@@ -89,6 +90,20 @@ func TestTheOutcomeIsStatedOnce(t *testing.T) {
 	}
 	if _, err := tree.SetGoal("another outcome", "", ""); err == nil {
 		t.Fatal("a second outcome replaced the first")
+	}
+	before := tree.Goal.Statement
+	tree.Goal.Measure = "" // the outcome as the interview can leave it: stated, with no measure
+	if _, err := tree.SetGoal(before, "a blocked change is caught", ""); err != nil {
+		t.Fatalf("the measure was refused as a fill: %v", err)
+	}
+	if tree.Goal.Measure != "a blocked change is caught" {
+		t.Errorf("measure = %q", tree.Goal.Measure)
+	}
+	if tree.Goal.Statement != before {
+		t.Errorf("the fill moved the outcome from %q to %q", before, tree.Goal.Statement)
+	}
+	if _, err := tree.SetGoal(before, "something else", ""); err == nil {
+		t.Fatal("a stated measure was rewritten")
 	}
 }
 

@@ -152,6 +152,18 @@ func usage() error {
       and config live. Writes .facty/ontology.json and the report a maintainer
       reads; it is a reading until a person edits it.
 
+  facty interview [--kind ost|ontology] [--root <dir>]
+      The next question of the interview, as JSON: the one slot still open, in
+      the words a person reads. The order comes from the engine, not from a
+      script, so every surface asks the same question.
+
+  facty interview answer <slot> <value> [--kind ontology] [--root <dir>]
+      Answer one slot of the ontology interview. The tree's answers go through
+      the strategy operations, which the feed names in its answer_with field.
+
+  facty interview guide [--kind ost|ontology] [--root <dir>]
+      The same conversation at a terminal: ask, write the answer, ask again.
+
   facty mcp
       Serve the model-callable operations on stdio. tools/list and tools/call
       are the registry's, and a call that may spend is capped per session.

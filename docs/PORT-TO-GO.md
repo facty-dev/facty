@@ -450,7 +450,8 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | 3 the judgment | built | `internal/judgment` + `internal/reasons`: golden render matches the Rust output byte for byte |
 | 5 the model client | built | `internal/sense`: cache under both keys, description and coverage prompts hash to the committed pins, the live path tested against a fake provider |
 | 6 the gate | built | `internal/gate`: all six corpus cases replay their frozen verdict |
-| 7 the surfaces | built, short of the forge | the registry holds fifteen operations — `adopt`, `gate`, `cases`, `explain`, `inbox`, `pack_sign`, `pack_verify`, `keys_init`, `keys_list` and six over the intent tree — and `facty mcp` renders the same table; `selftest` and `hook` sit outside it, by design |
+| 7 the surfaces | built, short of the forge | the registry holds nineteen operations — `adopt`, `gate`, `cases`, `explain`, `inbox`, the three `interview` operations, `pack_sign`, `pack_verify`, `keys_init`, `keys_list` and seven over the intent tree — and `facty mcp` renders the same table; `selftest` and `hook` sit outside it, by design |
+| the interview | built | `internal/interview`: the slots of `ost` (eight) and `ontology` (five) as tables, the next question decided by `internal/engine` rather than a scan, the record at `.facty/interviews/<kind>.json`, and three surfaces over one chain — `facty interview` (the feed, JSON), `facty interview answer <slot> <value>`, `facty interview guide`. A tree's answer is refused by name and goes through the operation that owns the edit |
 | cold start | built | `internal/ontology/induce.go` reads a checkout: `facty adopt .` on this repository induces `{.agents/**,cmd/**,internal/**,serve/**}` and `**/*_test.go`, which is what the hand-written `.facty/ontology.json` says; a manifest outranks a file count, and a tree with no tests says so instead of guessing. `internal/adopt` writes the document and the report (`facty adopt <checkout>`, a person's operation, not a model's) |
 | 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, packs, policy, shell; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
 | 9 the flip | built | `crates/`, `Cargo.*`, `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are deleted; the ontology, the wrapper and the workflows speak Go |
@@ -461,9 +462,9 @@ What is **not** here yet, in the order it is worth doing:
 The twelve-stage path is built end to end: the reasoning system, the gate with
 both acceptance contracts, the model client, the index and the rules over it, the
 dashboard on Laravel for Go with a Halogen panel whose writes go through the
-tree, the hook's four events, keys, signing and verification, the CLI's fifteen
-operations, CI, the strict linters and the schema drift test. The Rust tree is
-gone.
+tree, the hook's four events, keys, signing and verification, the interview and
+its nineteen operations, CI, the strict linters and the schema drift test. The
+Rust tree is gone.
 
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
@@ -473,8 +474,14 @@ prove rather than a document to read:
 2. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
    client, the comment and label, the three calibration numbers. `adopt` writes
    its two files without them; the third (`calibration.json`) is what they add.
-3. **`interview` and `answer`** — the question lifecycle on the CLI. `facty
-   inbox` reads `.facty/questions`; nothing in Go writes there yet.
+3. **The question lifecycle** — `.facty/questions`: the gate's unevaluated
+   claims raised as questions, and `answer`/`decline` moving them through
+   open → asked → answered / declined / superseded / expired. `facty inbox` and
+   the dashboard's inbox screen read that directory; nothing in Go writes there
+   yet. The *interview* (below) is a different thing and is built: it writes
+   `.facty/interviews/<kind>.json`.
+4. **The dashboard's interview screens** — `serve/` has no `/strategy/interview`
+   route; the terminal and `facty interview` are the surfaces today.
 5. **The Halogen edit pages.** `strategy node-update` exists and the panel's
    forms are locked; wiring the two together is a small piece of the framework's
    save hooks.

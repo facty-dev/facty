@@ -118,6 +118,27 @@ func TestAdoptWritesTheDocumentAndTheReport(t *testing.T) {
 	}
 }
 
+// The interview is asked from the command line and answered from it: the feed
+// names the slot still open, and an answer moves it to the next one.
+func TestTheInterviewCommandAsksAndAnswers(t *testing.T) {
+	dir := t.TempDir()
+	feed := runCaptured(t, "interview", "--kind", "ontology", "--root", dir)
+	if !strings.Contains(feed, `"slot": "source.paths"`) {
+		t.Fatalf("the feed does not ask for the source tree:\n%s", feed)
+	}
+	if !strings.Contains(feed, `"kind": "ontology"`) {
+		t.Fatalf("the feed does not say which interview it is:\n%s", feed)
+	}
+	out := runCaptured(t, "interview", "answer", "source.paths", "{internal/**}", "--kind", "ontology", "--root", dir)
+	if !strings.Contains(out, "source.paths") {
+		t.Fatalf("the answer printed %q", out)
+	}
+	feed = runCaptured(t, "interview", "--kind", "ontology", "--root", dir)
+	if strings.Contains(feed, `"slot": "source.paths"`) {
+		t.Fatalf("the answered slot was asked again:\n%s", feed)
+	}
+}
+
 func TestVersionAndHelpAnswer(t *testing.T) {
 	if got := strings.TrimSpace(runCaptured(t, "version")); got != version {
 		t.Fatalf("version printed %q", got)

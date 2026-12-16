@@ -14,6 +14,7 @@
 > | the review gate | `internal/gate` (+ `internal/rules` over `internal/index`) |
 > | the one model client | `internal/sense` |
 > | the intent tree's operations | `internal/strategy` |
+> | the interview, as slots | `internal/interview` — the table, the chain, the record |
 > | the dashboard | `serve/` on `go.laravel.com`, with a Halogen panel at `/admin` |
 > | the binaries | `cmd/facty` (the CLI), `cmd/facty-serve` (the dashboard), `cmd/facty-dev` (tasks) |
 >
@@ -26,6 +27,9 @@
 >     --ontology .facty/ontologies/facty-dev-facty.corpus.json \
 >     --cache tests/gate-corpus/.cache-rs
 > ./bin/facty index --root .       # the code index: files, spans, imports, tests
+> ./bin/facty interview            # the tree's next question, as JSON
+> ./bin/facty interview --kind ontology   # the shape of a repository
+> ./bin/facty interview answer source.paths 'internal/**'  # answer one slot
 > go run ./cmd/facty-dev lint      # gofmt, go vet, golangci-lint when installed
 > go test ./...                    # every package
 > ```
