@@ -46,11 +46,15 @@ attempt() {
 
 has_manifest() { [ -f "$project_root/$1" ]; }
 
+# Two groups: what a compiler in this image needs, and the tools a session
+# reaches for whatever the repository's stack is. A manifest gets its own
+# toolchain from the installers below, not from here.
 install_base_packages() {
   info "installing build tooling"
   local packages=(build-essential pkg-config libssl-dev curl ca-certificates git jq unzip xz-utils)
+  local devtools=(ripgrep git-lfs shellcheck tmux tree zstd htop less openssh-client)
   sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${packages[@]}"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${packages[@]}" "${devtools[@]}"
 }
 
 # `gh` is what holds the Git credential on this machine. Ubuntu 24.04 does not
@@ -215,6 +219,42 @@ BASHRC
   done
 }
 
+# The Orca app installs its CLI and a private Node into ~/.orca-remote the first
+# time it connects to a machine, and puts neither on PATH. The shim below runs
+# them, follows the newest bundle after an app update, and says plainly when the
+# app has not connected yet, which is the state a brand-new VM is in.
+install_orca_cli() {
+  info "installing the orca command"
+  sudo tee /usr/local/bin/orca >/dev/null <<'ORCA'
+#!/usr/bin/env bash
+# The Orca CLI, from the bundle the Orca app installs when it connects to this
+# machine. Nothing is copied: a new app version writes a new orcad-* directory.
+set -euo pipefail
+
+root="${ORCA_REMOTE_HOME:-$HOME/.orca-remote}"
+newest() {
+  local match
+  match="$(printf '%s\n' "$@" | sort -V | tail -1)"
+  if [ -e "$match" ]; then printf '%s' "$match"; fi
+}
+
+cli="$(newest "$root"/orcad-*/out/cli/index.js)"
+if [ -z "$cli" ]; then
+  printf 'Orca has not connected to this workspace yet: no %s/orcad-*/out/cli/index.js\n' "$root" >&2
+  exit 1
+fi
+
+node="$(newest "$root"/runtimes/node-*/bin/node)"
+if [ -z "$node" ]; then
+  node="$(command -v node || true)"
+fi
+[ -n "$node" ] || { printf 'no Node beside the Orca CLI and none on PATH\n' >&2; exit 1; }
+
+exec "$node" "$cli" "$@"
+ORCA
+  sudo chmod 0755 /usr/local/bin/orca
+}
+
 # The bundle carries branches that were never pushed, which is the work a
 # per-workspace environment exists to hold. origin still points at the real
 # remote, so a push from the environment is a real push.
@@ -277,10 +317,11 @@ install_ruby
 install_node
 install_agent
 export_path
+install_orca_cli
 configure_git
 
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 for tool in cargo go node bundle vibe; do
   info "$tool: $(command -v "$tool" || printf 'not installed')"
 done
-info "next: run 'gh auth login' as ubuntu to give this machine push access"
+info "next: the creator hands this machine its Git credential; 'gh auth login --web' is the manual fallback"

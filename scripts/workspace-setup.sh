@@ -54,4 +54,18 @@ if ! command -v vibe >/dev/null 2>&1; then
   warn "no agent CLI on PATH; the workspace is ready for cargo but not for a session"
 fi
 
+# The Orca skills are how a session in this environment learns the tools around
+# it: worktrees, terminals, orchestration, tickets. The CLI that ships them
+# arrives with the Orca runtime, so this installs them when it is here and names
+# the reason when it is not.
+if command -v orca >/dev/null 2>&1; then
+  if skills_log="$(orca skills install --all 2>&1)"; then
+    printf 'orca skills installed for every agent CLI on this machine\n'
+  else
+    warn "orca skills did not install: $(printf '%s\n' "$skills_log" | tail -1)"
+  fi
+else
+  warn "no orca command on PATH; the image did not install the CLI shim"
+fi
+
 printf 'workspace ready: %s\n' "$(cargo --version)"

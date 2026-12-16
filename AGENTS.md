@@ -395,9 +395,11 @@ over SSH. The recipe is declared here, under `environmentRecipes`, and its
 scripts are in `scripts/orca-vm/`. It is declared rather than left to the
 `orca-multipass-workspace` plugin because `orca vm recipe doctor` reads only a
 project's own `orca.yaml`: a recipe that lives only in a plugin cannot be
-checked from inside the checkout it runs. The scripts are the plugin's,
-vendored; the plugin stays the place they are developed, and projects with no
-recipe of their own still get it from there.
+checked from inside the checkout it runs. The scripts began as that plugin's
+copy at 1.0.0 and this repository has changed them since — the credential
+handoff, the `orca` command, the devtool set — so a plugin bump is a diff to
+apply, not a file to copy over. Projects with no recipe of their own still get
+the plugin's.
 
 - `orca vm recipe doctor multipass-workspace` is the free gate. It boots
   nothing and checks the recipe id, that each of create, suspend, resume and
@@ -406,22 +408,38 @@ recipe of their own still get it from there.
   what keeps it warning-free — an inline command is reported as "not a
   repo-relative path".
 - `scripts.setup` is `scripts/workspace-setup.sh`, the part that is this
-  repository's own. It installs the pinned toolchain when it is missing and
-  fetches crates. It fails loudly on a machine nobody provisioned rather than
-  bootstrapping a toolchain there.
+  repository's own. It installs the pinned toolchain when it is missing, fetches
+  crates and builds `facty-cli`, so `./facty` answers for the MCP server and the
+  hooks in a fresh workspace. It fails loudly on a machine nobody provisioned
+  rather than bootstrapping a toolchain there.
 - `orca vm env doctor --run-setup --json` runs inside the VM and checks the
   environment itself: cargo, an agent CLI, Git fetch and a dry-run push, the
   setup script, free disk. `--run-setup` runs `scripts.setup` again and fails on
   a nonzero exit; without it the doctor only reports whether setup has run.
 - The image installs by the same manifest rules that doctor checks against
   (`Cargo.toml`, `go.mod`, `package.json`, `uv.lock`, `Gemfile`), so a
-  workspace's toolchains follow the checkout.
-- Git authenticates through `gh`; no script writes a token. Every VM is new, so
-  every VM starts without a credential and the dry-run push is refused until
-  somebody signs in, once per machine:
+  workspace's toolchains follow the checkout. It also installs the tools a
+  session reaches for whatever the stack is: ripgrep, git-lfs, shellcheck, tmux,
+  tree, zstd, htop, less and openssh-client, beside build-essential, jq, unzip
+  and xz-utils.
+- `orca` is on PATH in the workspace. The shim at `/usr/local/bin/orca` runs the
+  CLI and the private Node the Orca app installs under `~/.orca-remote` when it
+  connects, and follows the newest bundle after an app update. Before the first
+  connection it prints that Orca has not connected yet, which is the state a
+  brand-new VM is in.
+- `scripts.setup` runs `orca skills install --all` when that CLI resolves, so a
+  Vibe session in the workspace has the Orca skills without fetching one first.
+  A workspace whose app has not connected yet gets a warning instead, and the
+  next setup run installs them.
+- Git authenticates through `gh`, and `create` gives every new VM this machine's
+  credential: `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`, piped on
+  stdin to `gh auth login --with-token` inside the VM. It is never written to
+  the checkout, the recipe or a state file; the copy in the VM is `gh`'s own
+  config on a disk `destroy` deletes. `create` then runs a dry-run push and
+  warns, rather than failing, when it is refused — a workspace without push
+  access still builds, tests and commits. Signing in by hand stays the fallback:
   `ssh -i ~/.local/state/orca/multipass/id_ed25519 ubuntu@<ip> 'gh auth login --web'`.
-  That refusal is the honest state, not a broken recipe. Vibe is installed but
-  needs `MISTRAL_API_KEY` in the session before it works.
+  Vibe is installed but needs `MISTRAL_API_KEY` in the session before it works.
 - Both recipes carry the id `multipass-workspace`: this one, and the plugin's,
   for projects that declare none. Orca refuses two *plugins* claiming one id; a
   repository's own recipe against a plugin's of the same id was not tested with

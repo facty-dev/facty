@@ -46,13 +46,56 @@ grep -qx 'origin' <<<"$remotes" || die "the checkout at $repo_dir has no origin 
 remote_url="$(git -C "$repo_dir" config --get remote.origin.url)"
 branch="$(git -C "$repo_dir" symbolic-ref --quiet --short HEAD || true)"
 
+# Git on the desktop holds its credential in gh, and a fresh VM has none. Read
+# that token here and hand it over on stdin: it is never written to this
+# checkout, to the recipe, to a state file, or to a log, and inside the VM gh
+# keeps it in its own config on a disk that is deleted with the workspace.
+github_token() {
+  if [ -n "${GH_TOKEN:-}" ]; then
+    printf '%s' "$GH_TOKEN"
+  elif [ -n "${GITHUB_TOKEN:-}" ]; then
+    printf '%s' "$GITHUB_TOKEN"
+  elif command -v gh >/dev/null 2>&1; then
+    gh auth token 2>/dev/null || true
+  fi
+}
+
+as_ubuntu() {
+  multipass exec "$1" -- "${@:2}"
+}
+
+# Without a credential a push stops at git's "could not read Username", so the
+# workspace names who can fix that now instead of leaving the environment
+# doctor to explain it later. A failure here is a warning: a workspace without
+# push access still builds, tests and commits.
+sign_in_git() {
+  local token
+  token="$(github_token)"
+  if [ -z "$token" ]; then
+    warn "no GitHub credential on this machine; the workspace starts without push access"
+    return 0
+  fi
+  info "handing this machine's GitHub credential to the workspace"
+  if ! printf '%s\n' "$token" | as_ubuntu "$name" gh auth login --with-token >&2; then
+    warn "gh refused the credential; sign in inside the workspace with 'gh auth login --web'"
+    return 0
+  fi
+  if as_ubuntu "$name" bash -lc "git -C '$root' push --dry-run --quiet origin HEAD" >&2; then
+    ok "the workspace can push to origin"
+  else
+    warn "a dry-run push still fails; sign in inside the workspace with 'gh auth login --web'"
+  fi
+}
+
 # Remove the half-built VM when any step below fails, so a crash does not leave
-# a machine Orca has no record of.
+# a machine behind that nobody asked for. The flag is set only once the recipe
+# result is about to be printed, because the trap also runs on success.
 created=""
+finished=""
 bundle=""
 cleanup() {
   [ -z "$bundle" ] || rm -f "$bundle"
-  if [ -z "$created" ]; then
+  if [ -n "$created" ] && [ -z "$finished" ]; then
     warn "removing $name after a failed create"
     multipass delete --purge "$name" >/dev/null 2>&1 || true
   fi
@@ -94,7 +137,10 @@ multipass exec "$name" -- env \
   GIT_USER_EMAIL="$(git -C "$repo_dir" config --get user.email || true)" \
   bash /tmp/provision-vm.sh >&2
 
+sign_in_git
+
 ip="$(orca_multipass_ip "$name")"
 ok "$name is ready at $ip ($root)"
 
+finished=1
 orca_emit_ssh_connection "$root" "$name" "$ip" "$key"
