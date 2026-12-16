@@ -467,6 +467,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   lineage above the slice (outcome, problems outermost first, the bet, the stage),
   the spec, and the attempt line with the last failure. Nothing is started |
 
+| the run loop | built | `facty run <EXP-id> --proposer <command>`: a worktree on the
+  branch `facty/<EXP-id>` (`.facty/worktrees/run-<EXP-id>`), the brief on the
+  proposer's stdin with `FACTY_SLICE` set, the repository's own test command to
+  judge the attempt, the failure handed back for the next attempt, a deadline per
+  attempt that kills the process group (`FACTY_RUN_TIMEOUT`,
+  `FACTY_TEST_TIMEOUT`), and a record at `.facty/runs/<EXP-id>.json`. A proposer
+  that hangs fails the attempt instead of being counted as one |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -479,15 +487,10 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`run`, the loop** — the brief is built (`internal/run`, `facty run <EXP>
-   --print-prompt`): the lineage above the slice, the spec it entails, which
-   attempt it is and what the last one got wrong. What is left is the loop
-   around it: a worktree, several attempts, a deadline per attempt, and the
-   gate's second judgement over what was written.
-2. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
+1. **`gate-pr` and `calibrate-prs`** — the GitHub-facing operations: the forge
    client, the comment and label, the three calibration numbers. `adopt` writes
    its two files without them; the third (`calibration.json`) is what they add.
-3. **What is left of the Rust operations** — the PR comment body (`gate-pr`
+2. **What is left of the Rust operations** — the PR comment body (`gate-pr`
    carries it), and `why` as a name: `explain` already renders the same judgment
    document. The ops-parity contract is now a test (`cmd/facty/ops_parity_test.go`):
    every model-callable operation is reachable on the CLI, and both surfaces

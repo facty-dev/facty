@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -204,6 +205,13 @@ func usage() error {
       in the tree, the spec it entails, and which attempt this is. Nothing is
       started and nothing is written.
 
+  facty run <EXP-id> --proposer <command> [--test <command>] [--attempts N]
+      Work the slice: a worktree on the branch facty/<EXP-id>, the brief on the
+      proposer's stdin, then the repository's own test command judges the
+      attempt. A failure is handed back for the next attempt; a proposer that
+      hangs is stopped at FACTY_RUN_TIMEOUT rather than retried. The record is
+      at .facty/runs/<EXP-id>.json.
+
   facty version
       Say which build answered.
 
@@ -323,6 +331,9 @@ func runCommand(args []string) error {
 	experiment := ""
 	rootDir := "."
 	ontologyPath := ""
+	proposer := ""
+	testCommand := ""
+	attempts := 1
 	printPrompt := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -341,8 +352,27 @@ func runCommand(args []string) error {
 		case "--print-prompt":
 			printPrompt = true
 		case "--proposer":
-			return fmt.Errorf("the loop that runs a proposer is not built in this build: " +
-				"what it would be given is what --print-prompt prints")
+			if i+1 >= len(args) {
+				return fmt.Errorf("--proposer needs a command")
+			}
+			proposer = args[i+1]
+			i++
+		case "--test":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--test needs a command")
+			}
+			testCommand = args[i+1]
+			i++
+		case "--attempts":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--attempts needs a number")
+			}
+			count, err := strconv.Atoi(args[i+1])
+			if err != nil || count < 1 {
+				return fmt.Errorf("--attempts needs a positive number, not %q", args[i+1])
+			}
+			attempts = count
+			i++
 		default:
 			if strings.HasPrefix(args[i], "-") {
 				return fmt.Errorf("unknown flag %q", args[i])
@@ -356,14 +386,26 @@ func runCommand(args []string) error {
 	if experiment == "" {
 		return fmt.Errorf("which slice? `facty run <EXP-id> --print-prompt`")
 	}
-	if !printPrompt {
-		return fmt.Errorf("nothing else to do yet: pass --print-prompt to see what the slice would be worked from")
+	if printPrompt {
+		brief, err := slicerun.PrintPrompt(rootDir, experiment, ontologyPath)
+		if err != nil {
+			return err
+		}
+		fmt.Println(brief)
+		return nil
 	}
-	brief, err := slicerun.PrintPrompt(rootDir, experiment, ontologyPath)
+	if proposer == "" {
+		return fmt.Errorf("a run needs a proposer: --proposer <command> reads the brief on stdin, " +
+			"or --print-prompt prints what it would be given")
+	}
+	record, err := slicerun.Run(slicerun.Options{
+		Root: rootDir, Experiment: experiment, Proposer: proposer,
+		Test: testCommand, Ontology: ontologyPath, MaxAttempts: attempts,
+	})
 	if err != nil {
 		return err
 	}
-	fmt.Println(brief)
+	fmt.Println(slicerun.Summary(record))
 	return nil
 }
 
