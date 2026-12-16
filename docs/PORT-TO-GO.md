@@ -451,7 +451,7 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | 5 the model client | built | `internal/sense`: cache under both keys, description and coverage prompts hash to the committed pins, the live path tested against a fake provider |
 | 6 the gate | built | `internal/gate`: all six corpus cases replay their frozen verdict |
 | 7 the surfaces | partly built | `facty gate`, `selftest`, `ops`, `mcp`, `hook`; the other fourteen operations are not ported |
-| 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology; no Postgres projection, no inbox or strategy screens |
+| 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, bundles, policy, shell; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
 | 9 the flip | not started | `crates/` and the Rust toolchain are still in the tree |
 | CI | partly built | `.github/workflows/go.yml` runs gofmt, vet, build, test and the binary; the Rust workflows still run beside it |
 
@@ -460,8 +460,12 @@ What is **not** here yet, in the order it is worth doing:
 1. **The flip.** `crates/`, `Cargo.toml`, `rust-toolchain.toml`, `xtask`, the
    workflows that build Rust, `scripts/*.sh`. `./facty` already prefers
    `bin/facty`; once the crates go, the wrapper's Rust branches go with them.
-2. **The projection and the remaining screens.** The ontology says Postgres is
-   the operator's view; `serve/` reads artifacts directly today.
+2. **Writes through the tree's operations.** The panel's forms write rows
+   today. ADR-0025 says the projection is derived and nothing writes a row by
+   hand, so each create/update must call the tree operation (goal-create,
+   opportunity-create, solution-create, experiment-create, evidence-attach) and
+   the seeder re-projects afterwards. The read screens still read artifacts
+   directly; the projection is SQLite for local use, Postgres when it lands.
 3. **The index.** `syn` left with Rust and the Go parser replaces it: `go/ast`
    is in the standard library, so the index for a Go tree needs no dependency.
    Nothing in `internal/` reads a symbol yet.
