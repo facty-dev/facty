@@ -121,7 +121,7 @@ func blastRadius(touched []gate.Touched, built index.Index) []judgment.Finding {
 			Claim:  "blast-radius",
 			Source: "index",
 			Statement: fmt.Sprintf("%s changed, and %d file(s) import %s: this needs a reader who "+
-				"knows the callers", subject, importers, symbolPath),
+				"knows the callers", subject, importers, pkg),
 		})
 	}
 	return findings
@@ -209,17 +209,22 @@ func parseSpan(value string) (int, int, bool) {
 	return first, second, true
 }
 
-// count is one counted census fact.
+// count is how many facts a predicate has. The census counts its own in a
+// value; a `test` fact is one per file, so the count is the facts themselves.
 func count(facts []model.Fact, predicate string) int {
+	total := 0
 	for _, fact := range facts {
-		if fact.Predicate == predicate && fact.Subject == "census" && fact.ValueString != nil {
-			n, err := strconv.Atoi(*fact.ValueString)
-			if err == nil {
+		if fact.Predicate != predicate {
+			continue
+		}
+		if fact.Subject == "census" && fact.ValueString != nil {
+			if n, err := strconv.Atoi(*fact.ValueString); err == nil {
 				return n
 			}
 		}
+		total++
 	}
-	return 0
+	return total
 }
 
 func unread(built index.Index) int { return len(built.Census.Unread) }

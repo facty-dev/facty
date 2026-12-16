@@ -16,6 +16,10 @@ import (
 type Ledger struct {
 	Checks []judgment.Check
 	Trace  []string
+	// Cited are findings somebody else established — the index's rules — carried
+	// into the document as they stand: this function composes the document and
+	// does not second-guess evidence it did not gather.
+	Cited []judgment.Finding
 }
 
 // Check records a claim that was evaluated. Fired means the claim survived its
@@ -35,7 +39,7 @@ func (l *Ledger) Note(line string) { l.Trace = append(l.Trace, line) }
 // Decision is the ledger as a document, with the sections derived from it.
 func (l *Ledger) Decision(policy judgment.DispositionPolicy, facts []model.Fact) *judgment.Decision {
 	decision := &judgment.Decision{Checks: l.Checks, Trace: l.Trace}
-	decision.FillSections(policy, facts, nil, nil)
+	decision.FillSections(policy, facts, l.Cited, nil)
 	return decision
 }
 
@@ -133,6 +137,18 @@ func IsCodePath(path string) bool {
 // the hollow test. The claims whose falsifiers need a reading come last, and
 // without a reading they are unevaluated rather than passed.
 func Decide(caseDir string, onto *ontology.Ontology, policy judgment.DispositionPolicy, cache *sense.Cache) (*judgment.Decision, error) {
+	return decide(caseDir, onto, policy, cache, nil)
+}
+
+// DecideCited is the same judgement with findings the caller established — the
+// index's rules. The caller that holds the repository root is the one that can
+// build an index over it, so the findings arrive as evidence rather than being
+// gathered here.
+func DecideCited(caseDir string, onto *ontology.Ontology, policy judgment.DispositionPolicy, cache *sense.Cache, cited []judgment.Finding) (*judgment.Decision, error) {
+	return decide(caseDir, onto, policy, cache, cited)
+}
+
+func decide(caseDir string, onto *ontology.Ontology, policy judgment.DispositionPolicy, cache *sense.Cache, cited []judgment.Finding) (*judgment.Decision, error) {
 	evidence := filepath.Join(caseDir, "evidence")
 	diff, err := readEvidence(filepath.Join(evidence, "diff.patch"))
 	if err != nil {
@@ -141,7 +157,7 @@ func Decide(caseDir string, onto *ontology.Ontology, policy judgment.Disposition
 	title, _ := readEvidence(filepath.Join(evidence, "title.txt"))
 	body, _ := readEvidence(filepath.Join(evidence, "body.md"))
 
-	var ledger Ledger
+	ledger := Ledger{Cited: cited}
 	facts := FactsFromDiff(diff, onto)
 	paths := DiffPaths(diff)
 

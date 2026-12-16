@@ -21,6 +21,7 @@ import (
 	"facty.dev/facty/internal/mcp"
 	"facty.dev/facty/internal/ontology"
 	"facty.dev/facty/internal/ops"
+	"facty.dev/facty/internal/rules"
 	"facty.dev/facty/internal/selftest"
 	"facty.dev/facty/internal/sense"
 )
@@ -130,10 +131,13 @@ func callOp(op ops.Op, rest []string) error {
 func usage() error {
 	fmt.Println(`facty — the review gate
 
-  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live]
+  facty gate <case-dir> --ontology <ontology.json> [--cache <dir>] [--live] [--root <repo>]
       Judge one changeset and print the judgment document. With --cache the
       claims that need a reading are answered from pinned answers; --live (or
-      FACTY_SENSE=live) lets a miss be paid for instead of refused.
+      FACTY_SENSE=live) lets a miss be paid for instead of refused. --root
+      builds the code index over that repository and adds what it says about
+      the change: an untested symbol, a blast radius, a repository with no
+      suite.
 
   facty selftest [--bundles <dir>]
       Replay every signed bundle to its expected verdict. This is the
@@ -273,6 +277,7 @@ func gateCommand(args []string) error {
 	caseDir := ""
 	ontologyPath := ""
 	cacheDir := ""
+	rootDir := ""
 	live := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -290,6 +295,12 @@ func gateCommand(args []string) error {
 			i++
 		case "--live":
 			live = true
+		case "--root":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--root needs a directory")
+			}
+			rootDir = args[i+1]
+			i++
 		default:
 			if strings.HasPrefix(args[i], "-") {
 				return fmt.Errorf("unknown flag %q", args[i])
@@ -321,7 +332,21 @@ func gateCommand(args []string) error {
 			APIKey:   os.Getenv("MISTRAL_API_KEY"),
 		}
 	}
-	decision, err := gate.Decide(caseDir, onto, judgment.DefaultPolicy(), cache)
+	// The index's findings need the repository root, so they are gathered here
+	// and handed to the gate as evidence it did not gather itself.
+	var cited []judgment.Finding
+	if rootDir != "" {
+		diff, err := os.ReadFile(filepath.Join(caseDir, "evidence", "diff.patch"))
+		if err != nil {
+			return err
+		}
+		built, err := index.Build(rootDir, onto)
+		if err != nil {
+			return err
+		}
+		cited = rules.Findings(string(diff), built, onto)
+	}
+	decision, err := gate.DecideCited(caseDir, onto, judgment.DefaultPolicy(), cache, cited)
 	if err != nil {
 		return err
 	}
