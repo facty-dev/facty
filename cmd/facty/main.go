@@ -16,6 +16,7 @@ import (
 
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/hook"
+	"facty.dev/facty/internal/index"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/mcp"
 	"facty.dev/facty/internal/ontology"
@@ -46,6 +47,8 @@ func run(args []string) error {
 		return opsCommand(args[1:])
 	case "hook":
 		return hookCommand()
+	case "index":
+		return indexCommand(args[1:])
 	case "mcp":
 		server := &mcp.Server{
 			In: os.Stdin, Out: os.Stdout,
@@ -81,6 +84,10 @@ func usage() error {
       Serve the model-callable operations on stdio. tools/list and tools/call
       are the registry's, and a call that may spend is capped per session.
 
+  facty index [--root <dir>] [--json]
+      Parse every Go file the ontology calls source or a test tree, and say
+      what the index measured: files, parsed, and what it could not read.
+
   facty hook
       Answer one harness hook event: JSON on stdin, a decision on stdout. A
       pre_tool edit that orphans a closer is denied; a whole-file write reports
@@ -91,6 +98,49 @@ func usage() error {
 
 A case directory holds evidence/: diff.patch, title.txt and body.md. The
 ontology names where the repository's source, tests and config live.`)
+	return nil
+}
+
+// indexCommand builds the code index over a checkout.
+func indexCommand(args []string) error {
+	root := "."
+	asJSON := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--root":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--root needs a directory")
+			}
+			root = args[i+1]
+			i++
+		case "--json":
+			asJSON = true
+		}
+	}
+	onto, err := ontology.Load(filepath.Join(root, ".facty", "ontology.json"))
+	if err != nil {
+		return err
+	}
+	built, err := index.Build(root, onto)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		encoded, err := json.MarshalIndent(built, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(encoded))
+		return nil
+	}
+	counts := map[string]int{}
+	for _, f := range built.Facts {
+		counts[f.Predicate]++
+	}
+	fmt.Printf("files %d, parsed %d, unread %d, unresolved imports %d\n",
+		built.Census.Files, built.Census.Parsed, len(built.Census.Unread), built.Census.UnresolvedImports)
+	fmt.Printf("facts: span %d, asserts %d, imports %d, packages %d\n",
+		counts["span"], counts["asserts"], counts["imports"], counts["package"])
 	return nil
 }
 
