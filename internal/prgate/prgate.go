@@ -49,7 +49,10 @@ func Gate(ctx context.Context, f forge.Forge, repo string, number int,
 	if err != nil {
 		return Result{}, err
 	}
-	if !pull.Open() {
+	// A pull request that is closed and never merged is a decision somebody made,
+	// not work to gate. A merged one is history, and a calibration measures
+	// against it.
+	if !pull.Open() && !pull.Merged() {
 		return Result{}, fmt.Errorf("%s is %s — nothing to gate", pull.Ref(repo), pull.State)
 	}
 	diff, err := f.Diff(ctx, repo, number)

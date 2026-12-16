@@ -229,6 +229,58 @@ func TestGatePrJudgesAPullRequestThroughTheForge(t *testing.T) {
 	}
 }
 
+// A calibration samples the repository's merged pull requests and names the
+// number that decides whether merging may be turned on: false rejections.
+func TestCalibratePrsMeasuresTheGateAgainstMergedWork(t *testing.T) {
+	blockedDir, ontologyPath := corpus(t, "02-hollow-test")
+	readyDir, _ := corpus(t, "01-clean-feature")
+	evidence := func(dir, name string) string {
+		raw, err := os.ReadFile(filepath.Join(dir, "evidence", name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return string(raw)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		which := blockedDir
+		if strings.HasSuffix(r.URL.Path, "/13") {
+			which = readyDir
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pulls"):
+			_, _ = w.Write([]byte(`[{"number":12,"state":"closed","merged_at":"2026-11-02T10:00:00Z"},
+				{"number":13,"state":"closed","merged_at":"2026-12-01T10:00:00Z"}]`))
+		case r.Header.Get("Accept") == "application/vnd.github.v3.diff":
+			_, _ = w.Write([]byte(evidence(which, "diff.patch")))
+		default:
+			payload, _ := json.Marshal(map[string]any{
+				"number": 12, "state": "closed", "merged_at": "2026-11-02T10:00:00Z",
+				"title": evidence(which, "title.txt"), "body": evidence(which, "body.md"),
+				"head": map[string]string{"sha": "0123456789abcdef"}, "base": map[string]string{"ref": "main"},
+			})
+			_, _ = w.Write(payload)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("GITHUB_TOKEN", "a-token")
+	t.Setenv("FACTY_FORGE_BASE", server.URL)
+
+	outPath := filepath.Join(t.TempDir(), "calibration.json")
+	out := runCaptured(t, "calibrate-prs", "owner/repo", "--ontology", ontologyPath,
+		"--cache", filepath.Join("..", "..", "tests", "gate-corpus", ".cache-rs"),
+		"--limit", "2", "--out", outPath)
+	if !strings.Contains(out, "2 merged pull requests sampled, 1 false rejection(s)") {
+		t.Fatalf("calibrate-prs said %q", out)
+	}
+	raw, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("the calibration was not written: %v", err)
+	}
+	if !strings.Contains(string(raw), `"number": 12`) || !strings.Contains(string(raw), "hollow-test") {
+		t.Errorf("the calibration on disk does not name the rejection:\n%s", raw)
+	}
+}
+
 func TestVersionAndHelpAnswer(t *testing.T) {
 	if got := strings.TrimSpace(runCaptured(t, "version")); got != version {
 		t.Fatalf("version printed %q", got)

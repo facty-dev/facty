@@ -28,20 +28,39 @@ func newServer(t *testing.T, handler func(method, path, accept, body string) (in
 	return server.URL
 }
 
-// fake is one pull request held in memory: the diff and the words, and a note
-// of what the gate wrote back.
+// fake is one pull request held in memory, and a history of them: the diff and
+// the words, and a note of what the gate wrote back.
 type fake struct {
 	pull     forge.PullRequest
 	diff     string
+	history  []forge.PullRequest
+	diffs    map[int]string
 	comments []string
 	labels   []string
 }
 
-func (f *fake) Pull(context.Context, string, int) (forge.PullRequest, error) {
+func (f *fake) Pull(_ context.Context, _ string, number int) (forge.PullRequest, error) {
+	for _, pull := range f.history {
+		if pull.Number == number {
+			return pull, nil
+		}
+	}
 	return f.pull, nil
 }
 
-func (f *fake) Diff(context.Context, string, int) (string, error) { return f.diff, nil }
+func (f *fake) Diff(_ context.Context, _ string, number int) (string, error) {
+	if diff, ok := f.diffs[number]; ok {
+		return diff, nil
+	}
+	return f.diff, nil
+}
+
+func (f *fake) Merged(_ context.Context, _ string, limit int) ([]forge.PullRequest, error) {
+	if limit > 0 && len(f.history) > limit {
+		return f.history[:limit], nil
+	}
+	return f.history, nil
+}
 
 func (f *fake) Comment(_ context.Context, _ string, _ int, body string) error {
 	f.comments = append(f.comments, body)
@@ -195,5 +214,62 @@ func TestARepositoryThatIsNotOwnerSlashNameIsRefused(t *testing.T) {
 	}
 	if _, err := forge.Number("twelve"); err == nil {
 		t.Error("a pull request number that is not a number was accepted")
+	}
+}
+
+// A calibration measures the gate against work that shipped: every pull request
+// in the sample was merged, so a block is a false rejection, and the number of
+// them is what decides whether merging may be turned on at all.
+func TestCalibratingCountsFalseRejectionsOverShippedWork(t *testing.T) {
+	blocked := caseFake(t, "02-hollow-test")
+	ready := caseFake(t, "01-clean-feature")
+	f := &fake{
+		history: []forge.PullRequest{
+			{Number: 12, State: "closed", Title: blocked.pull.Title, Body: blocked.pull.Body,
+				MergedAt: "2026-11-02T10:00:00Z"},
+			{Number: 13, State: "closed", Title: ready.pull.Title, Body: ready.pull.Body,
+				MergedAt: "2026-12-01T10:00:00Z"},
+		},
+		diffs: map[int]string{12: blocked.diff, 13: ready.diff},
+	}
+	calibration, err := Calibrate(context.Background(), f, "owner/repo", 10, corpusOntology(t),
+		Options{Cache: cache()})
+	if err != nil {
+		t.Fatalf("calibrate: %v", err)
+	}
+	if calibration.Sampled != 2 || calibration.Ready != 1 {
+		t.Fatalf("calibration = %+v", calibration)
+	}
+	if len(calibration.FalseRejections) != 1 || calibration.FalseRejections[0].Number != 12 {
+		t.Fatalf("false rejections = %+v", calibration.FalseRejections)
+	}
+	if !strings.Contains(calibration.FalseRejections[0].Why, "hollow-test") {
+		t.Errorf("the rejection does not say why: %q", calibration.FalseRejections[0].Why)
+	}
+	if calibration.Clean() {
+		t.Error("a calibration with a false rejection called itself clean")
+	}
+	if !strings.Contains(calibration.Headline(), "1 false rejection") {
+		t.Errorf("headline = %q", calibration.Headline())
+	}
+	if calibration.FirstMerged != "2026-11-02T10:00:00Z" || calibration.LastMerged != "2026-12-01T10:00:00Z" {
+		t.Errorf("the sample is not bounded in time: %q .. %q",
+			calibration.FirstMerged, calibration.LastMerged)
+	}
+	if len(f.comments) != 0 || len(f.labels) != 0 {
+		t.Errorf("calibrating wrote back to the forge: %v %v", f.comments, f.labels)
+	}
+	root := t.TempDir()
+	path, err := SaveCalibration(CalibrationPath(root), calibration)
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !strings.Contains(string(raw), `"falseRejections"`) ||
+		!strings.Contains(string(raw), `"sampled": 2`) {
+		t.Errorf("the calibration on disk is not the calibration:\n%s", raw)
 	}
 }

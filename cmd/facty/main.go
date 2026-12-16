@@ -61,6 +61,8 @@ func run(args []string) error {
 		return runCommand(args[1:])
 	case "gate-pr":
 		return gatePrCommand(args[1:])
+	case "calibrate-prs":
+		return calibrateCommand(args[1:])
 	case "mcp":
 		server := &mcp.Server{
 			In: os.Stdin, Out: os.Stdout,
@@ -210,6 +212,12 @@ func usage() error {
       and the diff, and the same gate a terminal asks reaches the verdict. With
       --comment the judgment is posted as a comment, with --label a label names
       the verdict. Merging is not a flag here: it is a person's decision.
+
+  facty calibrate-prs <owner/repo> --ontology <file> [--cache <dir>] [--live] [--limit N] [--out <file>]
+      Measure the gate against the repository's own merged pull requests. Every
+      one of them shipped, so any blocked verdict is a false rejection, and that
+      number is what makes turning merging on defensible. Writes
+      .facty/calibration.json and nothing back to the forge.
 
   facty run <EXP-id> --print-prompt [--repo-dir <dir>] [--ontology <file>]
       Print the brief a proposer would work the slice from: where the slice sits
@@ -412,6 +420,103 @@ func gatePrCommand(args []string) error {
 		return err
 	}
 	fmt.Println(prgate.Summary(result))
+	return nil
+}
+
+// calibrateCommand measures the gate against a repository's own merged history.
+//
+// Every pull request in the sample shipped, so a blocked verdict is a false
+// rejection; that number is what makes turning merging on defensible, and the
+// calibration is what makes it visible before anybody does.
+func calibrateCommand(args []string) error {
+	repo := ""
+	ontologyPath := ""
+	cacheDir := ""
+	outPath := ""
+	limit := 20
+	live := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--ontology":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--ontology needs a file")
+			}
+			ontologyPath = args[i+1]
+			i++
+		case "--cache":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--cache needs a directory")
+			}
+			cacheDir = args[i+1]
+			i++
+		case "--out":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--out needs a file")
+			}
+			outPath = args[i+1]
+			i++
+		case "--limit":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--limit needs a number")
+			}
+			count, err := strconv.Atoi(args[i+1])
+			if err != nil || count < 1 {
+				return fmt.Errorf("--limit needs a positive number, not %q", args[i+1])
+			}
+			limit = count
+			i++
+		case "--live":
+			live = true
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return fmt.Errorf("unknown flag %q", args[i])
+			}
+			if repo != "" {
+				return fmt.Errorf("one repository at a time")
+			}
+			repo = args[i]
+		}
+	}
+	if repo == "" {
+		return fmt.Errorf("which repository? `facty calibrate-prs <owner/repo> --ontology <file>`")
+	}
+	if ontologyPath == "" {
+		ontologyPath = filepath.Join(".facty", "ontology.json")
+	}
+	onto, err := ontology.Load(ontologyPath)
+	if err != nil {
+		return fmt.Errorf("%s: %w", ontologyPath, err)
+	}
+	client, err := forge.FromEnv()
+	if err != nil {
+		return err
+	}
+	if base := os.Getenv("FACTY_FORGE_BASE"); base != "" {
+		client.Base = base
+	}
+	var cache *sense.Cache
+	if cacheDir != "" {
+		cache = &sense.Cache{
+			Dir: cacheDir, Backend: "pydantic",
+			Live:     live || os.Getenv("FACTY_SENSE") == "live",
+			Endpoint: os.Getenv("FACTY_PROVIDER_BASE_URL"),
+			APIKey:   os.Getenv("MISTRAL_API_KEY"),
+		}
+	}
+	calibration, err := prgate.Calibrate(context.Background(), client, repo, limit, onto,
+		prgate.Options{Cache: cache})
+	if err != nil {
+		return err
+	}
+	if outPath == "" {
+		outPath = prgate.CalibrationPath(".")
+	}
+	written, err := prgate.SaveCalibration(outPath, calibration)
+	if err != nil {
+		return err
+	}
+	fmt.Println(calibration.Headline())
+	fmt.Println("calibration: " + written)
 	return nil
 }
 

@@ -18,29 +18,39 @@ import (
 
 // PullRequest is the part of a pull request the gate judges with.
 type PullRequest struct {
-	Number  int    `json:"number"`
-	State   string `json:"state"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	HeadSHA string `json:"headSHA"`
-	BaseRef string `json:"baseRef"`
+	Number   int    `json:"number"`
+	State    string `json:"state"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	HeadSHA  string `json:"headSHA"`
+	BaseRef  string `json:"baseRef"`
+	MergedAt string `json:"mergedAt,omitempty"`
 }
 
 // Open says whether the pull request is still open: a closed one has nothing to
 // gate.
 func (p PullRequest) Open() bool { return strings.EqualFold(p.State, "open") }
 
+// Merged says whether the pull request shipped. Only a merged one is history:
+// a closed-but-unmerged pull request is a decision somebody made, not a
+// convention to measure.
+func (p PullRequest) Merged() bool { return strings.TrimSpace(p.MergedAt) != "" }
+
 // Ref is the pull request as a person names it: owner/repo#123.
 func (p PullRequest) Ref(repo string) string {
 	return repo + "#" + strconv.Itoa(p.Number)
 }
 
-// Forge is one host's pull requests. Four reads and two writes; no merge.
+// Forge is one host's pull requests. Five reads and two writes; no merge.
 type Forge interface {
 	// Pull reads one pull request.
 	Pull(ctx context.Context, repo string, number int) (PullRequest, error)
 	// Diff reads its changes as a patch.
 	Diff(ctx context.Context, repo string, number int) (string, error)
+	// Merged lists pull requests that shipped, newest first, up to limit. A
+	// closed-but-unmerged pull request is not history: it is a decision somebody
+	// made, and measuring a convention against it would measure something else.
+	Merged(ctx context.Context, repo string, limit int) ([]PullRequest, error)
 	// Comment writes one comment on the pull request's conversation.
 	Comment(ctx context.Context, repo string, number int, body string) error
 	// Label adds one label, keeping the ones already there.

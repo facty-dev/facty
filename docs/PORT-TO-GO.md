@@ -486,6 +486,13 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   with a fake forge and a test HTTP server; the live GitHub path is unproven here
   (no network) |
 
+| the calibration | built | `facty calibrate-prs <owner/repo> --ontology <file>
+  [--limit N] [--out <file>]`: samples the merged pull requests through the same
+  forge, judges each, and counts sample, passed, unproven and **false
+  rejections** — every pull request in the sample shipped, so a blocked verdict
+  is one. Writes `.facty/calibration.json` (with the merged-date range, so a
+  sample that reaches back a decade is visible) and nothing back to the forge |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -498,13 +505,9 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`calibrate-prs`** — the three numbers over a repository's merged history
-   (sample, passed, false rejections) and `.facty/calibration.json`, which is
-   the third file `adopt` says it does not write. The forge it needs is built;
-   the sampling and the numbers are not.
-2. **Merge, when a person opts in** — `gate-pr` can comment and label and
+1. **Merge, when a person opts in** — `gate-pr` can comment and label and
    deliberately cannot merge. The opt-in is a file (`.facty/auto-merge.json`),
    and the two things that still stop a merge are the repository's own checks
    being green and the gate's own check being excluded from that test. Neither
    the checks read nor the merge call is in this build.
-3. **`why` as a name** — `explain` already renders the same judgment document.
+2. **`why` as a name** — `explain` already renders the same judgment document.

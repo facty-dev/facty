@@ -78,14 +78,64 @@ func (g *GitHub) Pull(ctx context.Context, repo string, number int) (PullRequest
 		Base struct {
 			Ref string `json:"ref"`
 		} `json:"base"`
+		MergedAt string `json:"merged_at"`
 	}
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		return PullRequest{}, fmt.Errorf("the pull request did not parse: %w", err)
 	}
 	return PullRequest{
 		Number: answer.Number, State: answer.State, Title: answer.Title, Body: answer.Body,
-		HeadSHA: answer.Head.SHA, BaseRef: answer.Base.Ref,
+		HeadSHA: answer.Head.SHA, BaseRef: answer.Base.Ref, MergedAt: answer.MergedAt,
 	}, nil
+}
+
+// Merged lists the pull requests that shipped, newest first. GitHub's listing
+// carries closed-but-unmerged pull requests too, so they are filtered out here:
+// a calibration measures conventions against work that actually shipped.
+func (g *GitHub) Merged(ctx context.Context, repo string, limit int) ([]PullRequest, error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return nil, err
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	path := fmt.Sprintf("/repos/%s/%s/pulls?state=closed&per_page=%d&sort=updated&direction=desc",
+		owner, name, limit)
+	raw, err := g.do(ctx, http.MethodGet, path, "application/vnd.github+json", nil)
+	if err != nil {
+		return nil, err
+	}
+	var listed []struct {
+		Number   int    `json:"number"`
+		State    string `json:"state"`
+		Title    string `json:"title"`
+		Body     string `json:"body"`
+		MergedAt string `json:"merged_at"`
+		Head     struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		return nil, fmt.Errorf("the pull request list did not parse: %w", err)
+	}
+	var out []PullRequest
+	for _, item := range listed {
+		if strings.TrimSpace(item.MergedAt) == "" {
+			continue
+		}
+		out = append(out, PullRequest{
+			Number: item.Number, State: item.State, Title: item.Title, Body: item.Body,
+			HeadSHA: item.Head.SHA, BaseRef: item.Base.Ref, MergedAt: item.MergedAt,
+		})
+		if len(out) == limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 // Diff reads the pull request's changes as a patch: GitHub's diff media type is
