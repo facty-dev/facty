@@ -97,6 +97,49 @@ func escape(text string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
 }
 
+// ReviewPage renders one judgement as a page: the same ten sections the CLI
+// prints, in the order a judgment reads. A page that composed its own summary
+// would disagree with the document, so it renders the document.
+func ReviewPage(name string, decision *judgment.Decision) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — %s</title>\n", escape(name))
+	fmt.Fprintf(&out, "<h1>%s</h1>\n<p>Verdict: <strong>%s</strong></p>\n", escape(name), escape(decision.Verdict))
+	for nth, section := range decision.Sections() {
+		fmt.Fprintf(&out, "<section><h2>%d %s</h2>\n<p>%s</p>\n", nth+1, escape(section.Heading), escape(section.Question))
+		if len(section.Lines) == 0 {
+			fmt.Fprintf(&out, "<p>%s</p>\n", escape(section.Empty))
+		} else {
+			out.WriteString("<ul>\n")
+			for _, line := range section.Lines {
+				fmt.Fprintf(&out, "<li class=\"%s\">%s</li>\n", escape(string(line.Tone)), escape(line.Text))
+			}
+			out.WriteString("</ul>\n")
+		}
+		out.WriteString("</section>\n")
+	}
+	return out.String()
+}
+
+// Review judges one case and renders it, or reports that there is no such case.
+func Review(root, name string) (string, bool) {
+	onto, err := ontology.Load(filepath.Join(root, ".facty/ontologies/facty-dev-facty.corpus.json"))
+	if err != nil {
+		return "", false
+	}
+	caseDir := filepath.Join(root, "tests/gate-corpus", name)
+	if _, err := os.Stat(filepath.Join(caseDir, "evidence", "diff.patch")); err != nil {
+		return "", false
+	}
+	cache := &sense.Cache{
+		Dir: filepath.Join(root, "tests/gate-corpus/.cache-rs"), Backend: "pydantic",
+	}
+	decision, err := gate.Decide(caseDir, onto, judgment.DefaultPolicy(), cache)
+	if err != nil {
+		return "", false
+	}
+	return ReviewPage(name, decision), true
+}
+
 // Handler is the application as an http.Handler, so a test can drive it without
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
@@ -105,6 +148,13 @@ func Handler(root string) (http.Handler, error) {
 			Bare: func(route *routing.Router, cfg *config.Config) {
 				route.Get("/", func(r *web.Request) *web.Response {
 					return web.HTML(Page(Rows(root)))
+				})
+				route.Get("/reviews/{case}", func(r *web.Request) *web.Response {
+					page, ok := Review(root, r.PathValue("case"))
+					if !ok {
+						return web.Fail(web.Errorf(http.StatusNotFound, "no such case"))
+					}
+					return web.HTML(page)
 				})
 			},
 			Health: "/up",
