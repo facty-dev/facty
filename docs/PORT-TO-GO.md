@@ -466,10 +466,12 @@ What is **not** here yet, in the order it is worth doing:
    lock with a sentence saying why. What is left here is **deletion and
    editing** of an existing node: both go through operations the Rust side did
    not have either. The projection is SQLite; Postgres is a later swap.
-3. **The index.** `syn` left with Rust and the Go parser replaces it: `go/ast`
-   is in the standard library, so the index for a Go tree needs no dependency.
-   Nothing in `internal/` reads a symbol yet.
-4. **`post_agent`.** The hook answers `pre_tool`; the gate over a turn's
-   cumulative diff is not ported.
+3. ~~The index.~~ **Built** on `go/ast`: structure (package, kind, span),
+   imports, tests and the census, with `facty index` to read it. The rules over
+   it — untested change, blast radius, no suite — are built too and read the
+   facts alone. What is left here is the wiring: the rules are not yet called
+   from `gate`, which needs the repository root rather than the case directory.
+4. ~~`post_agent`.~~ **Built**, with `pre_agent`; the hook answers every event
+   the harness sends except `session_start`.
 5. **The other fourteen operations** in the registry, and the schema artifact
    with its drift test.
