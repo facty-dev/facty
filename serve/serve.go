@@ -30,10 +30,10 @@ import (
 	"facty.dev/facty/serve/models"
 	"facty.dev/facty/serve/seeders"
 
-	"facty.dev/facty/internal/bundle"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/pack"
 	"facty.dev/facty/internal/sense"
 )
 
@@ -190,10 +190,10 @@ func OntologyAt(root string) (*ontology.Ontology, bool) {
 	return o, true
 }
 
-// BundleRow is one signed pack as the catalog shows it. A pack that fails
+// PackRow is one signed pack as the catalog shows it. A pack that fails
 // verification is reported as unverified with the reason it failed: showing it
 // as signed would be a claim the engine cannot back.
-type BundleRow struct {
+type PackRow struct {
 	ID       string
 	Version  string
 	Kind     string
@@ -203,15 +203,15 @@ type BundleRow struct {
 	Reason   string
 }
 
-// Bundles reads every pack on disk, in name order so the page does not
+// Packs reads every pack on disk, in name order so the page does not
 // reshuffle between requests.
-func Bundles(root string) []BundleRow {
-	dir := filepath.Join(root, "bundles")
+func Packs(root string) []PackRow {
+	dir := filepath.Join(root, "packs")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var rows []BundleRow
+	var rows []PackRow
 	for _, entry := range entries {
 		path := filepath.Join(dir, entry.Name())
 		raw, err := os.ReadFile(filepath.Join(path, "manifest.json"))
@@ -226,12 +226,12 @@ func Bundles(root string) []BundleRow {
 		if err := json.Unmarshal(raw, &manifest); err != nil {
 			continue
 		}
-		row := BundleRow{
+		row := PackRow{
 			ID: manifest.ID, Version: manifest.Version, Kind: manifest.Kind,
 			Evidence: countFiles(filepath.Join(path, "evidence")),
 			Fixtures: countFiles(filepath.Join(path, "fixtures")),
 		}
-		if err := bundle.Verify(path); err != nil {
+		if err := pack.Verify(path); err != nil {
 			row.Verified = false
 			row.Reason = err.Error()
 		} else {
@@ -257,12 +257,12 @@ func countFiles(dir string) int {
 	return count
 }
 
-// BundlesPage renders the catalog.
-func BundlesPage(rows []BundleRow) string {
+// PacksPage renders the catalog.
+func PacksPage(rows []PackRow) string {
 	var out strings.Builder
-	out.WriteString("<h1>Bundles</h1>\n")
+	out.WriteString("<h1>Packs</h1>\n")
 	if len(rows) == 0 {
-		out.WriteString("<p>No signed bundle is on disk in this checkout.</p>\n")
+		out.WriteString("<p>No signed pack is on disk in this checkout.</p>\n")
 		return out.String()
 	}
 	out.WriteString("<table>\n<tr><th>id</th><th>version</th><th>kind</th><th>evidence</th><th>fixtures</th><th>verified</th></tr>\n")
@@ -470,8 +470,8 @@ func Options(root string) laravel.Options {
 					}
 					return web.HTML(Shell("Policy", "policy", PolicyPage(root, o)))
 				})
-				route.Get("/bundles", func(_ *web.Request) *web.Response {
-					return web.HTML(Shell("Bundles", "bundles", BundlesPage(Bundles(root))))
+				route.Get("/packs", func(_ *web.Request) *web.Response {
+					return web.HTML(Shell("Packs", "packs", PacksPage(Packs(root))))
 				})
 				route.Get("/ontology", func(_ *web.Request) *web.Response {
 					o, ok := OntologyAt(root)

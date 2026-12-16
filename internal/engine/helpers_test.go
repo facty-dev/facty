@@ -9,10 +9,10 @@ import (
 	"facty.dev/facty/internal/model"
 )
 
-func bundlesRoot() string { return filepath.Join("..", "..", "bundles") }
+func packsRoot() string { return filepath.Join("..", "..", "packs") }
 
-// packAt reads a bundle's documents and builds the pack, the way the CLI loads
-// a signed bundle before replaying it.
+// packAt reads a pack's documents and builds the pack, the way the CLI loads
+// a signed pack before replaying it.
 func packAt(dir string) (Pack, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "bundle.json"))
 	if err != nil {

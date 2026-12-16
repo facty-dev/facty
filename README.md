@@ -129,7 +129,7 @@ comes from the engine, so the words and the decision cannot disagree.
 
 The review gate is one consumer of the engine. The other is the detective DSS
 the repository started as: signed packs of rules, hypotheses and constraints
-under `bundles/`, one per domain — fraud, incidents, contract claims.
+under `packs/`, one per domain — fraud, incidents, contract claims.
 `facty cases` lists them and `facty selftest` replays them to their expected
 verdicts; loaded into a case store, `facty why` explains one in plain language.
 
@@ -232,7 +232,7 @@ cargo xtask serve db && cargo xtask serve migrate && cargo xtask serve run
 - `crates/facty-engine` — forward/backward chaining and constraint pruning.
   Depends only on `facty-model`, `serde`, `serde_json`, `sha1`; a test fails the
   build if it grows a network, clock or random dependency.
-- `crates/facty-bundle` — signed packs: Ed25519 over the canonical manifest,
+- `crates/facty-pack` — signed packs: Ed25519 over the canonical manifest,
   content hashes, keys in `~/.facty/keys`.
 - `crates/facty-gate` — the review gate: mechanical rules, sensing with a pinned
   cache, ontology induction, drift and extension, and the contract a slice has

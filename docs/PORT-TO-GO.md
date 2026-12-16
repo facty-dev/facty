@@ -85,7 +85,7 @@ on this machine.
 | Views | `html/template` | — | the framework ships no template engine | no `templ`; it would replace the view layer |
 | Logs | `log/slog` | — | stdlib | — |
 | Tracing | `go.opentelemetry.io/otel` | v1.48.0 | monthly releases, inherited from the framework | — |
-| Signatures | `crypto/ed25519` + `encoding/json` | — | 9 of 9 bundles verified in the spike, no dependency | canonical bytes are the whole contract; see §5 |
+| Signatures | `crypto/ed25519` + `encoding/json` | — | 9 of 9 packs verified in the spike, no dependency | canonical bytes are the whole contract; see §5 |
 | HTTP client | `net/http` | — | replaces `ureq`; retry and backoff are ours | 240 s timeout and `http_status_as_error` behaviour must be reproduced, not assumed |
 | Router | `net/http` ServeMux | 1.27 | method and wildcard patterns since 1.22 | none |
 | git | `git` as a subprocess | — | `go-git` v5 marks `git-worktree` unsupported and v6 offers it only experimentally; facty commits in linked worktrees | keep the existing shelling-out |
@@ -133,7 +133,7 @@ Where it fits, screen by screen:
 
 | Screen | Halogen |
 |---|---|
-| needs-you queue, reviews list, bundles, inbox, strategy list | a resource with a read-only policy and a table. The fit is direct |
+| needs-you queue, reviews list, packs, inbox, strategy list | a resource with a read-only policy and a table. The fit is direct |
 | the judgement document, ten named sections of prose | infolists (`KeyValueEntry`, `RepeatableEntry`, `CodeEntry`), or a custom page. The docs' custom page is a React component registered through an asset module with typed props and handlers, so that route costs frontend code |
 | the strategy map, the interview | neither is a table nor a record: custom pages, at the same cost |
 | answering a question, accepting a slice | an action, which the docs give a policy check, a confirmation and a result. The write belongs in the ops registry either way |
@@ -183,7 +183,7 @@ cmd/facty-serve/          the dashboard (laravel/go)
 cmd/facty-dev/            replaces `cargo xtask`
 internal/model/           artifacts, the schema as data, canonical JSON
 internal/engine/          the matcher, three modes, the agenda order
-internal/bundle/          ed25519, keys, trust
+internal/pack/          ed25519, keys, trust
 internal/gate/            ontology, diff, facts, decide, judgment, order, prior, index
 internal/store/           the .facty/ stores
 internal/git/ forge/ author/
@@ -200,7 +200,7 @@ drawn along questions rather than build units:
 |---|---:|---|
 | `facty-model` | 2,062 | `internal/model` |
 | `facty-engine` | 922 | `internal/engine` |
-| `facty-bundle` | 977 | `internal/bundle` |
+| `facty-pack` | 977 | `internal/pack` |
 | `facty-store` | 2,348 | `internal/store` |
 | `facty-git` | 291 | `internal/git` |
 | `facty-gate` | 11,577 | `internal/gate` |
@@ -234,7 +234,7 @@ Two more rules, from the docs rather than the spike:
 
 The canonical-bytes rule deserves its own line, because it is the one place the
 spike found interop is free and the trap is not. The spike verified all nine
-bundles with `encoding/json` once HTML escaping was off and number literals were
+packs with `encoding/json` once HTML escaping was off and number literals were
 preserved. Go 1.27 ships `encoding/json/v2` stable and its defaults differ from
 v1's. The canonical writer therefore owns escaping, key order and number
 rendering explicitly, and a test asserts it against the nine committed
@@ -250,15 +250,15 @@ the gate before the dashboard, the dashboard before the deletion.
 | # | Stage | Replaces | Exit criterion |
 |---|---|---|---|
 | 0 | the gate learns Go | — | `gate` on a Go-only diff returns a real verdict, not `unproven`; `.facty/ontology.json` names a `go` layer with runner `go test ./...` and assertion spelling `t.Error`, `t.Fatal`, `t.Errorf`, `t.Fatalf` |
-| 1 | the model, fresh | `facty-model` | every artifact under `bundles/` decodes into its type and re-encodes to the same document, with nothing invented and nothing dropped; absent and empty stay distinct; the nine signatures and every `contents` hash verify |
-| 2 | the engine, fresh | `facty-engine` | byte-identical decisions over `tests/gate-corpus/` and the bundle fixtures; the four ADR-0028 §6 invariants each a test; purity test passes; agenda order stable under a shuffled insertion of the same facts |
+| 1 | the model, fresh | `facty-model` | every artifact under `packs/` decodes into its type and re-encodes to the same document, with nothing invented and nothing dropped; absent and empty stay distinct; the nine signatures and every `contents` hash verify |
+| 2 | the engine, fresh | `facty-engine` | byte-identical decisions over `tests/gate-corpus/` and the pack fixtures; the four ADR-0028 §6 invariants each a test; purity test passes; agenda order stable under a shuffled insertion of the same facts |
 | 3 | the judgment, fresh | `facty-gate/src/judgment.rs`, `order.rs` | ten sections render; an empty section says it is empty; one rendering feeds comment, CLI and card; replaying a decision yields the same action set byte-identical |
-| 4 | bundles | `facty-bundle` | 9 of 9 verify with `crypto/ed25519`; a tampered manifest fails naming the claim that failed; `~/.facty/keys` written by Rust is readable and vice versa |
+| 4 | packs | `facty-pack` | 9 of 9 verify with `crypto/ed25519`; a tampered manifest fails naming the claim that failed; `~/.facty/keys` written by Rust is readable and vice versa |
 | 5 | the one model client | `facty-gate/src/sense.rs` | a replay from the committed cache costs nothing and writes no ledger line; a miss without `live` is `unproven` naming the 16-hex key; the prompt hashes to the same cache filename the Rust cache already holds |
 | 6 | the gate proper | `facty-gate` | the six corpus cases reach the verdicts pinned in their `expected.json`; an exemption appears in explanations and never in reasons |
 | 7 | the surfaces | `facty-cli` | the ops parity test: the tool list equals the registry, both surfaces return the same bytes, the merge verb is not on the list, the spend cap refuses before the handler runs |
 | 8 | the dashboard | `facty-serve` | every row a page shows resolves to a document; a stale projection says so; no request handler calls a model |
-| 9 | the rest, then the flip | store, git, forge, author, index, `xtask`, the workflows | `cargo` appears nowhere in the tree; `go build ./... && go test ./...` is the whole build; the selftest replays every signed bundle |
+| 9 | the rest, then the flip | store, git, forge, author, index, `xtask`, the workflows | `cargo` appears nowhere in the tree; `go build ./... && go test ./...` is the whole build; the selftest replays every signed pack |
 
 Notes that decide whether a stage can be called done:
 
@@ -266,7 +266,7 @@ Notes that decide whether a stage can be called done:
   row for Go in the ontology, with the Go tree in its source patterns and the
   `_test.go` files in its test patterns. Everything after it is judged by the
   gate it makes possible, which is the dogfood worth having.
-- **Stage 1 found two byte forms, not one.** Measured over the nine bundles:
+- **Stage 1 found two byte forms, not one.** Measured over the nine packs:
   every `contents` entry in a manifest is the sha256 of the file *as stored*,
   pretty-printed whitespace included (101 of 101), while the signature covers
   the manifest's canonical bytes — sorted keys, no whitespace, no HTML
@@ -301,7 +301,7 @@ Notes that decide whether a stage can be called done:
 
 Three oracles, in decreasing order of authority.
 
-1. **Pinned bytes.** `tests/gate-corpus/*/expected.json`, the bundle fixtures
+1. **Pinned bytes.** `tests/gate-corpus/*/expected.json`, the pack fixtures
    and the insta snapshots are what the Rust implementation produced. A stage is
    green when Go produces the same bytes from the same inputs.
 2. **A differential run.** A script runs both binaries over the corpus and
@@ -444,14 +444,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | Stage | State | Evidence |
 |---|---|---|
 | 0 the gate learns Go | built | `.facty/ontology.json` names both trees; `crates/facty-gate/tests/go_layer.rs` |
-| 1 the model | built | `internal/model`: canonical bytes, eight artifacts; every artifact under `bundles/` round-trips |
-| 1 bundles | built | `internal/bundle`: 9 of 9 verify, a changed file refused by name |
-| 2 the engine | built | `internal/engine`: purity test, order test; `facty selftest` replays 7 bundles |
+| 1 the model | built | `internal/model`: canonical bytes, eight artifacts; every artifact under `packs/` round-trips |
+| 1 packs | built | `internal/pack`: 9 of 9 verify, a changed file refused by name |
+| 2 the engine | built | `internal/engine`: purity test, order test; `facty selftest` replays 7 packs |
 | 3 the judgment | built | `internal/judgment` + `internal/reasons`: golden render matches the Rust output byte for byte |
 | 5 the model client | built | `internal/sense`: cache under both keys, description and coverage prompts hash to the committed pins, the live path tested against a fake provider |
 | 6 the gate | built | `internal/gate`: all six corpus cases replay their frozen verdict |
 | 7 the surfaces | partly built | `facty gate`, `selftest`, `ops`, `mcp`, `hook`; the other fourteen operations are not ported |
-| 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, bundles, policy, shell; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
+| 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, packs, policy, shell; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
 | 9 the flip | built | `crates/`, `Cargo.*`, `rust-toolchain.toml`, `.cargo/` and the five cargo workflows are deleted; the ontology, the wrapper and the workflows speak Go |
 | CI | partly built | `.github/workflows/go.yml` runs gofmt, vet, build, test and the binary; the Rust workflows still run beside it |
 

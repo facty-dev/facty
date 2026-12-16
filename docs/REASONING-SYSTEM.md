@@ -76,15 +76,15 @@ Two more govern how components are chosen rather than how they behave:
 Nine things exist. Everything else is a view of these.
 
 The domain term is **Pack**. The same artifact is still reachable under older
-names — the CLI's `facty bundle sign|verify`, the `facty-bundle` crate, and the
-`bundles/` directory — and ADRs written before this use "bundle" for it. The
+names — the CLI's `facty pack sign|verify`, the `facty-pack` crate, and the
+`packs/` directory — and ADRs written before this use "pack" for it. The
 domain model keeps one word so a reader is never left guessing whether two words
 mean two artifacts; the implementation names are aligned when there is a reason
 to touch them, not before.
 
 | Entity | What it is | Identity | Lives in |
 |---|---|---|---|
-| **Pack** | the signed knowledge artifact: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `bundles/<name>/`, in git |
+| **Pack** | the signed knowledge artifact: ontology + rules + fixtures + manifest | `id@version` plus signature fingerprint | `packs/<name>/`, in git |
 | **Ontology** | the layered statement of what is known: shape, conventions, priors, measures, exemptions, each layer carrying its provenance ([ADR-0030](adr/0030-ontology-layers-provenance-and-the-ratchet.md)) | content hash | inside a pack, resolved per case |
 | **Rule** | `when → then`, with salience; data, not code | `id` unique within a pack | inside a pack |
 | **Fact** | `subject, predicate, value`, plus either an observed `confidence` or a model `assertion` | `producer:kind:subject:predicate`, spelled out | case `facts.json`, index cache, Postgres |

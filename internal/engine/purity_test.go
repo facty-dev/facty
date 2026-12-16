@@ -59,7 +59,7 @@ func TestTheEngineMayNotReachForAClockASocketOrRandomness(t *testing.T) {
 // randomises map iteration, so a reader that walked one would answer
 // differently on the next run of the same binary; this is what would catch it.
 func TestTheOrderFactsArriveInDoesNotReachTheVerdict(t *testing.T) {
-	dir := filepath.Join(bundlesRoot(), "triage-alert-flood")
+	dir := filepath.Join(packsRoot(), "triage-alert-flood")
 	pack, err := packAt(dir)
 	if err != nil {
 		t.Fatalf("pack: %v", err)
@@ -92,7 +92,7 @@ func TestTheOrderFactsArriveInDoesNotReachTheVerdict(t *testing.T) {
 // Two runs of one state produce the same bytes, and a second phase over an
 // already-converged state derives nothing new.
 func TestAPhaseIsIdempotentOverAConvergedState(t *testing.T) {
-	dir := filepath.Join(bundlesRoot(), "insurance-claim-fraud")
+	dir := filepath.Join(packsRoot(), "insurance-claim-fraud")
 	pack, err := packAt(dir)
 	if err != nil {
 		t.Fatalf("pack: %v", err)
@@ -127,8 +127,8 @@ func TestAnUnknownComparisonOperatorIsRefusedAtLoad(t *testing.T) {
 	}
 }
 
-func TestTheBundlesDirectoryIsWhereTheTestsLookForIt(t *testing.T) {
-	if _, err := os.Stat(bundlesRoot()); err != nil {
+func TestThePacksDirectoryIsWhereTheTestsLookForIt(t *testing.T) {
+	if _, err := os.Stat(packsRoot()); err != nil {
 		t.Fatalf("the corpus is not where the tests read it: %v", err)
 	}
 }

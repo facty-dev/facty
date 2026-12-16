@@ -1,7 +1,7 @@
 // Package model is the artifact model: the typed documents every other package
 // reads, writes and judges, and the byte form they are signed or hashed in.
 //
-// Two byte forms exist and they are not the same form. A bundle's signature
+// Two byte forms exist and they are not the same form. A pack's signature
 // covers the canonical manifest — keys in order, no incidental whitespace, no
 // HTML escaping — while the manifest's `contents` map records the sha256 of
 // each file exactly as it is stored, pretty-printed whitespace included.
@@ -65,7 +65,7 @@ func CanonicalDigest(v any) (string, error) {
 
 // StoredDigest is the sha256 of bytes exactly as they are. A manifest's
 // `contents` entries are these, which is why a file's pretty-printed
-// whitespace is part of what a bundle commits to.
+// whitespace is part of what a pack commits to.
 func StoredDigest(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])

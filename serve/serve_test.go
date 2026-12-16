@@ -130,13 +130,13 @@ func TestAnEmptyOntologyReportsItsProblems(t *testing.T) {
 
 // The catalog lists every signed pack and says whether it verifies. A pack that
 // did not would be shown with the reason, not as signed.
-func TestTheBundleCatalogVerifiesEveryPack(t *testing.T) {
+func TestThePackCatalogVerifiesEveryPack(t *testing.T) {
 	handler, err := Handler(root())
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request(http.MethodGet, "/bundles"))
+	handler.ServeHTTP(recorder, request(http.MethodGet, "/packs"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("the page answered %d", recorder.Code)
 	}
@@ -147,9 +147,9 @@ func TestTheBundleCatalogVerifiesEveryPack(t *testing.T) {
 		}
 	}
 	if strings.Contains(body, "no —") {
-		t.Errorf("a bundle in this repository does not verify:\n%s", body)
+		t.Errorf("a pack in this repository does not verify:\n%s", body)
 	}
-	rows := Bundles(root())
+	rows := Packs(root())
 	if len(rows) != 9 {
 		t.Fatalf("the catalog has %d rows, want 9", len(rows))
 	}
@@ -212,7 +212,7 @@ func TestEveryScreenIsWrappedInTheShell(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	for _, path := range []string{"/", "/bundles", "/policy", "/ontology", "/reviews/03-unparseable-diff"} {
+	for _, path := range []string{"/", "/packs", "/policy", "/ontology", "/reviews/03-unparseable-diff"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request(http.MethodGet, path))
 		body := recorder.Body.String()

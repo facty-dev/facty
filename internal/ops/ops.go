@@ -16,11 +16,11 @@ import (
 	"sort"
 	"strings"
 
-	"facty.dev/facty/internal/bundle"
 	"facty.dev/facty/internal/gate"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/keys"
 	"facty.dev/facty/internal/ontology"
+	"facty.dev/facty/internal/pack"
 	"facty.dev/facty/internal/sense"
 	"facty.dev/facty/internal/strategy"
 )
@@ -199,16 +199,16 @@ var Registry = []Op{
 		},
 	},
 	{
-		Name:    "bundle_verify",
-		CLI:     []string{"bundle", "verify"},
+		Name:    "pack_verify",
+		CLI:     []string{"pack", "verify"},
 		Summary: "Verify a signed pack: the signature over the canonical manifest, and every contents hash.",
 		Params: []Param{
-			{Name: "dir", Description: "the bundle directory", Required: true, Kind: "string"},
+			{Name: "dir", Description: "the pack directory", Required: true, Kind: "string"},
 		},
 		MCP: true,
 		Run: func(args map[string]any) (string, error) {
 			dir := text(args, "dir")
-			if err := bundle.Verify(dir); err != nil {
+			if err := pack.Verify(dir); err != nil {
 				return "", err
 			}
 			return dir + ": verified", nil
@@ -257,7 +257,7 @@ type CasesRow struct {
 
 // Cases lists every signed pack under a checkout and verifies each.
 func Cases(root string) []CasesRow {
-	dirs, err := bundle.Bundles(root)
+	dirs, err := pack.Packs(root)
 	if err != nil {
 		return nil
 	}
@@ -277,7 +277,7 @@ func Cases(root string) []CasesRow {
 			continue
 		}
 		row := CasesRow{ID: manifest.ID, Version: manifest.Version, Kind: manifest.Kind}
-		if err := bundle.Verify(dir); err != nil {
+		if err := pack.Verify(dir); err != nil {
 			row.Reason = err.Error()
 		} else {
 			row.Verified = true

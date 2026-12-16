@@ -1,4 +1,4 @@
-package bundle
+package pack
 
 import (
 	"encoding/json"
@@ -10,16 +10,16 @@ import (
 
 func repoRoot() string { return filepath.Join("..", "..") }
 
-// Every bundle in the repository verifies with the standard library alone: the
+// Every pack in the repository verifies with the standard library alone: the
 // signature over the canonical manifest, and every contents hash over the file
 // as stored. The spike measured 9 of 9 with no dependency; this holds it.
-func TestEveryBundleInTheRepositoryVerifies(t *testing.T) {
-	dirs, err := Bundles(repoRoot())
+func TestEveryPackInTheRepositoryVerifies(t *testing.T) {
+	dirs, err := Packs(repoRoot())
 	if err != nil {
-		t.Fatalf("bundles: %v", err)
+		t.Fatalf("packs: %v", err)
 	}
 	if len(dirs) != 9 {
-		t.Fatalf("found %d bundles, expected 9", len(dirs))
+		t.Fatalf("found %d packs, expected 9", len(dirs))
 	}
 	for _, dir := range dirs {
 		if err := Verify(dir); err != nil {
@@ -29,11 +29,11 @@ func TestEveryBundleInTheRepositoryVerifies(t *testing.T) {
 }
 
 // A file that changed after it was signed is refused, and the refusal names the
-// file rather than the bundle as a whole.
+// file rather than the pack as a whole.
 func TestAChangedFileIsRefusedByName(t *testing.T) {
-	dirs, err := Bundles(repoRoot())
+	dirs, err := Packs(repoRoot())
 	if err != nil || len(dirs) == 0 {
-		t.Fatalf("bundles: %v", err)
+		t.Fatalf("packs: %v", err)
 	}
 	source := dirs[0]
 	copied := t.TempDir()
@@ -50,7 +50,7 @@ func TestAChangedFileIsRefusedByName(t *testing.T) {
 	}
 	err = Verify(copied)
 	if err == nil {
-		t.Fatal("a bundle with a changed file verified")
+		t.Fatal("a pack with a changed file verified")
 	}
 	if !strings.Contains(err.Error(), "bundle.json") {
 		t.Fatalf("the refusal does not name the file: %v", err)
@@ -60,9 +60,9 @@ func TestAChangedFileIsRefusedByName(t *testing.T) {
 // The manifest's own bytes are what the signature covers, so editing the
 // manifest after signing is refused even though every listed hash still holds.
 func TestAnEditedManifestIsRefused(t *testing.T) {
-	dirs, err := Bundles(repoRoot())
+	dirs, err := Packs(repoRoot())
 	if err != nil || len(dirs) == 0 {
-		t.Fatalf("bundles: %v", err)
+		t.Fatalf("packs: %v", err)
 	}
 	copied := t.TempDir()
 	if err := copyTree(dirs[0], copied); err != nil {

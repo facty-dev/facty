@@ -98,15 +98,15 @@ func TestAFactWithTwoValuesIsRefused(t *testing.T) {
 	}
 }
 
-// The bundles are the byte contract. Every artifact under them decodes into its
+// The packs are the byte contract. Every artifact under them decodes into its
 // typed value and re-encodes to the same document, with nothing invented and
 // nothing dropped: a field missing from the model is a field the port would
 // lose on the way in.
-func TestEveryBundleArtifactSurvivesARoundTrip(t *testing.T) {
+func TestEveryPackArtifactSurvivesARoundTrip(t *testing.T) {
 	checked := 0
-	files := jsonFiles(t, filepath.Join("..", "..", "bundles"))
+	files := jsonFiles(t, filepath.Join("..", "..", "packs"))
 	if len(files) < 9 {
-		t.Fatalf("found %d bundle files", len(files))
+		t.Fatalf("found %d pack files", len(files))
 	}
 	for _, file := range files {
 		raw, err := os.ReadFile(file)

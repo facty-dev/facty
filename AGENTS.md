@@ -21,7 +21,7 @@
 >
 > ```bash
 > go build -o bin/ ./cmd/...       # facty, facty-serve, facty-dev
-> ./bin/facty selftest --bundles bundles
+> ./bin/facty selftest --packs packs
 > ./bin/facty gate tests/gate-corpus/02-hollow-test \
 >     --ontology .facty/ontologies/facty-dev-facty.corpus.json \
 >     --cache tests/gate-corpus/.cache-rs
@@ -95,17 +95,17 @@ three roles: a knowledge pack, a case's starting pack, and a demo example are
 the same signed pack — a case is a git branch loaded from it (ADR-0007, ADR-0019), a demo
 is a pack plus fixture evidence. A future marketplace/plugin registry is
 just a namespace over signed pack manifests. The CLI still spells it `facty
-bundle sign|verify` and the directory is `bundles/`: the same artifact under its
+pack sign|verify` and the directory is `packs/`: the same artifact under its
 older name, renamed in the domain by
 [docs/REASONING-SYSTEM.md](docs/REASONING-SYSTEM.md).
 
 The repo is the engine + typed demo cases + the pack factory:
 
 - `crates/` — the workspace: `facty-model` (the artifact types), `facty-engine` (the
-  deterministic engine), `facty-bundle` (signed packs), `facty-store` (the git-backed
+  deterministic engine), `facty-pack` (signed packs), `facty-store` (the git-backed
   stores), `facty-git`, `facty-gate` (the review gate and sensing), `facty-author`,
   `facty-forge`, `facty-cli` (the binary) and `facty-serve` (the dashboard, ADR-0023)
-- `bundles/` — the signed packs (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays the case packs. `ontology-facty-dev` is the repository's own ontology as a signed pack, kind `ontology`: a starting pack for a checkout, seeded with `./facty bundle seed bundles/ontology-facty-dev --to .facty/ontology.json`, never replayed
+- `packs/` — the signed packs (manifest + Ed25519 sig + pack docs + fixtures): packs, case packs and demos are the same artifact (ADR-0006); `./facty selftest` replays the case packs. `ontology-facty-dev` is the repository's own ontology as a signed pack, kind `ontology`: a starting pack for a checkout, seeded with `./facty pack seed packs/ontology-facty-dev --to .facty/ontology.json`, never replayed
 - `scripts/*.sh` — git-native pipeline, asset sync, e2e demo (bash)
 - `templates/sdlc/` — pack-factory templates + agent role prompts (`agents/decision.md`, `agents/coding.md`)
 - `docs/` — architecture, discovery, PRDs, ADRs (heavily cross-referenced — follow links)
@@ -300,7 +300,7 @@ every write), and the relational projection of it in the dashboard
       glob, no `in` for set membership, and no negation. That is the whole
       reason two judgements stay hand-written, and both say so beside their
       code: `facty_gate::decide` judges claims about *sets of changed paths*,
-      and `facty_bundle::trust` is the floor a symbolic chain stands on — the
+      and `facty_pack::trust` is the floor a symbolic chain stands on — the
       pack doing the deciding is itself signed, so its trust cannot be
       established by a rule inside it.
       Adding those operators is engine work, and the way to do it is a test
@@ -317,10 +317,10 @@ every write), and the relational projection of it in the dashboard
 ./facty calibrate-prs <owner/repo> --ontology <file> --cache <dir> [--live] [--limit N]
 ./facty gate <case-dir> --ontology <file> [--cache <dir>] [--mechanical-only]
 ./facty explain <decision.json>      # verdict, remedies, checks, trace
-./facty cases                        # the signed bundles
-./facty selftest                     # acceptance: every signed bundle, replayed
+./facty cases                        # the signed packs
+./facty selftest                     # acceptance: every signed pack, replayed
 ./facty keys init|list               # Ed25519 keys in ~/.facty/keys (never committed)
-./facty bundle sign|verify <dir>     # the signed-bundle gate (ADR-0006)
+./facty pack sign|verify <dir>     # the signed-pack gate (ADR-0006)
 ./facty case|store|target|ontology|author ...   # the factory surface
 ./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, bets, slices
 ./facty strategy goal-create|opportunity-create|solution-create|experiment-create|evidence-attach
@@ -385,7 +385,7 @@ replaced the Makefile on 2026-12-11; every command below is typed, and
 
 ```bash
 cargo xtask build / test / lint   # release build / workspace tests / fmt+clippy+pmat
-cargo xtask selftest              # every signed bundle, replayed
+cargo xtask selftest              # every signed pack, replayed
 cargo xtask e2e                   # the launch path end to end, no network
 cargo xtask e2e-slice             # slice -> spec -> loop -> commit -> verdict, no network
 cargo xtask info                  # rustc, cargo, facty versions
@@ -440,7 +440,7 @@ Phase vocabularies differ by surface: the decision agent uses
 ### Rust (the only implementation)
 
 - One workspace at the repository root, `crates/`. `facty-model` (artifact types),
-  `facty-engine` (the deterministic engine), `facty-bundle` (signed packs,
+  `facty-engine` (the deterministic engine), `facty-pack` (signed packs,
   Ed25519), `facty-store` (git-backed cases), `facty-git` (target-repo
   worktrees), `facty-gate` (the review gate + sensing), `facty-author` (the
   pack loop), `facty-forge` (the GitHub API) and `facty-cli` (the binary).
@@ -481,7 +481,7 @@ Phase vocabularies differ by surface: the decision agent uses
   survivors. A claim whose falsifier was never evaluated is `unproven`, not a
   pass. Mechanical facts are materialised first (`facty-gate/src/facts.rs`) so a
   falsifier has something to match. Applied in `facty-gate::decide` and
-  `facty-bundle::trust`; deliberately not applied to guard clauses, which answer
+  `facty-pack::trust`; deliberately not applied to guard clauses, which answer
   different questions rather than falsifying one claim. The word is `falsifier`,
   not "killer" — evidence, not outcome.
 - **An exemption explains; it does not decide.** The ontology carries
@@ -506,7 +506,7 @@ Phase vocabularies differ by surface: the decision agent uses
   does not run the named runner, an exemption scoped to a "pattern" with a space in
   it, the same exemption stated twice — and `knows_the_shape()` is the three
   fields a judgement needs. `version` is the document's shape version, which is a
-  different thing from the pack version a bundle manifest carries.
+  different thing from the pack version a pack manifest carries.
 - **The dashboard shows the ontology it judges with.** `/ontology` renders the
   seeded pack through `facty_gate::Ontology` — shape, runner, priors, exemptions,
   and `problems()` — so the page cannot disagree with the gate about what a
@@ -564,9 +564,9 @@ to the crate version.
 
 | Artifact | Path | Numbering |
 |---|---|---|
-| Bundle (pack = case pack = demo) | `bundles/<bundle>/` (manifest + Ed25519 sig + bundle.json) | — |
-| Bundle evidence (raw) | `bundles/<bundle>/evidence/` | — |
-| Bundle fact fixtures + expected outcome | `bundles/<bundle>/fixtures/` (`facts*.json`, `expected.md`) | — |
+| Pack (pack = case pack = demo) | `packs/<pack>/` (manifest + Ed25519 sig + pack.json) | — |
+| Pack evidence (raw) | `packs/<pack>/evidence/` | — |
+| Pack fact fixtures + expected outcome | `packs/<pack>/fixtures/` (`facts*.json`, `expected.md`) | — |
 | Discovery assets | `docs/discovery/{problems,solutions,assumptions,ost,verticals}.md` | — |
 | PRDs | `docs/prd/PRD-NNN-<slug>.md` | 3-digit (`PRD-001`) |
 | ADRs | `docs/adr/NNNN-<slug>.md` | **4-digit** (`0001-`) |
@@ -766,4 +766,4 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
 | [docs/research/deps-log.md](docs/research/deps-log.md) | dependency docs log (rule 8): versions, what was read, live-verified divergences |
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | install, adopt, shadow mode, enabling and disabling merge |
 | [docs/discovery/roadmap-mvp-rust.md](docs/discovery/roadmap-mvp-rust.md) | the roadmap to public launch, slice by slice |
-| [bundles/](bundles) | the signed bundles — packs, case packs and demos in one form |
+| [packs/](packs) | the signed packs — packs, case packs and demos in one form |

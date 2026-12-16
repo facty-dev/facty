@@ -139,8 +139,8 @@ func usage() error {
       the change: an untested symbol, a blast radius, a repository with no
       suite.
 
-  facty selftest [--bundles <dir>]
-      Replay every signed bundle to its expected verdict. This is the
+  facty selftest [--packs <dir>]
+      Replay every signed pack to its expected verdict. This is the
       acceptance contract, and it never reaches a provider.
 
   facty ops [--json]
@@ -247,17 +247,17 @@ func opsCommand(args []string) error {
 	return nil
 }
 
-// selftestCommand replays the signed bundles: every one, deterministically.
+// selftestCommand replays the signed packs: every one, deterministically.
 func selftestCommand(args []string) error {
-	bundles := "bundles"
+	packs := "packs"
 	for i := 0; i < len(args); i++ {
-		if args[i] == "--bundles" && i+1 < len(args) {
-			bundles = args[i+1]
+		if args[i] == "--packs" && i+1 < len(args) {
+			packs = args[i+1]
 			i++
 		}
 	}
 	failures := 0
-	for _, outcome := range selftest.Run(bundles) {
+	for _, outcome := range selftest.Run(packs) {
 		if outcome.Err != nil {
 			failures++
 			fmt.Printf("FAIL %s: %v\n", outcome.Name, outcome.Err)
@@ -268,7 +268,7 @@ func selftestCommand(args []string) error {
 	if failures > 0 {
 		return fmt.Errorf("SELFTEST FAIL — %d case(s) did not replay", failures)
 	}
-	fmt.Println("SELFTEST PASS — every signed bundle replays to its expected verdict, deterministically")
+	fmt.Println("SELFTEST PASS — every signed pack replays to its expected verdict, deterministically")
 	return nil
 }
 

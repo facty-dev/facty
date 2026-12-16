@@ -4,7 +4,7 @@ name: Go
 # crates go, this is the whole of it: `go vet`, `go test` and the two acceptance
 # contracts, which are tests.
 #
-# The corpus and the signed bundles replay from committed pins, so no job here
+# The corpus and the signed packs replay from committed pins, so no job here
 # reaches a provider and none needs a key.
 
 on:
@@ -29,14 +29,14 @@ jobs:
       - run: gofmt -l .
       - run: go vet ./...
       - run: go build ./...
-      # `go test ./...` runs the seven signed bundles (internal/selftest) and
+      # `go test ./...` runs the seven signed packs (internal/selftest) and
       # the six corpus cases (internal/gate), each against the bytes the Rust
       # implementation pinned. A miss fails here and nowhere else, which is the
       # point: the gate is the product proving itself.
       - run: go test ./...
-      - name: The binary judges a case and replays every bundle
+      - name: The binary judges a case and replays every pack
         run: |
           go build -o bin/facty ./cmd/facty
-          ./bin/facty selftest --bundles bundles
+          ./bin/facty selftest --packs packs
           ./bin/facty gate tests/gate-corpus/03-unparseable-diff \
             --ontology .facty/ontologies/facty-dev-facty.corpus.json

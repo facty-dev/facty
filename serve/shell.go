@@ -31,7 +31,7 @@ var Nav = []NavEntry{
 	{"inbox", "/inbox", "Inbox", "what the gate could not read"},
 	{"ontology", "/ontology", "Ontology", "what this repository knows"},
 	{"policy", "/policy", "Policy", "what it may do, and who allowed it"},
-	{"bundles", "/bundles", "Bundles", "the signed packs"},
+	{"packs", "/packs", "Packs", "the signed packs"},
 }
 
 // Shell is the page every screen renders inside: the rail, the skip link, and

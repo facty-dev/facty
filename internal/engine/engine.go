@@ -816,7 +816,7 @@ func derefActions(a *[]model.Action) []model.Action {
 
 var cmpOps = map[string]bool{"lt": true, "le": true, "gt": true, "ge": true}
 
-// PackFromDocs builds a pack from bundle documents, ignoring the artifact
+// PackFromDocs builds a pack from pack documents, ignoring the artifact
 // types the engine does not read. The comparison vocabulary is closed: an
 // unknown operator is refused here rather than treated as "no match" forever.
 func PackFromDocs(docs []json.RawMessage) (Pack, error) {

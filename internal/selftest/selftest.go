@@ -1,4 +1,4 @@
-// Package selftest is the acceptance contract: every signed bundle replays to
+// Package selftest is the acceptance contract: every signed pack replays to
 // its expected verdict, deterministically.
 //
 // The table below is the CLI's SELFTEST_CASES, mirroring the Python gate's.
@@ -38,7 +38,7 @@ type Expect2 struct {
 	Score  float64
 }
 
-// Case is one bundle and what replaying it must show.
+// Case is one pack and what replaying it must show.
 type Case struct {
 	Name     string
 	Dir      string
@@ -125,8 +125,8 @@ var Cases = []Case{
 }
 
 // Replay runs one case and says what went wrong, or nil.
-func Replay(bundlesRoot string, c Case) error {
-	dir := filepath.Join(bundlesRoot, c.Dir)
+func Replay(packsRoot string, c Case) error {
+	dir := filepath.Join(packsRoot, c.Dir)
 	pack, err := packAt(dir)
 	if err != nil {
 		return err
@@ -206,16 +206,16 @@ type Outcome struct {
 }
 
 // Run replays every case and reports each one, in the table's order.
-func Run(bundlesRoot string) []Outcome {
+func Run(packsRoot string) []Outcome {
 	out := make([]Outcome, 0, len(Cases))
 	for _, c := range Cases {
-		out = append(out, Outcome{Name: c.Name, Err: Replay(bundlesRoot, c)})
+		out = append(out, Outcome{Name: c.Name, Err: Replay(packsRoot, c)})
 	}
 	return out
 }
 
-// packAt reads a bundle's documents and builds the pack, the way the CLI loads
-// a signed bundle before replaying it.
+// packAt reads a pack's documents and builds the pack, the way the CLI loads
+// a signed pack before replaying it.
 func packAt(dir string) (engine.Pack, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "bundle.json"))
 	if err != nil {

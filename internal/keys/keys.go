@@ -1,7 +1,7 @@
 // Package keys is the local key store: the Ed25519 keys this machine signs
 // packs with.
 //
-// The format that matters is the one a bundle carries: `manifest.publicKey` is
+// The format that matters is the one a pack carries: `manifest.publicKey` is
 // the raw Ed25519 public key in base64, and `crypto/ed25519` in the standard
 // library checks the signature over the canonical manifest. A key file is the
 // standard library's own PKCS#8 PEM — nothing here invents a format.

@@ -14,7 +14,7 @@ import (
 // stated — cannot survive that. The cost is a nil check in every reader, which
 // is ceremony; the cost of the other shape is correctness.
 //
-// `@type` is the JSON-LD discriminator the bundles carry. It is modelled on
+// `@type` is the JSON-LD discriminator the packs carry. It is modelled on
 // every type so a round trip cannot lose it, and so a document can say which
 // shape it claims to be.
 

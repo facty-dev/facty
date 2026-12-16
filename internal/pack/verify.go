@@ -1,10 +1,15 @@
-// Package bundle reads a signed pack and says whether it may be trusted.
+// Package pack reads a signed pack and says whether it may be trusted.
 //
-// A bundle is `manifest.json`, `bundle.json` and `bundle.sig`: the manifest
+// A pack is `manifest.json`, `bundle.json` and `bundle.sig`: the manifest
 // lists the sha256 of every file it carries, and the signature covers the
 // manifest's canonical bytes. Two byte forms, two checks, and a verify that
 // conflates them fails on a file nobody touched.
-package bundle
+//
+// The two file names and the directory keep their older spelling inside the
+// manifest, because a manifest's contents map names its files by path: renaming
+// `bundle.json` would change the signed bytes and invalidate every signature
+// already in the tree. The artifact is a pack; these three strings are data.
+package pack
 
 import (
 	"crypto/ed25519"
@@ -29,7 +34,7 @@ type Sig struct {
 // re-derive the bytes the signature covers.
 type Manifest map[string]any
 
-// Verify checks one bundle directory: the signature over the canonical
+// Verify checks one pack directory: the signature over the canonical
 // manifest, the fingerprint it states, and every contents hash against the
 // file as it is stored.
 func Verify(dir string) error {
@@ -108,10 +113,10 @@ func verifyContents(dir string, manifest Manifest) error {
 	return nil
 }
 
-// Bundles lists the bundle directories under a checkout, in a settled order so
+// Packs lists the pack directories under a checkout, in a settled order so
 // two runs report the same list.
-func Bundles(root string) ([]string, error) {
-	matches, err := filepath.Glob(filepath.Join(root, "bundles", "*", "manifest.json"))
+func Packs(root string) ([]string, error) {
+	matches, err := filepath.Glob(filepath.Join(root, "packs", "*", "manifest.json"))
 	if err != nil {
 		return nil, err
 	}
