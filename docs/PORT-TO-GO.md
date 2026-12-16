@@ -424,3 +424,36 @@ worth preserving.
 > The gate must sense a Go layer before it can judge the port, so that comes
 > first. The sixteen acceptance items of STACK.md become the port's test plan.
 > `syn` leaves the tree with Rust, and the index runs on `go/ast`.
+
+## As built — where the port stands
+
+Nineteen commits on `feat/go-port`, from `6ab6a5f` (stage 0) to `a06515a`.
+`go test ./...` is green across thirteen packages and `go vet` is clean.
+
+| Stage | State | Evidence |
+|---|---|---|
+| 0 the gate learns Go | built | `.facty/ontology.json` names both trees; `crates/facty-gate/tests/go_layer.rs` |
+| 1 the model | built | `internal/model`: canonical bytes, eight artifacts; every artifact under `bundles/` round-trips |
+| 1 bundles | built | `internal/bundle`: 9 of 9 verify, a changed file refused by name |
+| 2 the engine | built | `internal/engine`: purity test, order test; `facty selftest` replays 7 bundles |
+| 3 the judgment | built | `internal/judgment` + `internal/reasons`: golden render matches the Rust output byte for byte |
+| 5 the model client | built | `internal/sense`: cache under both keys, description and coverage prompts hash to the committed pins, the live path tested against a fake provider |
+| 6 the gate | built | `internal/gate`: all six corpus cases replay their frozen verdict |
+| 7 the surfaces | partly built | `facty gate`, `selftest`, `ops`, `mcp`, `hook`; the other fourteen operations are not ported |
+| 8 the dashboard | partly built | `serve/` on `go.laravel.com`: queue, review card, ontology; no Postgres projection, no inbox or strategy screens |
+| 9 the flip | not started | `crates/` and the Rust toolchain are still in the tree |
+
+What is **not** here yet, in the order it is worth doing:
+
+1. **The flip.** `crates/`, `Cargo.toml`, `rust-toolchain.toml`, `xtask`, the
+   workflows that build Rust, `scripts/*.sh`. `./facty` already prefers
+   `bin/facty`; once the crates go, the wrapper's Rust branches go with them.
+2. **The projection and the remaining screens.** The ontology says Postgres is
+   the operator's view; `serve/` reads artifacts directly today.
+3. **The index.** `syn` left with Rust and the Go parser replaces it: `go/ast`
+   is in the standard library, so the index for a Go tree needs no dependency.
+   Nothing in `internal/` reads a symbol yet.
+4. **`post_agent`.** The hook answers `pre_tool`; the gate over a turn's
+   cumulative diff is not ported.
+5. **The other fourteen operations** in the registry, and the schema artifact
+   with its drift test.
