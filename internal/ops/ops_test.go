@@ -165,3 +165,59 @@ func TestTheSliceReadsAnswerWhyItExists(t *testing.T) {
 		t.Fatalf("evaluate said %q, err %v", out, err)
 	}
 }
+
+// The reasoning the engine reached, in sentences: the ranking, the chain that
+// produced it, and what is worth asking next. And the diagnosis for a rule that
+// never fired.
+func TestWhyAndDiagnoseReadAPack(t *testing.T) {
+	dir := filepath.Join("..", "..", "packs", "attribution-silver-blaze")
+	args := map[string]any{"case": dir}
+
+	why, err := WhyText(args)
+	if err != nil {
+		t.Fatalf("why: %v", err)
+	}
+	for _, want := range []string{
+		"Case attribution-silver-blaze, phase 1",
+		"Undecided — 2 explanation(s) still fit the evidence.",
+		"How the explanations rank",
+		"0.740",
+		"(eliminated)",
+		"What the evidence establishes",
+		"Worth asking next",
+		"splits 2 explanation(s)",
+	} {
+		if !strings.Contains(why, want) {
+			t.Errorf("why is missing %q:\n%s", want, why)
+		}
+	}
+	if again, err := WhyText(args); err != nil || again != why {
+		t.Errorf("two runs of one case printed different words:\n%s\n%s", why, again)
+	}
+
+	diagnosis, err := DiagnoseText(args)
+	if err != nil {
+		t.Fatalf("diagnose: %v", err)
+	}
+	for _, want := range []string{
+		"rule(s):", "did not", "Rules that did not fire", "condition 1:",
+	} {
+		if !strings.Contains(diagnosis, want) {
+			t.Errorf("diagnose is missing %q:\n%s", want, diagnosis)
+		}
+	}
+
+	// A second fixture, when the caller names one, is the second phase's.
+	second, err := WhyText(map[string]any{
+		"case": dir, "phase": "2", "facts": filepath.Join(dir, "fixtures", "facts-ledger.json"),
+	})
+	if err != nil {
+		t.Fatalf("why phase 2: %v", err)
+	}
+	if !strings.Contains(second, "phase 2") || !strings.Contains(second, "Worth asking next") {
+		t.Errorf("phase 2 did not render:\n%s", second)
+	}
+	if _, err := WhyText(map[string]any{}); err == nil {
+		t.Error("why without a case was accepted")
+	}
+}

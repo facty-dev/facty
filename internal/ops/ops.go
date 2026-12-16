@@ -325,6 +325,29 @@ var Registry = []Op{
 		},
 	},
 	{
+		Name:    "why",
+		CLI:     []string{"why"},
+		Summary: "The verdict, the reasoning that produced it, and what is worth asking next, in sentences.",
+		Params: []Param{
+			{Name: "case", Description: "the pack directory", Required: true, Kind: "string"},
+			{Name: "phase", Description: "which phase to run; 1 by default", Kind: "string"},
+			{Name: "facts", Description: "the facts fixture; fixtures/facts.json by default", Kind: "string"},
+		},
+		MCP: true,
+		Run: WhyText,
+	},
+	{
+		Name:    "diagnose",
+		CLI:     []string{"diagnose"},
+		Summary: "Why a rule never fired: per rule, how many facts matched each of its conditions.",
+		Params: []Param{
+			{Name: "case", Description: "the pack directory", Required: true, Kind: "string"},
+			{Name: "facts", Description: "the facts fixture; fixtures/facts.json by default", Kind: "string"},
+		},
+		MCP: true,
+		Run: DiagnoseText,
+	},
+	{
 		Name:    "ost_tree",
 		CLI:     []string{"strategy", "tree"},
 		Summary: "The intent tree as a harness reads it: the outcome, the problems, the bets, the slices.",

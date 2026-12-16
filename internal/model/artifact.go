@@ -88,6 +88,11 @@ type Rule struct {
 	When     *[]Condition `json:"when,omitempty"`
 	Then     *[]Action    `json:"then,omitempty"`
 	Salience *float64     `json:"salience,omitempty"`
+	// Label is what the rule concludes, in the words a person reads; an absent
+	// label is a rule nobody wrote words for, never a guess.
+	Label string `json:"label,omitempty"`
+	// Because is why the rule holds, for the trace a reader follows.
+	Because string `json:"because,omitempty"`
 }
 
 // Hypothesis is one explanation a case considers, with the claims it makes and

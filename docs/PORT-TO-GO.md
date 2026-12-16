@@ -524,6 +524,14 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
   `at least 1` / `at most 0` grammar; a proposal must also name the source its
   value is read from |
 
+| the reasoning, in sentences | built | `internal/engine` `Narrative` (the
+  derivation graph in causal order, each line carrying the rule's own label,
+  reason and premises) and `Diagnose` (per rule, how many facts matched each
+  condition); `internal/render` renders them as `Why` and `Diagnose`;
+  `facty why <pack-dir> [--phase N --facts <fixture>]` and `facty diagnose
+  <pack-dir>` are the two operations. `model.Rule` gained the optional `label`
+  and `because` fields the trace reads |
+
 What is **not** here yet, in the order it is worth doing:
 
 The twelve-stage path is built end to end: the reasoning system, the gate with
@@ -536,12 +544,9 @@ strict linters and the schema drift test. The Rust tree is gone.
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
 
-1. **`why` and `diagnose`** — `explain` renders a decision document; the Rust
-   pair read a case (pack + facts) and rendered the reasoning. Porting them
-   means a `why` over `internal/engine`'s own output.
-3. **`observe` and drift** — the reading that says a tree has moved away from
+1. **`observe` and drift** — the reading that says a tree has moved away from
    its document since it was induced. `internal/ontology` has the document and
    `Induce` the reading; the comparison is not built.
-4. **A live forge** — every GitHub path is proved against a test server and a
+2. **A live forge** — every GitHub path is proved against a test server and a
    fake forge; none of it has been driven against api.github.com from here (no
    network in this sandbox), so the first live run is the one to watch.

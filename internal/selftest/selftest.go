@@ -257,3 +257,10 @@ func equal(a, b []string) bool {
 	}
 	return true
 }
+
+// LoadPack reads a pack's documents and builds the engine's pack, the way the
+// CLI loads one before replaying it.
+func LoadPack(dir string) (engine.Pack, error) { return packAt(dir) }
+
+// LoadFacts reads one facts fixture.
+func LoadFacts(path string) ([]model.Fact, error) { return factsAt(path) }
