@@ -40,6 +40,16 @@ fi
 # minute downloading crates.
 cargo fetch --quiet
 
+# The MCP server in .vibe/config.toml and every hook in .vibe/hooks.toml run
+# ./facty, which execs target/{release,debug}/facty and stops with a build hint
+# when neither is there. A fresh workspace has no target/ at all, and inside a
+# session that reads as a server that failed to connect plus a session_start
+# hook that failed — two errors with one cause, and the workspace looks broken
+# when the only thing missing is the binary. So the binary is part of what a
+# usable workspace needs. Debug, because this is a working checkout; cargo keeps
+# it incremental, so a re-run costs about a second.
+cargo build -p facty-cli
+
 if ! command -v vibe >/dev/null 2>&1; then
   warn "no agent CLI on PATH; the workspace is ready for cargo but not for a session"
 fi
