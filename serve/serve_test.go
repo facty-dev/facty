@@ -6,7 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"facty.dev/facty/internal/ontology"
 )
+
+// ontologyDoc is the ontology package's type, named here for the test above.
+type ontologyDoc = ontology.Ontology
 
 func root() string { return filepath.Join("..") }
 
@@ -87,5 +92,37 @@ func TestAnUnknownCaseIsNotFound(t *testing.T) {
 	handler.ServeHTTP(recorder, request(http.MethodGet, "/reviews/no-such-case"))
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("an unknown case answered %d, want 404", recorder.Code)
+	}
+}
+
+// The ontology page shows the document the gate judges with, and its own list
+// of what the document is missing.
+func TestTheOntologyPageShowsTheDocumentAndItsProblems(t *testing.T) {
+	handler, err := Handler(root())
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request(http.MethodGet, "/ontology"))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the page answered %d", recorder.Code)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{"crates/**", "internal/**", "cargo test", "No problems"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page is missing %q:\n%s", want, body)
+		}
+	}
+}
+
+// A document that says nothing reports what it is missing rather than looking
+// complete.
+func TestAnEmptyOntologyReportsItsProblems(t *testing.T) {
+	empty := &ontologyDoc{}
+	page := OntologyPage(empty)
+	for _, want := range []string{"nothing says where the source lives", "nothing says where the tests live"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page does not say %q:\n%s", want, page)
+		}
 	}
 }

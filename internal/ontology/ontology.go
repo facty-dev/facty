@@ -225,3 +225,47 @@ func firstPathToken(pattern string) (string, bool) {
 	token := strings.TrimSpace(pattern)
 	return token, token != ""
 }
+
+// Issue is one thing this document is missing or states inconsistently, in the
+// words a person fixing it needs.
+type Issue struct {
+	Field  string
+	Detail string
+}
+
+// Problems is soundness in one place: a pattern that cannot match, a runner
+// that disagrees with the command that runs it, a document that says nothing
+// about where the source lives. An empty list means the document says what it
+// knows and nothing it says contradicts itself — not that it knows everything.
+func (o Ontology) Problems() []Issue {
+	var issues []Issue
+	flag := func(field, detail string) {
+		issues = append(issues, Issue{Field: field, Detail: detail})
+	}
+	if strings.TrimSpace(o.Repo) == "" {
+		flag("repo", "nothing says which repository these conventions are for")
+	}
+	if strings.TrimSpace(o.Source.PathPattern) == "" {
+		flag("source", "nothing says where the source lives, so no change can be called a source change")
+	}
+	if strings.TrimSpace(o.Tests.PathPattern) == "" {
+		flag("tests", "nothing says where the tests live, so no change can be called a test change")
+	}
+	if strings.TrimSpace(o.Tests.Framework) == "" {
+		flag("tests.framework", "no runner is named, and the command that runs the tests is what a loop executes")
+	}
+	if len(o.Tests.AssertionTokens) == 0 {
+		flag("tests.assertion_tokens",
+			"no assertion spelling is named, so a test that asserts nothing cannot be distinguished from one that does")
+	}
+	// A runner and a command that disagree mean one of them is wrong, and the
+	// loop will execute the command.
+	if command := strings.TrimSpace(o.Build.TestCommand); command != "" {
+		framework := strings.TrimSpace(o.Tests.Framework)
+		if framework != "" && !strings.Contains(strings.ToLower(command), strings.ToLower(framework)) {
+			flag("build.test_command",
+				"the command "+command+" does not run "+framework+", which is the runner the document names")
+		}
+	}
+	return issues
+}

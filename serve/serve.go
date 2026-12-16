@@ -140,6 +140,46 @@ func Review(root, name string) (string, bool) {
 	return ReviewPage(name, decision), true
 }
 
+// OntologyPage shows the document the gate judges with. It renders the document
+// itself and its own list of what it is missing, so the page cannot disagree
+// with the gate about what a convention means.
+func OntologyPage(o *ontology.Ontology) string {
+	var out strings.Builder
+	out.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<title>facty — ontology</title>\n<h1>Ontology</h1>\n")
+	fmt.Fprintf(&out, "<p>Repository: <strong>%s</strong></p>\n", escape(o.Repo))
+	out.WriteString("<table>\n")
+	for _, row := range [][2]string{
+		{"source", o.Source.PathPattern + " — " + o.Source.Language},
+		{"tests", o.Tests.PathPattern + " — " + o.Tests.Framework},
+		{"assertion spelling", strings.Join(o.Tests.AssertionTokens, " ")},
+		{"config", strings.Join(o.Config.PathPatterns, " ")},
+		{"other", strings.Join(o.Other, " ")},
+	} {
+		fmt.Fprintf(&out, "<tr><th>%s</th><td>%s</td></tr>\n", escape(row[0]), escape(row[1]))
+	}
+	out.WriteString("</table>\n")
+	problems := o.Problems()
+	if len(problems) == 0 {
+		out.WriteString("<p>No problems: the document says what it knows, and nothing it says contradicts itself.</p>\n")
+		return out.String()
+	}
+	out.WriteString("<h2>What this document is missing</h2>\n<ul>\n")
+	for _, issue := range problems {
+		fmt.Fprintf(&out, "<li><code>%s</code> %s</li>\n", escape(issue.Field), escape(issue.Detail))
+	}
+	out.WriteString("</ul>\n")
+	return out.String()
+}
+
+// OntologyAt reads the checkout's own ontology, or reports that there is none.
+func OntologyAt(root string) (*ontology.Ontology, bool) {
+	o, err := ontology.Load(filepath.Join(root, ".facty/ontology.json"))
+	if err != nil {
+		return nil, false
+	}
+	return o, true
+}
+
 // Handler is the application as an http.Handler, so a test can drive it without
 // a server and a server can mount it without a framework call.
 func Handler(root string) (http.Handler, error) {
@@ -148,6 +188,13 @@ func Handler(root string) (http.Handler, error) {
 			Bare: func(route *routing.Router, cfg *config.Config) {
 				route.Get("/", func(r *web.Request) *web.Response {
 					return web.HTML(Page(Rows(root)))
+				})
+				route.Get("/ontology", func(r *web.Request) *web.Response {
+					o, ok := OntologyAt(root)
+					if !ok {
+						return web.Fail(web.Errorf(http.StatusNotFound, "this checkout has no ontology"))
+					}
+					return web.HTML(OntologyPage(o))
 				})
 				route.Get("/reviews/{case}", func(r *web.Request) *web.Response {
 					page, ok := Review(root, r.PathValue("case"))
