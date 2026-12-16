@@ -117,15 +117,40 @@ func Build(root string, onto *ontology.Ontology) (Index, error) {
 			built.Facts = append(built.Facts, fact("imports", rel, text(suffix), nil))
 		}
 		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
-			}
-			symbol := rel + ":" + fn.Name.Name
-			span := fmt.Sprintf("%d-%d", fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line)
-			built.Facts = append(built.Facts, fact("span", symbol, text(span), nil))
-			if isTest && asserts(fn, onto.Tests.AssertionTokens) {
-				built.Facts = append(built.Facts, fact("asserts", symbol, nil, nil))
+			switch node := decl.(type) {
+			case *ast.FuncDecl:
+				symbol := rel + ":" + node.Name.Name
+				span := fmt.Sprintf("%d-%d", fset.Position(node.Pos()).Line, fset.Position(node.End()).Line)
+				built.Facts = append(built.Facts, fact("span", symbol, text(span), nil))
+				kind := "fn"
+				if node.Recv != nil {
+					kind = "method"
+				}
+				built.Facts = append(built.Facts, fact("kind", symbol, text(kind), nil))
+				if isTest && asserts(node, onto.Tests.AssertionTokens) {
+					built.Facts = append(built.Facts, fact("asserts", symbol, nil, nil))
+				}
+			case *ast.GenDecl:
+				for _, spec := range node.Specs {
+					typed, ok := spec.(*ast.TypeSpec)
+					if !ok {
+						continue
+					}
+					kind := ""
+					switch typed.Type.(type) {
+					case *ast.StructType:
+						kind = "struct"
+					case *ast.InterfaceType:
+						kind = "interface"
+					}
+					if kind == "" {
+						continue
+					}
+					symbol := rel + ":" + typed.Name.Name
+					span := fmt.Sprintf("%d-%d", fset.Position(typed.Pos()).Line, fset.Position(typed.End()).Line)
+					built.Facts = append(built.Facts, fact("span", symbol, text(span), nil))
+					built.Facts = append(built.Facts, fact("kind", symbol, text(kind), nil))
+				}
 			}
 		}
 	}
