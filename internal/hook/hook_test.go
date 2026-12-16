@@ -1,6 +1,9 @@
 package hook
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -58,7 +61,76 @@ func TestAnUnknownOrUnreadablePayloadGetsAnEmptyAnswer(t *testing.T) {
 	if answer := Run("not json at all"); len(answer) != 0 {
 		t.Fatalf("an unreadable payload got %v", answer)
 	}
-	if answer := Run(`{"hook_event_name":"post_agent","tool_input":{}}`); len(answer) != 0 {
+	// session_start is not ported: it gets the empty answer, and the harness
+	// fail-opens.
+	if answer := Run(`{"hook_event_name":"session_start","tool_input":{}}`); len(answer) != 0 {
 		t.Fatalf("an event this build does not answer got %v", answer)
+	}
+}
+
+// A repository in a temporary directory, with one committed file.
+func repoWith(t *testing.T, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=T"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "start")
+	return dir
+}
+
+// The gate over the turn's cumulative diff: a working tree that orphans a
+// closer cannot parse, so the turn is denied and the file is named.
+func TestATurnThatOrphansACloserIsDenied(t *testing.T) {
+	dir := repoWith(t, "package x\n\nfunc f() {\n\tprintln(1)\n}\n")
+	if err := os.WriteFile(filepath.Join(dir, "x.go"),
+		[]byte("package x\n\nfunc f() {\n\tprintln(1)\n\n)\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	answer := Run(`{"hook_event_name":"post_agent","cwd":"` + dir + `"}`)
+	if answer["decision"] != "deny" {
+		t.Fatalf("the turn was not denied: %v", answer)
+	}
+	reason, _ := answer["reason"].(string)
+	if !strings.Contains(reason, "x.go") || !strings.Contains(reason, "cannot parse") {
+		t.Fatalf("the refusal does not name the file: %s", reason)
+	}
+}
+
+// A turn that leaves the tree balanced is allowed, and an empty diff too.
+func TestABalancedTurnIsAllowed(t *testing.T) {
+	dir := repoWith(t, "package x\n\nfunc f() {}\n")
+	if answer := Run(`{"hook_event_name":"post_agent","cwd":"` + dir + `"}`); answer["decision"] != "allow" {
+		t.Fatalf("a clean tree was denied: %v", answer)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte("package x\n\nfunc f() { println(2) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if answer := Run(`{"hook_event_name":"post_agent","cwd":"` + dir + `"}`); answer["decision"] != "allow" {
+		t.Fatalf("a balanced change was denied: %v", answer)
+	}
+}
+
+// A session working a slice is reminded what the gate judges.
+func TestThePreAgentReminderNamesTheSlice(t *testing.T) {
+	t.Setenv("FACTY_SLICE", "EXP-2")
+	answer := Run(`{"hook_event_name":"pre_agent","cwd":"."}`)
+	output, _ := answer["hook_specific_output"].(map[string]any)
+	context, _ := output["additional_context"].(string)
+	if !strings.Contains(context, "EXP-2") || !strings.Contains(context, "judges your diff") {
+		t.Fatalf("the reminder is %v", answer)
+	}
+	t.Setenv("FACTY_SLICE", "")
+	if answer := Run(`{"hook_event_name":"pre_agent","cwd":"` + t.TempDir() + `"}`); len(answer) != 0 && answer["decision"] != "allow" {
+		t.Fatalf("a session with no slice got %v", answer)
 	}
 }

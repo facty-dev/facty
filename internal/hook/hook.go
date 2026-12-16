@@ -10,6 +10,9 @@ package hook
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"strings"
 
 	"facty.dev/facty/internal/gate"
 )
@@ -30,8 +33,83 @@ func Run(stdin string) map[string]any {
 		case contains(tool, "write"):
 			return preToolWrite(payload)
 		}
+	case "post_agent":
+		return postAgent(payload)
+	case "pre_agent":
+		return preAgent(payload)
 	}
 	return map[string]any{}
+}
+
+// postAgent judges the turn's cumulative diff: the gate over what the turn
+// actually changed, rather than over the agent's summary of it. A changeset
+// that orphans closers cannot parse, so the turn is denied and the files are
+// named.
+func postAgent(payload payload) map[string]any {
+	cwd := payload.string("cwd")
+	if cwd == "" {
+		cwd = "."
+	}
+	diff := gitDiffHead(cwd)
+	if strings.TrimSpace(diff) == "" {
+		return allow()
+	}
+	broken := gate.Orphans(diff)
+	if len(broken) == 0 {
+		return allow()
+	}
+	parts := make([]string, 0, len(broken))
+	for _, delta := range broken {
+		parts = append(parts, fmt.Sprintf("%s: added %d vs deleted %d", delta.Path, delta.Added, delta.Deleted))
+	}
+	return map[string]any{
+		"decision": "deny",
+		"reason": "the changeset orphans closers and cannot parse (" + strings.Join(parts, "; ") +
+			"). Fix these files before finishing the turn.",
+	}
+}
+
+// preAgent is the reminder that opens every model call in a session working a
+// slice: the gate judges the diff, not the summary of it.
+func preAgent(payload payload) map[string]any {
+	cwd := payload.string("cwd")
+	if id := sliceID(cwd); id != "" {
+		return map[string]any{
+			"hook_specific_output": map[string]any{
+				"additional_context": "Still working " + id +
+					". The gate judges your diff, not your summary of it.",
+			},
+		}
+	}
+	return map[string]any{}
+}
+
+// sliceID is the slice a session is working: FACTY_SLICE when a run sets it,
+// otherwise a facty/EXP-n branch.
+func sliceID(cwd string) string {
+	if id := os.Getenv("FACTY_SLICE"); id != "" {
+		return id
+	}
+	out, err := exec.Command("git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	branch := strings.TrimSpace(string(out))
+	if rest, ok := strings.CutPrefix(branch, "facty/"); ok {
+		return rest
+	}
+	return ""
+}
+
+// gitDiffHead is the turn's cumulative diff. A working tree that is not a
+// repository, or a git that will not answer, is no diff at all: the hook
+// fail-opens rather than stopping a turn over its own confusion.
+func gitDiffHead(cwd string) string {
+	out, err := exec.Command("git", "-C", cwd, "diff", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // preToolEdit refuses an edit whose new text carries more closers than openers
