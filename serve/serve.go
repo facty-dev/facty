@@ -17,8 +17,18 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
+
+	"halogenhq.dev/halogen/console"
+	"halogenhq.dev/halogen/react"
+
+	"facty.dev/facty/serve/admin"
+	"facty.dev/facty/serve/migrations"
+	"facty.dev/facty/serve/models"
+	"facty.dev/facty/serve/seeders"
 
 	"facty.dev/facty/internal/bundle"
 	"facty.dev/facty/internal/gate"
@@ -430,10 +440,19 @@ func InboxPage(rows []QuestionRow) string {
 	return out.String()
 }
 
-// Handler is the application as an http.Handler, so a test can drive it without
-// a server and a server can mount it without a framework call.
-func Handler(root string) (http.Handler, error) {
-	app, err := laravel.New(laravel.Options{
+// Options is the application: the SQLite database the admin panel reads, the
+// panel itself with the renderer that draws it, and the read-only screens.
+//
+// Halogen is the dashboard's admin panel. Its resources bind to the models in
+// serve/models, which are the relational projection of strategy/tree.json.
+func Options(root string) laravel.Options {
+	panel := admin.Panel()
+	return laravel.Options{
+		Drivers:    []db.Driver{sqlite.Driver},
+		Migrations: migrations.All,
+		Seeders:    seeders.All,
+		Packages:   []laravel.Package{react.New(), panel},
+		Commands:   console.Commands[models.User](panel),
 		Routes: laravel.Routes{
 			Bare: func(route *routing.Router, cfg *config.Config) {
 				route.Get("/app.css", static("text/css; charset=utf-8", stylesheet))
@@ -471,6 +490,11 @@ func Handler(root string) (http.Handler, error) {
 			},
 			Health: "/up",
 		},
-	})
-	return app, err
+	}
+}
+
+// Handler is the application as an http.Handler, so a test can drive it without
+// a server and a server can mount it without a framework call.
+func Handler(root string) (http.Handler, error) {
+	return laravel.New(Options(root))
 }
