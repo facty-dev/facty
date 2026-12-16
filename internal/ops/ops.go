@@ -28,6 +28,7 @@ import (
 	"facty.dev/facty/internal/pack"
 	"facty.dev/facty/internal/questions"
 	"facty.dev/facty/internal/sense"
+	"facty.dev/facty/internal/senses"
 	"facty.dev/facty/internal/strategy"
 )
 
@@ -238,6 +239,54 @@ var Registry = []Op{
 			return settle(root(args), text(args, "id"), func(question questions.Question) questions.Question {
 				return question.DeclinedBy(because, when(text(args, "at")))
 			})
+		},
+	},
+	{
+		Name:    "senses_pmat",
+		CLI:     []string{"senses", "pmat"},
+		Summary: "Measure the tree with the analyzer: complexity and self-admitted debt, as facts. Nothing is inferred.",
+		Params: []Param{
+			{Name: "repo", Description: "the checkout to measure", Required: true, Kind: "string"},
+			{Name: "bin", Description: "the analyzer binary; FACTY_PMAT_BIN or pmat on PATH by default", Kind: "string"},
+		},
+		MCP: true, // a model may measure; a count is not intent
+		Run: func(args map[string]any) (string, error) {
+			repo := text(args, "repo")
+			pmat := senses.NewPmat()
+			if bin := text(args, "bin"); bin != "" {
+				pmat = senses.WithBin(bin)
+			}
+			if !pmat.Available() {
+				return "", fmt.Errorf("%s did not answer --version: install it, or set FACTY_PMAT_BIN. "+
+					"A missing analyzer is an error, never a clean tree", pmat.Bin)
+			}
+			facts, err := pmat.Facts(repo)
+			if err != nil {
+				return "", err
+			}
+			var out bytes.Buffer
+			encoder := json.NewEncoder(&out)
+			encoder.SetEscapeHTML(false)
+			encoder.SetIndent("", "  ")
+			if err := encoder.Encode(facts); err != nil {
+				return "", err
+			}
+			return strings.TrimRight(out.String(), "\n"), nil
+		},
+	},
+	{
+		Name:    "senses_list",
+		CLI:     []string{"senses", "list"},
+		Summary: "Which mechanical sensors this build can reach, and whether the analyzer answered.",
+		Params:  []Param{},
+		MCP:     true,
+		Run: func(_ map[string]any) (string, error) {
+			pmat := senses.NewPmat()
+			state := "not reachable"
+			if pmat.Available() {
+				state = pmat.Version()
+			}
+			return fmt.Sprintf("pmat\tcomplexity, satd\t%s\t%s", pmat.Bin, state), nil
 		},
 	},
 	{

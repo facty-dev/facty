@@ -450,8 +450,9 @@ three dashboard screens, and a Go workflow that runs beside the Rust one.
 | 3 the judgment | built | `internal/judgment` + `internal/reasons`: golden render matches the Rust output byte for byte |
 | 5 the model client | built | `internal/sense`: cache under both keys, description and coverage prompts hash to the committed pins, the live path tested against a fake provider |
 | 6 the gate | built | `internal/gate`: all six corpus cases replay their frozen verdict |
-| 7 the surfaces | built, short of the forge | the registry holds twenty-one operations — `adopt`, `gate`, `cases`, `explain`, `inbox`, `answer`, `decline`, the three `interview` operations, `pack_sign`, `pack_verify`, `keys_init`, `keys_list` and seven over the intent tree — and `facty mcp` renders the same table; `selftest` and `hook` sit outside it, by design |
+| 7 the surfaces | built, short of the forge | the registry holds twenty-three operations — `adopt`, `gate`, `cases`, `explain`, `inbox`, `answer`, `decline`, the three `interview` operations, the two `senses` operations, `pack_sign`, `pack_verify`, `keys_init`, `keys_list` and seven over the intent tree — and `facty mcp` renders the same table; `selftest` and `hook` sit outside it, by design |
 | the question lifecycle | built | `internal/questions`: an unevaluated claim or a richness finding raises a question (`facty gate … --queue <root>` writes it), `facty answer` settles it into a fact that names the person, `facty decline` records why nobody could, and both readers (`facty inbox`, the dashboard's inbox screen) read that one queue |
+| mechanical sensing | built | `internal/senses`: `facty senses pmat --repo <dir>` runs the analyzer in the analysed directory and maps its output to facts — confidence 1.0, no clock, repo-relative subjects, a census fact per run so "counted and clean" differs from "never ran", and a rule this build does not know ignored rather than guessed. `facty senses list` says whether the analyzer answered; a missing one is an error, never a clean tree |
 | the interview | built | `internal/interview`: the slots of `ost` (eight) and `ontology` (five) as tables, the next question decided by `internal/engine` rather than a scan, the record at `.facty/interviews/<kind>.json`, and three surfaces over one chain — `facty interview` (the feed, JSON), `facty interview answer <slot> <value>`, `facty interview guide`. A tree's answer is refused by name and goes through the operation that owns the edit |
 | cold start | built | `internal/ontology/induce.go` reads a checkout: `facty adopt .` on this repository induces `{.agents/**,cmd/**,internal/**,serve/**}` and `**/*_test.go`, which is what the hand-written `.facty/ontology.json` says; a manifest outranks a file count, and a tree with no tests says so instead of guessing. `internal/adopt` writes the document and the report (`facty adopt <checkout>`, a person's operation, not a model's) |
 | 8 the dashboard | built, short of the Halogen edit pages | `serve/` on `go.laravel.com`: queue, review card, ontology, inbox, packs, policy, shell, and **the two interview screens** (`/strategy/interview`, `/interview/ontology`) that render the chain's next question and post the answer to the operation that owns it; **the Halogen panel at /admin** with CRUD for goal, opportunity, solution, experiment and evidence over a SQLite projection of `strategy/tree.json` (seeded: 1/23/2/8) |
@@ -464,8 +465,8 @@ The twelve-stage path is built end to end: the reasoning system, the gate with
 both acceptance contracts, the model client, the index and the rules over it, the
 dashboard on Laravel for Go with a Halogen panel whose writes go through the
 tree, the hook's four events, keys, signing and verification, the interview and
-its twenty-one operations, the question lifecycle, CI, the strict linters and
-the schema drift test. The Rust tree is gone.
+its twenty-three operations, the question lifecycle, mechanical sensing, CI, the
+strict linters and the schema drift test. The Rust tree is gone.
 
 What is left is the factory's own commands, which need a network or a harness to
 prove rather than a document to read:
@@ -478,5 +479,8 @@ prove rather than a document to read:
 3. **The Halogen edit pages.** `strategy node-update` exists and the panel's
    forms are locked; wiring the two together is a small piece of the framework's
    save hooks.
-4. **The remaining Rust operations** — `senses pmat`, `why`/`diagnose`, the
-   review rendering, the ops-parity test.
+4. **What is left of the Rust operations** — the PR comment body (`gate-pr`
+   carries it), and `why` as a name: `explain` already renders the same judgment
+   document. The ops-parity contract is now a test (`cmd/facty/ops_parity_test.go`):
+   every model-callable operation is reachable on the CLI, and both surfaces
+   answer the same bytes.
