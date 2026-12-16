@@ -92,7 +92,7 @@ func HollowTestSurvives(facts []model.Fact) bool {
 func UnclassifiedCodePaths(diff string, onto *ontology.Ontology) []string {
 	var out []string
 	for _, path := range DiffPaths(diff) {
-		if isCodePath(path) && !onto.Knows(path) {
+		if IsCodePath(path) && !onto.Knows(path) {
 			out = append(out, path)
 		}
 	}
@@ -105,7 +105,8 @@ var CodeExtensions = []string{
 	"swift", "c", "cc", "cpp", "h", "hpp",
 }
 
-func isCodePath(path string) bool {
+// IsCodePath says whether a path is code rather than prose, by its extension.
+func IsCodePath(path string) bool {
 	name := path
 	if at := strings.LastIndex(name, "/"); at >= 0 {
 		name = name[at+1:]

@@ -7,12 +7,15 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"facty.dev/facty/internal/gate"
+	"facty.dev/facty/internal/hook"
 	"facty.dev/facty/internal/judgment"
 	"facty.dev/facty/internal/mcp"
 	"facty.dev/facty/internal/ontology"
@@ -41,6 +44,8 @@ func run(args []string) error {
 		return selftestCommand(args[1:])
 	case "ops":
 		return opsCommand(args[1:])
+	case "hook":
+		return hookCommand()
 	case "mcp":
 		server := &mcp.Server{
 			In: os.Stdin, Out: os.Stdout,
@@ -76,11 +81,32 @@ func usage() error {
       Serve the model-callable operations on stdio. tools/list and tools/call
       are the registry's, and a call that may spend is capped per session.
 
+  facty hook
+      Answer one harness hook event: JSON on stdin, a decision on stdout. A
+      pre_tool edit that orphans a closer is denied; a whole-file write reports
+      an imbalance and is allowed.
+
   facty version
       Say which build answered.
 
 A case directory holds evidence/: diff.patch, title.txt and body.md. The
 ontology names where the repository's source, tests and config live.`)
+	return nil
+}
+
+// hookCommand is one harness event: the payload is the whole of stdin, and the
+// answer is one JSON object.
+func hookCommand() error {
+	payload, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return err
+	}
+	answer := hook.Run(string(payload))
+	encoded, err := json.Marshal(answer)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(encoded))
 	return nil
 }
 
