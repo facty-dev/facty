@@ -1,0 +1,11 @@
+{
+  "name": "facty-e2e",
+  "private": true,
+  "description": "The dashboard end to end: every happy path, driven through a real browser.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

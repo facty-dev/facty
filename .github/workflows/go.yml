@@ -1,8 +1,7 @@
 name: Go
 
-# The port's own gate, beside the Rust one while both are in the tree. When the
-# crates go, this is the whole of it: `go vet`, `go test` and the two acceptance
-# contracts, which are tests.
+# The repository's gate: gofmt, go vet, go test, the two acceptance contracts
+# (which are tests) and the dashboard's happy paths in a browser.
 #
 # The corpus and the signed packs replay from committed pins, so no job here
 # reaches a provider and none needs a key.
@@ -40,3 +39,38 @@ jobs:
           ./bin/facty selftest --packs packs
           ./bin/facty gate tests/gate-corpus/03-unparseable-diff \
             --ontology .facty/ontologies/facty-dev-facty.corpus.json
+
+  e2e:
+    name: The dashboard's happy paths, in a browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache-dependency-path: go.sum
+      - run: go build -o bin/ ./cmd/...
+      # Two throwaway checkouts, two databases, one panel user. The suite creates
+      # records and answers interview questions, so it never points at a tree
+      # anybody cares about.
+      - name: Provision the two fixtures
+        run: tests/e2e/provision.sh /tmp/facty-e2e /tmp/facty-e2e-open
+      - name: Start the two servers
+        run: |
+          nohup sh -c 'cd /tmp/facty-e2e && exec env APP_ENV=local FACTY_ROOT=/tmp/facty-e2e FACTY_SERVE_ADDR=127.0.0.1:8091 "$GITHUB_WORKSPACE/bin/facty-serve"' > /tmp/serve-8091.log 2>&1 &
+          nohup sh -c 'cd /tmp/facty-e2e-open && exec env APP_ENV=local FACTY_ROOT=/tmp/facty-e2e-open FACTY_SERVE_ADDR=127.0.0.1:8092 "$GITHUB_WORKSPACE/bin/facty-serve"' > /tmp/serve-8092.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf -H "Host: localhost:8091" http://127.0.0.1:8091/ >/dev/null &&
+              curl -sf -H "Host: localhost:8092" http://127.0.0.1:8092/ >/dev/null && exit 0
+            sleep 1
+          done
+          echo "the servers did not answer" >&2; exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the browser and the runner
+        working-directory: tests/e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: The happy paths
+        working-directory: tests/e2e
+        run: npx playwright test

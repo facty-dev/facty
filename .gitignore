@@ -71,3 +71,9 @@ tests/gate-corpus/.cache/embeddings/
 
 # the Go build
 bin/
+
+# The dashboard's end-to-end suite: the tool's own artefacts, never the specs
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/.last-run.json
