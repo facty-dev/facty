@@ -47,11 +47,37 @@ has_manifest() { [ -f "$project_root/$1" ]; }
 # Two groups: what a compiler in this image needs, and the tools a session
 # reaches for whatever the repository's stack is. A manifest gets its own
 # toolchain from the installers below, not from here.
+# A freshly booted VM can answer before its resolver does, and apt then fails
+# hard: "Temporary failure resolving ports.ubuntu.com", followed by every
+# package as "Unable to locate". A workspace that dies on that is a workspace
+# nobody has used yet, so wait for a name to resolve first.
+wait_for_resolver() {
+  local tries=0
+  while [ "$tries" -lt 30 ]; do
+    if getent hosts archive.ubuntu.com >/dev/null 2>&1; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep 2
+  done
+  warn "no name resolution after 60s; carrying on and letting apt report it"
+}
+
 install_base_packages() {
   info "installing build tooling"
   local packages=(build-essential pkg-config libssl-dev curl ca-certificates git jq unzip xz-utils)
   local devtools=(ripgrep git-lfs shellcheck tmux tree zstd htop less openssh-client)
-  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  local tries=0
+  # The package lists are the difference between "installed" and "Unable to
+  # locate package", so they are worth a second attempt on a slow boot.
+  until sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 3 ]; then
+      err "apt-get update failed $tries times; giving up"
+      return 1
+    fi
+    sleep 5
+  done
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${packages[@]}" "${devtools[@]}"
 }
 
@@ -309,9 +335,14 @@ checkout_repo() {
   default_branch="$(git -C "$project_root" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
   default_branch="${default_branch#origin/}"
   [ -n "$default_branch" ] || default_branch=main
-  if git -C "$project_root" rev-parse --verify --quiet "refs/remotes/origin/$default_branch" >/dev/null; then
-    git -C "$project_root" checkout -q -B "$default_branch" "origin/$default_branch"
+  if git -C "$project_root" show-ref --verify --quiet "refs/heads/$default_branch"; then
+    # A local default branch already exists, so it may be ahead of the remote:
+    # check it out where it stands rather than resetting it to origin.
+    git -C "$project_root" checkout -q "$default_branch"
     git -C "$project_root" branch --quiet --set-upstream-to="origin/$default_branch" "$default_branch"
+    info "the checkout starts on $default_branch, at the branch the bundle carried"
+  elif git -C "$project_root" rev-parse --verify --quiet "refs/remotes/origin/$default_branch" >/dev/null; then
+    git -C "$project_root" checkout -q -b "$default_branch" --track "origin/$default_branch"
     info "the checkout starts on $default_branch"
   else
     warn "no origin/$default_branch to start from; the clone keeps the branch the bundle named"
@@ -333,6 +364,7 @@ configure_git() {
   fi
 }
 
+wait_for_resolver
 install_base_packages
 install_gh
 # The checkout comes before the toolchains: the manifests live in it, and
