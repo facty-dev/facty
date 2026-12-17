@@ -44,7 +44,6 @@ disk="${ORCA_VM_DISK:-40G}"
 remotes="$(git -C "$repo_dir" remote)"
 grep -qx 'origin' <<<"$remotes" || die "the checkout at $repo_dir has no origin remote"
 remote_url="$(git -C "$repo_dir" config --get remote.origin.url)"
-branch="$(git -C "$repo_dir" symbolic-ref --quiet --short HEAD || true)"
 
 # Git on the desktop holds its credential in gh, and a fresh VM has none. Read
 # that token here and hand it over on stdin: it is never written to this
@@ -132,7 +131,6 @@ info "provisioning $name (toolchain, agent CLI, checkout)"
 multipass exec "$name" -- env \
   PROJECT_ROOT="$root" \
   GITHUB_URL="$remote_url" \
-  GIT_BRANCH="$branch" \
   GIT_USER_NAME="$(git -C "$repo_dir" config --get user.name || true)" \
   GIT_USER_EMAIL="$(git -C "$repo_dir" config --get user.email || true)" \
   bash /tmp/provision-vm.sh >&2

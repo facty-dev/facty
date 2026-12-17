@@ -431,6 +431,12 @@ the plugin's.
   Vibe session in the workspace has the Orca skills without fetching one first.
   A workspace whose app has not connected yet gets a warning instead, and the
   next setup run installs them.
+- The clone inside a VM keeps every branch the bundle carried as a local branch,
+  and lands on the branch the remote calls its default. Both halves matter: a
+  clone reads the bundle as a remote, so re-pointing origin at GitHub and
+  fetching with `--prune` would otherwise delete exactly the branches that were
+  never pushed, and Orca cuts each workspace's worktree from this clone's HEAD,
+  so the branch it lands on decides what every workspace starts from.
 - Git authenticates through `gh`, and `create` gives every new VM this machine's
   credential: `GH_TOKEN`, then `GITHUB_TOKEN`, then `gh auth token`, piped on
   stdin to `gh auth login --with-token` inside the VM. It is never written to

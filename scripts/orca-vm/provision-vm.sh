@@ -12,7 +12,6 @@
 #
 # Env:     PROJECT_ROOT     absolute path the checkout lives at (required)
 #          GITHUB_URL       the origin the checkout pushes to
-#          GIT_BRANCH       branch to check out after the clone
 #          GIT_USER_NAME    commit identity copied from the desktop checkout
 #          GIT_USER_EMAIL
 #
@@ -25,7 +24,6 @@ set -euo pipefail
 
 project_root="${PROJECT_ROOT:?PROJECT_ROOT is not set}"
 github_url="${GITHUB_URL:-}"
-git_branch="${GIT_BRANCH:-}"
 git_user_name="${GIT_USER_NAME:-}"
 git_user_email="${GIT_USER_EMAIL:-}"
 
@@ -255,6 +253,25 @@ ORCA
   sudo chmod 0755 /usr/local/bin/orca
 }
 
+# A clone reads the bundle as a remote, so every bundled branch arrives as a
+# remote-tracking ref. Re-pointing origin at the real remote and fetching with
+# --prune would then delete exactly the branches that were never pushed, which
+# is the work the bundle exists to carry. They become local branches first.
+keep_bundled_branches() {
+  local name kept=0
+  while read -r name; do
+    [ -n "$name" ] || continue
+    [ "$name" = HEAD ] && continue
+    git -C "$project_root" show-ref --verify --quiet "refs/heads/$name" && continue
+    if git -C "$project_root" branch --quiet "$name" "refs/remotes/origin/$name"; then
+      kept=$((kept + 1))
+    else
+      warn "could not keep the bundled branch $name"
+    fi
+  done <<<"$(git -C "$project_root" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin)"
+  info "kept $kept bundled branch(es) as local branches"
+}
+
 # The bundle carries branches that were never pushed, which is the work a
 # per-workspace environment exists to hold. origin still points at the real
 # remote, so a push from the environment is a real push.
@@ -264,6 +281,7 @@ checkout_repo() {
   else
     info "cloning the bundle into $project_root"
     git clone -q /home/ubuntu/repo.bundle "$project_root"
+    keep_bundled_branches
     if [ -n "$github_url" ]; then
       git -C "$project_root" remote set-url origin "$github_url"
     else
@@ -277,16 +295,26 @@ checkout_repo() {
     # needing the credential, which arrives later in the sign-in step.
     if git -C "$project_root" fetch --quiet origin --prune 2>/dev/null; then
       info "fetched $github_url"
+      git -C "$project_root" remote set-head origin --auto >/dev/null 2>&1 || true
     else
       warn "could not fetch $github_url yet; the environment doctor will say so"
     fi
   fi
 
-  if [ -n "$git_branch" ] && git -C "$project_root" rev-parse --verify --quiet "refs/heads/$git_branch" >/dev/null; then
-    git -C "$project_root" checkout -q "$git_branch"
-    if git -C "$project_root" rev-parse --verify --quiet "refs/remotes/origin/$git_branch" >/dev/null; then
-      git -C "$project_root" branch --quiet --set-upstream-to="origin/$git_branch" "$git_branch"
-    fi
+  # Orca cuts each workspace's worktree from this clone's HEAD, so the branch a
+  # new machine lands on decides what every workspace starts from. It is the
+  # branch the remote calls its default, not whichever branch the desktop had
+  # checked out: a workspace begins at main, and the branches the bundle
+  # carried are already local.
+  default_branch="$(git -C "$project_root" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  default_branch="${default_branch#origin/}"
+  [ -n "$default_branch" ] || default_branch=main
+  if git -C "$project_root" rev-parse --verify --quiet "refs/remotes/origin/$default_branch" >/dev/null; then
+    git -C "$project_root" checkout -q -B "$default_branch" "origin/$default_branch"
+    git -C "$project_root" branch --quiet --set-upstream-to="origin/$default_branch" "$default_branch"
+    info "the checkout starts on $default_branch"
+  else
+    warn "no origin/$default_branch to start from; the clone keeps the branch the bundle named"
   fi
 }
 
