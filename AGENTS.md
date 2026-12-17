@@ -445,7 +445,10 @@ the plugin's.
   warns, rather than failing, when it is refused — a workspace without push
   access still builds, tests and commits. Signing in by hand stays the fallback:
   `ssh -i ~/.local/state/orca/multipass/id_ed25519 ubuntu@<ip> 'gh auth login --web'`.
-  Vibe is installed but needs `MISTRAL_API_KEY` in the session before it works.
+  Vibe is installed and signs itself in through the browser on first use,
+  keeping the OIDC tokens in that VM's home; a `MISTRAL_API_KEY` in the session
+  works too. The browser login lives and refreshes on the machine, so a new
+  workspace signs in once more.
 - Both recipes carry the id `multipass-workspace`: this one, and the plugin's,
   for projects that declare none. Orca refuses two *plugins* claiming one id; a
   repository's own recipe against a plugin's of the same id was not tested with
