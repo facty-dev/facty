@@ -133,9 +133,11 @@ func Goals() *halogen.Resource[models.Goal, models.User] {
 			}
 			return &row, nil
 		}).
-		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Goal], _ *models.Goal) error {
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Goal], stored *models.Goal) error {
+			// The node is named by the row being edited: the form's key field is
+			// disabled on the edit page, so the form carries no key at all.
 			next := data.Record()
-			return restate(next.Key, next.Statement, next.Status)
+			return restate(stored.Key, next.Statement, next.Status)
 		}).
 		AfterSave(reproject[models.Goal]).
 		Policy(open[models.Goal]())
@@ -180,9 +182,11 @@ func Opportunities() *halogen.Resource[models.Opportunity, models.User] {
 			}
 			return &row, nil
 		}).
-		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Opportunity], _ *models.Opportunity) error {
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Opportunity], stored *models.Opportunity) error {
+			// The node is named by the row being edited: the form's key field is
+			// disabled on the edit page, so the form carries no key at all.
 			next := data.Record()
-			return restate(next.Key, next.Statement, next.Status)
+			return restate(stored.Key, next.Statement, next.Status)
 		}).
 		AfterSave(reproject[models.Opportunity]).
 		Policy(open[models.Opportunity]())
@@ -230,9 +234,11 @@ func Solutions() *halogen.Resource[models.Solution, models.User] {
 			}
 			return &row, nil
 		}).
-		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Solution], _ *models.Solution) error {
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Solution], stored *models.Solution) error {
+			// The node is named by the row being edited: the form's key field is
+			// disabled on the edit page, so the form carries no key at all.
 			next := data.Record()
-			return restate(next.Key, next.Statement, next.Status)
+			return restate(stored.Key, next.Statement, next.Status)
 		}).
 		AfterSave(reproject[models.Solution]).
 		Policy(open[models.Solution]())
@@ -284,9 +290,11 @@ func Experiments() *halogen.Resource[models.Experiment, models.User] {
 			}
 			return &row, nil
 		}).
-		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Experiment], _ *models.Experiment) error {
+		MutateBeforeSave(func(_ context.Context, data *form.FormData[models.Experiment], stored *models.Experiment) error {
+			// The node is named by the row being edited: the form's key field is
+			// disabled on the edit page, so the form carries no key at all.
 			next := data.Record()
-			return restate(next.Key, next.Statement, next.Status)
+			return restate(stored.Key, next.Statement, next.Status)
 		}).
 		AfterSave(reproject[models.Experiment]).
 		Policy(open[models.Experiment]())
