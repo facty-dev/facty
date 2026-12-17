@@ -14,10 +14,10 @@ pub async fn facty_sync(console: &mut Console) -> laravel::Result<()> {
 
     let synced = strategy::sync(&root).await.map_err(Error::msg)?;
     console.info(format!(
-        "Projected {} problem(s), {} bet(s), {} slice(s) and {} piece(s) of evidence from {}.",
+        "Projected {} problem(s), {} solution(s), {} slice(s) and {} piece(s) of evidence from {}.",
         synced.opportunities,
         synced.solutions,
-        synced.experiments,
+        synced.slices,
         synced.evidence,
         root.display()
     ));

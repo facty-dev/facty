@@ -76,7 +76,7 @@ pub fn repair_prompt(prompt: &str, reason: &str) -> String {
 pub fn prompt(proposal: &Proposal<'_>) -> String {
     format!(
         "You propose work for a product's intent tree: the goal, the problems in \
-the way, the bets that answer them and the slices that test those bets.\n\
+the way, the solutions that answer them and the slices that test those solutions.\n\
 \n\
 What to propose: {ask}\n\
 \n\

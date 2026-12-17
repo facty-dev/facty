@@ -2,7 +2,7 @@
 //!
 //! A rung is a diamond, so the stage alone says where the work is but not what
 //! kind of work it is. This column holds `diverge` or `converge`, and the drift
-//! test is what forced it to exist once `Experiment` grew the field.
+//! test is what forced it to exist once `Slice` grew the field.
 
 use laravel::db::Transaction;
 

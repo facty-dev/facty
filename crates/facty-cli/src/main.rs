@@ -141,10 +141,10 @@ enum Cmd {
         /// `.facty/auto-merge.json` is read
         #[arg(long)]
         repo_dir: Option<PathBuf>,
-        /// The experiment this change serves, as in EXP-1. Recorded with the
+        /// The slice this change serves, as in EXP-1. Recorded with the
         /// verdict, so a merge can be traced to the slice it was meant to move.
         #[arg(long)]
-        experiment: Option<String>,
+        slice: Option<String>,
     },
     /// Adopt a checkout: induce its ontology, calibrate on its merged PRs, write a report
     Adopt {
@@ -187,8 +187,8 @@ enum Cmd {
     },
     /// Work a slice: the code loop, from its spec to a commit on a branch
     Run {
-        /// The experiment id, as in EXP-1
-        experiment: String,
+        /// The slice id, as in EXP-1
+        slice: String,
         /// The command that does the work: the brief arrives on stdin and the
         /// worktree is its working directory
         #[arg(long)]
@@ -222,7 +222,7 @@ enum Cmd {
         #[arg(long, default_value = ".")]
         repo_dir: PathBuf,
     },
-    /// The intent tree: the outcome, the problems, the bets, the slices
+    /// The intent tree: the outcome, the problems, the solutions, the slices
     Strategy {
         #[command(subcommand)]
         cmd: StrategyCmd,
@@ -334,7 +334,7 @@ enum StrategyCmd {
         #[arg(long)]
         status: Option<String>,
     },
-    /// Propose a bet against a problem
+    /// Propose a solution against a problem
     SolutionCreate {
         /// The problem this answers
         opportunity: String,
@@ -343,8 +343,8 @@ enum StrategyCmd {
         #[arg(long)]
         bet: Option<String>,
     },
-    /// State an experiment: a hypothesis and a signal that can pass or fail
-    ExperimentCreate {
+    /// State an slice: a hypothesis and a signal that can pass or fail
+    SliceCreate {
         /// The solution this tests
         solution: String,
         /// The hypothesis, stated so it can fail
@@ -364,25 +364,25 @@ enum StrategyCmd {
     },
     /// Derive the code spec for a slice: what to build, and how it is measured
     Spec {
-        /// The experiment id, as in EXP-1
-        experiment: String,
+        /// The slice id, as in EXP-1
+        slice: String,
         /// The repository's induced ontology (default: inside --repo-dir)
         #[arg(long)]
         ontology: Option<PathBuf>,
     },
-    /// Read an experiment's pass signal and record what it said
-    ExperimentEvaluate {
-        /// The experiment id
-        experiment: String,
+    /// Read an slice's pass signal and record what it said
+    SliceEvaluate {
+        /// The slice id
+        slice: String,
     },
-    /// Why one slice exists: the goal, the problems, the bet, the signal, the evidence
+    /// Why one slice exists: the goal, the problems, the solution, the signal, the evidence
     Slice {
-        /// The experiment id, as in EXP-1
+        /// The slice id, as in EXP-1
         id: String,
     },
-    /// Propose slices for a bet: the model offers, the tree judges, nothing is written
+    /// Propose slices for a solution: the model offers, the tree judges, nothing is written
     ProposeSlices {
-        /// The bet's id, such as SOL-1
+        /// The solution's id, such as SOL-1
         solution: String,
         /// Where pinned answers live (default: .facty/claims)
         #[arg(long)]
@@ -395,15 +395,15 @@ enum StrategyCmd {
         json: bool,
     },
     /// Turn the loop at a slice's rung: diverge becomes converge, and back
-    ExperimentTurn {
-        /// The experiment id
-        experiment: String,
+    SliceTurn {
+        /// The slice id
+        slice: String,
     },
     /// Move a slice along the ladder: spike, proof-of-principle,
     /// proof-of-concept, mvp
-    ExperimentStage {
-        /// The experiment id
-        experiment: String,
+    SliceStage {
+        /// The slice id
+        slice: String,
         /// The rung it has reached
         stage: String,
     },
@@ -423,7 +423,7 @@ enum StrategyCmd {
 }
 
 struct RunArgs {
-    experiment: String,
+    slice: String,
     proposer: String,
     test: Option<String>,
     max_attempts: usize,
@@ -442,7 +442,7 @@ fn cmd_run(args: RunArgs) -> Result<()> {
         &args.repo_dir,
         &args.ontology,
         &run::RunOptions {
-            experiment: args.experiment.clone(),
+            slice: args.slice.clone(),
             proposer: args.proposer.clone(),
             test: args.test.clone(),
             max_attempts: args.max_attempts.max(1),
@@ -463,7 +463,7 @@ fn cmd_run(args: RunArgs) -> Result<()> {
     if !args.push {
         println!(
             "next: ./facty run {} --push --open-pr owner/repo   (or push {} yourself)",
-            args.experiment, run.branch
+            args.slice, run.branch
         );
         return Ok(());
     }
@@ -498,7 +498,7 @@ fn publish(args: &RunArgs, run: &facty_store::run::RunRecord) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{e}"))?
         .ok_or_else(|| anyhow::anyhow!("no strategy tree to describe the slice with"))?;
     let (title, body) =
-        run::pull_request_text(&tree, &run.experiment).map_err(|e| anyhow::anyhow!(e))?;
+        run::pull_request_text(&tree, &run.slice).map_err(|e| anyhow::anyhow!(e))?;
     let number = forge
         .open_pull(slug, &run.branch, &args.base, &title, &body)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -509,7 +509,7 @@ fn publish(args: &RunArgs, run: &facty_store::run::RunRecord) -> Result<()> {
 fn render_run(run: &facty_store::run::RunRecord) -> String {
     let mut out = vec![format!(
         "{}  {}  attempt {} of {}",
-        run.experiment,
+        run.slice,
         if run.green { "green" } else { "not green" },
         run.attempts,
         0
@@ -517,7 +517,7 @@ fn render_run(run: &facty_store::run::RunRecord) -> String {
     out.clear();
     out.push(format!(
         "{}: {} after {} attempt{}",
-        run.experiment,
+        run.slice,
         match (run.green, run.stalled) {
             (true, _) => "the tests pass",
             (false, true) => "stopped — nothing was changing",
@@ -576,27 +576,23 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             bet,
         } => strategy::solution_create(root, &opportunity, &statement, bet)
             .map_err(|e| anyhow::anyhow!(e))?,
-        StrategyCmd::ExperimentCreate {
+        StrategyCmd::SliceCreate {
             solution,
             statement,
             threshold,
             measure,
             source,
             journey,
-        } => strategy::experiment_create(
+        } => strategy::slice_create(
             root, &solution, &statement, &threshold, &measure, &source, journey,
         )
         .map_err(|e| anyhow::anyhow!(e))?,
-        StrategyCmd::Spec {
-            experiment,
-            ontology,
-        } => {
+        StrategyCmd::Spec { slice, ontology } => {
             // Relative to the checkout being described, not to the shell that
             // happens to be running the command: a spec that quotes another
             // repository's ontology is worse than no spec.
             let ontology = ontology.unwrap_or_else(|| root.join(".facty/ontology.json"));
-            facty_store::spec::derive(root, &experiment, &ontology)
-                .map_err(|e| anyhow::anyhow!(e))?
+            facty_store::spec::derive(root, &slice, &ontology).map_err(|e| anyhow::anyhow!(e))?
         }
         StrategyCmd::Slice { id } => {
             strategy::why_slice(root, &id).map_err(|e| anyhow::anyhow!(e))?
@@ -614,15 +610,15 @@ fn cmd_strategy(cmd: StrategyCmd, root: &Path) -> Result<()> {
             };
             answer.map_err(|e| anyhow::anyhow!(e))?
         }
-        StrategyCmd::ExperimentTurn { experiment } => {
-            strategy::turn_mode(root, &experiment).map_err(|e| anyhow::anyhow!(e))?
+        StrategyCmd::SliceTurn { slice } => {
+            strategy::turn_mode(root, &slice).map_err(|e| anyhow::anyhow!(e))?
         }
-        StrategyCmd::ExperimentStage { experiment, stage } => {
-            strategy::stage(root, &experiment, &stage).map_err(|e| anyhow::anyhow!(e))?
+        StrategyCmd::SliceStage { slice, stage } => {
+            strategy::stage(root, &slice, &stage).map_err(|e| anyhow::anyhow!(e))?
         }
-        StrategyCmd::ExperimentEvaluate { experiment } => {
+        StrategyCmd::SliceEvaluate { slice } => {
             let at = jiff::Timestamp::now().to_string();
-            strategy::experiment_evaluate(root, &experiment, &at).map_err(|e| anyhow::anyhow!(e))?
+            strategy::slice_evaluate(root, &slice, &at).map_err(|e| anyhow::anyhow!(e))?
         }
         StrategyCmd::EvidenceAttach {
             node,
@@ -764,7 +760,7 @@ fn explain(decision: &serde_json::Value) -> String {
 /// claim a person accepts, and accepting it is its own signed change.
 /// The slice a re-gate belongs to: what the caller named, else what the record
 /// already says. A merge decision re-gates, and it does not carry the
-/// `--experiment`; forgetting the attribution there would orphan the change from
+/// `--slice`; forgetting the attribution there would orphan the change from
 /// the slice it was meant to move.
 fn attributed(
     store: &facty_store::review::ReviewStore,
@@ -777,7 +773,7 @@ fn attributed(
         None => store
             .read_key(&facty_store::review::repo_key(repo), number)
             .ok()
-            .and_then(|record| record.experiment),
+            .and_then(|record| record.slice),
     }
 }
 
@@ -1327,7 +1323,7 @@ fn main() -> Result<()> {
             ignore_ci,
             ignore_checks,
             repo_dir,
-            experiment,
+            slice,
         } => gate_pr(GatePrArgs {
             repo,
             number,
@@ -1341,7 +1337,7 @@ fn main() -> Result<()> {
             ignore_ci,
             ignore_checks,
             repo_dir,
-            experiment,
+            slice,
         }),
         Cmd::Adopt {
             dir,
@@ -1379,7 +1375,7 @@ fn main() -> Result<()> {
         }
         Cmd::Senses { cmd } => cmd_senses(cmd),
         Cmd::Run {
-            experiment,
+            slice,
             proposer,
             test,
             max_attempts,
@@ -1391,7 +1387,7 @@ fn main() -> Result<()> {
             base,
             repo_dir,
         } => cmd_run(RunArgs {
-            experiment,
+            slice,
             proposer,
             test,
             max_attempts,
@@ -1879,7 +1875,7 @@ struct GatePrArgs {
     ignore_ci: bool,
     ignore_checks: Vec<String>,
     repo_dir: Option<PathBuf>,
-    experiment: Option<String>,
+    slice: Option<String>,
 }
 
 fn gate_pr(args: GatePrArgs) -> Result<()> {
@@ -1896,7 +1892,7 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
         ignore_ci,
         ignore_checks,
         repo_dir,
-        experiment,
+        slice,
     } = args;
 
     let onto = Ontology::load(&ontology)?;
@@ -1936,17 +1932,17 @@ fn gate_pr(args: GatePrArgs) -> Result<()> {
     // and a later call that names no slice must not erase the slice the first
     // one named. Attribution is a fact about the change, not about the invocation.
     let store_root_for_record = repo_dir.clone().unwrap_or_else(|| PathBuf::from("."));
-    let experiment = attributed(
+    let slice = attributed(
         &facty_store::review::ReviewStore::open(&store_root_for_record),
         &repo,
         number,
-        experiment,
+        slice,
     );
     let reviewed = facty_store::review::ReviewRecord {
         repo: repo.clone(),
         number,
         head: pr.head.as_ref().map(|h| h.sha.clone()),
-        experiment,
+        slice,
         at: jiff::Timestamp::now().to_string(),
         decision: decision.clone(),
     };
@@ -2469,7 +2465,7 @@ mod render_tests {
         );
     }
 
-    /// Re-gating does not carry `--experiment`; the attribution it found the
+    /// Re-gating does not carry `--slice`; the attribution it found the
     /// first time has to survive the second.
     #[test]
     fn a_re_gate_keeps_the_slice_the_first_one_named() {
@@ -2483,7 +2479,7 @@ mod render_tests {
                     repo: "facty-dev/facty".into(),
                     number: 44,
                     head: None,
-                    experiment: Some("EXP-5".into()),
+                    slice: Some("EXP-5".into()),
                     at: "2026-12-13T20:01:55Z".into(),
                     decision: facty_gate::Decision {
                         verdict: "ready".into(),

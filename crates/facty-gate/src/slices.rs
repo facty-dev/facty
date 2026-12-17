@@ -1,4 +1,4 @@
-//! The slices a bet would be broken into: asked once, judged by the tree.
+//! The slices a solution would be broken into: asked once, judged by the tree.
 //!
 //! This is the one question facty asks a model on its own behalf rather than
 //! shelling out to an agent (ADR-0026). A slice has a contract the tree can
@@ -58,7 +58,7 @@ pub struct Judged {
 /// Why a proposal could not be asked for or could not be judged.
 #[derive(Debug)]
 pub enum SliceError {
-    /// The bet, or the problem it answers, is not in this tree.
+    /// The solution, or the problem it answers, is not in this tree.
     Missing(String),
     /// The call itself failed: not pinned, no key, an error from the provider.
     Sense(GateError),
@@ -81,28 +81,28 @@ impl From<GateError> for SliceError {
     }
 }
 
-/// Ask for slices at a bet and judge them against the tree it sits in.
+/// Ask for slices at a solution and judge them against the tree it sits in.
 ///
-/// The bet and its problem are looked up first, because a question about a node
+/// The solution and its problem are looked up first, because a question about a node
 /// that does not exist is not worth a model call: the tree answers that one for
 /// free.
 pub fn ask(cache: &SenseCache, tree: &OstTree, solution: &str) -> Result<Judged, SliceError> {
-    let bet = tree
+    let solution_node = tree
         .solutions
         .iter()
         .find(|s| s.id == solution)
-        .ok_or_else(|| SliceError::Missing(format!("{solution} is not a bet in this tree")))?;
+        .ok_or_else(|| SliceError::Missing(format!("{solution} is not a solution in this tree")))?;
     let opportunity = tree
         .opportunities
         .iter()
-        .find(|o| o.id == bet.opportunity)
+        .find(|o| o.id == solution_node.opportunity)
         .ok_or_else(|| {
             SliceError::Missing(format!(
                 "{solution} answers {}, which is not in this tree",
-                bet.opportunity
+                solution_node.opportunity
             ))
         })?;
-    let answer = propose(cache, &proposal(tree, bet, opportunity))?;
+    let answer = propose(cache, &proposal(tree, solution_node, opportunity))?;
     Ok(judge(tree, solution, &answer))
 }
 
@@ -110,11 +110,11 @@ pub fn ask(cache: &SenseCache, tree: &OstTree, solution: &str) -> Result<Judged,
 /// without keeping a copy of the prompt in two places.
 pub fn proposal<'a>(
     tree: &'a OstTree,
-    bet: &'a Solution,
+    solution_node: &'a Solution,
     opportunity: &'a Opportunity,
 ) -> Proposal<'a> {
     Proposal {
-        ask: "propose up to three vertical slices that would test this bet, each \
+        ask: "propose up to three vertical slices that would test this solution, each \
               falsifiable by one happy path a person walks",
         shape: serde_json::json!({
             "slices": [{
@@ -131,12 +131,12 @@ pub fn proposal<'a>(
                 "measure": tree.goal.measure,
             },
             "problem": opportunity.statement,
-            "bet": {
-                "statement": bet.statement,
-                "changes": bet.bet,
+            "solution": {
+                "statement": solution_node.statement,
+                "changes": solution_node.bet,
             },
             "slices_that_already_exist": tree
-                .experiments_for(&bet.id)
+                .slices_for(&solution_node.id)
                 .map(|e| e.statement.clone())
                 .collect::<Vec<String>>(),
         }),
@@ -146,7 +146,7 @@ pub fn proposal<'a>(
 /// Ask the tree what it thinks of every proposed slice.
 ///
 /// Each candidate is tried on a copy, so a refusal is a refusal and not a
-/// half-written tree: the same `add_experiment` a person's form calls is the
+/// half-written tree: the same `add_slice` a person's form calls is the
 /// judge, which is why the page and the terminal cannot disagree about what is
 /// acceptable.
 pub fn judge(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> Judged {
@@ -173,7 +173,7 @@ pub fn judge(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> Judg
                 source: source.to_string(),
             };
             let mut copy = tree.clone();
-            copy.add_experiment(solution, statement, journey.clone(), signal)
+            copy.add_slice(solution, statement, journey.clone(), signal)
                 .map(|_| ())
         });
 
@@ -197,7 +197,7 @@ pub fn judge(tree: &OstTree, solution: &str, answer: &serde_json::Value) -> Judg
 /// What a person reads: the count, then each slice as the sentence it is.
 pub fn as_prose(judged: &Judged) -> String {
     if judged.accepted.is_empty() && judged.refused.is_empty() {
-        return "The model proposed nothing it could state as a slice. That is an answer: this bet may need a sharper problem first.".to_string();
+        return "The model proposed nothing it could state as a slice. That is an answer: this solution may need a sharper problem first.".to_string();
     }
     let mut out = vec![format!(
         "{} slice(s) the tree would accept, {} it would not. Nothing was written.",
@@ -242,7 +242,7 @@ mod tests {
             .add_opportunity("review takes too long", None, OpportunityStatus::Supported)
             .expect("a problem");
         tree.add_solution(&problem, "show the change and its evidence together", None)
-            .expect("a bet");
+            .expect("a solution");
         tree
     }
 
@@ -283,14 +283,14 @@ mod tests {
         );
     }
 
-    /// A question about a bet that is not in the tree costs nothing: the tree
+    /// A question about a solution that is not in the tree costs nothing: the tree
     /// answers before a model is asked.
     #[test]
     fn an_unknown_bet_is_refused_without_a_call() {
         let dir = std::env::temp_dir().join(format!("facty-slices-{}", std::process::id()));
         let cache = SenseCache::new(&dir);
-        let error = ask(&cache, &tree(), "SOL-9").expect_err("SOL-9 is not a bet");
-        assert!(error.to_string().contains("not a bet"), "{error}");
+        let error = ask(&cache, &tree(), "SOL-9").expect_err("SOL-9 is not a solution");
+        assert!(error.to_string().contains("not a solution"), "{error}");
     }
 
     /// The threshold wording the tree parses is what a caller gets back, so a

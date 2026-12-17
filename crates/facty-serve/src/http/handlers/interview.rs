@@ -33,12 +33,12 @@ pub async fn pick_problem() -> View {
     page(interview::pick_problem)
 }
 
-pub async fn bets(Params(problem): Params<String>) -> View {
-    page(|dir| interview::bets(dir, &problem))
+pub async fn solutions(Params(problem): Params<String>) -> View {
+    page(|dir| interview::solutions(dir, &problem))
 }
 
-pub async fn pick_bet(Params(problem): Params<String>) -> View {
-    page(|dir| interview::pick_bet(dir, &problem))
+pub async fn pick_solution(Params(problem): Params<String>) -> View {
+    page(|dir| interview::pick_solution(dir, &problem))
 }
 
 pub async fn slices(Params(solution): Params<String>) -> View {
@@ -62,7 +62,7 @@ struct ProblemForm {
 }
 
 #[laravel::input]
-struct BetForm {
+struct SolutionForm {
     problem: Option<String>,
     statement: Option<String>,
     bet: Option<String>,
@@ -121,12 +121,12 @@ pub async fn post_problem(request: Request) -> laravel::Result<Redirect> {
     })
 }
 
-pub async fn post_bet(request: Request) -> laravel::Result<Redirect> {
-    let form = request.parse::<BetForm>()?;
+pub async fn post_solution(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<SolutionForm>()?;
     let problem = form.problem.clone().unwrap_or_default();
-    let back = format!("/strategy/interview/bets/{problem}");
+    let back = format!("/strategy/interview/solutions/{problem}");
     let said = checkout().and_then(|dir| {
-        actions::add_bet(
+        actions::add_solution(
             &dir,
             problem.trim(),
             form.statement.as_deref().unwrap_or_default(),
@@ -160,22 +160,22 @@ pub async fn post_slice(request: Request) -> laravel::Result<Redirect> {
     })
 }
 
-/// Choosing is not an edit: the problem or bet chosen is carried in the path of
+/// Choosing is not an edit: the problem or solution chosen is carried in the path of
 /// the next screen, so the tree stays what it is until an answer changes it.
 pub async fn post_pick_problem(request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<PickForm>()?;
     let problem = form.problem.unwrap_or_default();
     Ok(match problem.trim().is_empty() {
         true => Redirect::to("/strategy/interview/pick-problem").with("error", "Pick one of the problems."),
-        false => Redirect::to(&format!("/strategy/interview/bets/{problem}")),
+        false => Redirect::to(&format!("/strategy/interview/solutions/{problem}")),
     })
 }
 
-pub async fn post_pick_bet(request: Request) -> laravel::Result<Redirect> {
+pub async fn post_pick_solution(request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<PickForm>()?;
     let solution = form.solution.unwrap_or_default();
     Ok(match solution.trim().is_empty() {
-        true => Redirect::to("/strategy/interview/pick-problem").with("error", "Pick one of the bets."),
+        true => Redirect::to("/strategy/interview/pick-problem").with("error", "Pick one of the solutions."),
         false => Redirect::to(&format!("/strategy/interview/slices/{solution}")),
     })
 }

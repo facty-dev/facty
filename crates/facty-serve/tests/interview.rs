@@ -99,13 +99,13 @@ async fn the_interview_walks_from_an_empty_checkout_to_a_slice(_injected: Applic
         .await
         .assert_redirect();
 
-    // 4. The bets screen is about the chosen problem, by name.
-    app.get("/strategy/interview/bets/OPP-1")
+    // 4. The solutions screen is about the chosen problem, by name.
+    app.get("/strategy/interview/solutions/OPP-1")
         .await
         .assert_ok()
         .assert_see("stating the tree is data entry")
         .assert_see("What could you do about");
-    app.post("/strategy/interview/bet")
+    app.post("/strategy/interview/solution")
         .form(serde_json::json!({
             "problem": "OPP-1",
             "statement": "the app states the tree one node at a time",
@@ -113,7 +113,7 @@ async fn the_interview_walks_from_an_empty_checkout_to_a_slice(_injected: Applic
         }))
         .await
         .assert_redirect();
-    app.post("/strategy/interview/pick-bet")
+    app.post("/strategy/interview/pick-solution")
         .form(serde_json::json!({ "problem": "OPP-1", "solution": "SOL-1" }))
         .await
         .assert_redirect();
@@ -145,7 +145,7 @@ async fn the_interview_walks_from_an_empty_checkout_to_a_slice(_injected: Applic
     assert_eq!(tree.goal.statement, "a maintainer trusts the merges they did not read");
     assert_eq!(tree.opportunities.len(), 2);
     assert_eq!(tree.solutions[0].opportunity, "OPP-1");
-    assert_eq!(tree.experiments[0].solution, "SOL-1");
-    assert_eq!(tree.experiments[0].pass_signal.source, "reviews:blocked");
+    assert_eq!(tree.slices[0].solution, "SOL-1");
+    assert_eq!(tree.slices[0].pass_signal.source, "reviews:blocked");
     assert!(tree.problems().is_empty(), "{:?}", tree.problems());
 }

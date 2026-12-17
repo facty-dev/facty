@@ -15,14 +15,14 @@ use std::path::{Path, PathBuf};
 
 use crate::strategy::StrategyStore;
 use facty_gate::Ontology;
-use facty_model::ost::{Experiment, OstTree};
+use facty_model::ost::{OstTree, Slice};
 
 /// Where specs live, relative to the repository they belong to.
 pub const SPECS: &str = "strategy/specs";
 
-/// Derive the spec for one experiment, write it, and record the path on the
+/// Derive the spec for one slice, write it, and record the path on the
 /// node so the screen and the tree agree about where it is.
-pub fn derive(root: &Path, experiment: &str, ontology: &Path) -> Result<String, String> {
+pub fn derive(root: &Path, slice: &str, ontology: &Path) -> Result<String, String> {
     let tree = StrategyStore::open(root)
         .load()
         .map_err(|e| e.to_string())?
@@ -36,39 +36,39 @@ pub fn derive(root: &Path, experiment: &str, ontology: &Path) -> Result<String, 
         )
     })?;
 
-    let spec = find(&tree, experiment)?;
+    let spec = find(&tree, slice)?;
     let text = render(&tree, spec, &onto)?;
 
-    let relative = format!("{SPECS}/{experiment}.md");
-    let path = path_for(root, experiment);
+    let relative = format!("{SPECS}/{slice}.md");
+    let path = path_for(root, slice);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
 
     StrategyStore::open(root).edit(|tree| {
-        match tree.experiments.iter_mut().find(|e| e.id == experiment) {
+        match tree.slices.iter_mut().find(|e| e.id == slice) {
             Some(node) => {
                 node.spec = Some(relative.clone());
                 Ok(())
             }
-            None => Err(format!("{experiment} disappeared from the tree")),
+            None => Err(format!("{slice} disappeared from the tree")),
         }
     })?;
 
     Ok(format!("{relative}\n{}", path.display()))
 }
 
-fn find<'a>(tree: &'a OstTree, experiment: &str) -> Result<&'a Experiment, String> {
-    tree.experiments
+fn find<'a>(tree: &'a OstTree, slice: &str) -> Result<&'a Slice, String> {
+    tree.slices
         .iter()
-        .find(|e| e.id == experiment)
-        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))
+        .find(|e| e.id == slice)
+        .ok_or_else(|| format!("{slice} is not an slice in this tree"))
 }
 
 /// The spec as text. Public so a test can read it without touching a disk.
-pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Result<String, String> {
-    let journey = experiment
+pub fn render(tree: &OstTree, slice: &Slice, onto: &Ontology) -> Result<String, String> {
+    let journey = slice
         .journey
         .as_deref()
         .map(str::trim)
@@ -77,7 +77,7 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
             format!(
                 "{} states no happy path, so nothing can show the slice working. State the path \
                  a person walks in {}, then derive again.",
-                experiment.id,
+                slice.id,
                 facty_model::ost::TREE_PATH
             )
         })?;
@@ -85,11 +85,11 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
     let solution = tree
         .solutions
         .iter()
-        .find(|s| s.id == experiment.solution)
+        .find(|s| s.id == slice.solution)
         .ok_or_else(|| {
             format!(
                 "{} names solution {} which is not in the tree",
-                experiment.id, experiment.solution
+                slice.id, slice.solution
             )
         })?;
     let problem = tree
@@ -104,7 +104,7 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
         })?;
 
     let mut out = vec![
-        format!("# {} — {}", experiment.id, experiment.statement),
+        format!("# {} — {}", slice.id, slice.statement),
         String::new(),
         format!(
             "Derived from `{}`. The tree is the source of truth: edit it and derive \
@@ -116,7 +116,7 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
         String::new(),
         format!("**{} — {}**", problem.id, problem.statement),
         String::new(),
-        "## The bet".into(),
+        "## The solution".into(),
         String::new(),
     ];
 
@@ -127,11 +127,11 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
         .filter(|b| !b.is_empty())
     {
         Some(bet) => out.push(format!(
-            "**{} — {}.** It bets that {bet}",
+            "**{} — {}.** Its assumption: {bet}",
             solution.id, solution.statement
         )),
         None => out.push(format!(
-            "**{} — {}.** Nobody has written down what it bets will change.",
+            "**{} — {}.** Nobody has written down what it expects to change.",
             solution.id, solution.statement
         )),
     }
@@ -140,7 +140,7 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
         String::new(),
         "## The slice".into(),
         String::new(),
-        experiment.statement.clone(),
+        slice.statement.clone(),
         String::new(),
         format!("A person walks this path: {journey}"),
         String::new(),
@@ -148,15 +148,15 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
         String::new(),
         format!(
             "{} {}. The value is read from `{}`.",
-            experiment.pass_signal.threshold.wording(),
-            experiment.pass_signal.measure,
-            experiment.pass_signal.source
+            slice.pass_signal.threshold.wording(),
+            slice.pass_signal.measure,
+            slice.pass_signal.source
         ),
         String::new(),
         format!(
-            "`facty strategy experiment-evaluate {}` reads it and records met, missed or \
+            "`facty strategy slice-evaluate {}` reads it and records met, missed or \
              inconclusive. Nothing about this measurement goes through a model.",
-            experiment.id
+            slice.id
         ),
         String::new(),
         "## What a change to this repository looks like".into(),
@@ -215,9 +215,9 @@ pub fn render(tree: &OstTree, experiment: &Experiment, onto: &Ontology) -> Resul
     Ok(out.join("\n"))
 }
 
-/// The file a spec for this experiment lives at.
-pub fn path_for(root: &Path, experiment: &str) -> PathBuf {
-    root.join(SPECS).join(format!("{experiment}.md"))
+/// The file a spec for this slice lives at.
+pub fn path_for(root: &Path, slice: &str) -> PathBuf {
+    root.join(SPECS).join(format!("{slice}.md"))
 }
 
 #[cfg(test)]
@@ -260,7 +260,7 @@ mod tests {
                 status: SolutionStatus::Testing,
                 evidence: Vec::new(),
             }],
-            experiments: vec![Experiment {
+            slices: vec![Slice {
                 id: "EXP-1".into(),
                 solution: "SOL-1".into(),
                 statement: "a veto can be found after the fact".into(),
@@ -273,7 +273,7 @@ mod tests {
                 stage: facty_model::ost::Stage::Spike,
                 mode: facty_model::ost::Mode::Diverge,
                 spec: None,
-                status: facty_model::ost::ExperimentStatus::Planned,
+                status: facty_model::ost::SliceStatus::Planned,
                 outcome: None,
                 evidence: Vec::new(),
             }],
@@ -281,13 +281,13 @@ mod tests {
     }
 
     #[test]
-    fn the_spec_states_the_slice_its_problem_its_bet_and_how_it_passes() {
+    fn the_spec_states_the_slice_its_problem_its_solution_and_how_it_passes() {
         let tree = tree(Some("open a review and read why it was blocked"));
-        let text = render(&tree, &tree.experiments[0], &ontology()).unwrap();
+        let text = render(&tree, &tree.slices[0], &ontology()).unwrap();
 
         assert!(text.contains("# EXP-1 — a veto can be found after the fact"));
         assert!(text.contains("**OPP-1 — claims without evidence**"));
-        assert!(text.contains("It bets that a decision that names its evidence"));
+        assert!(text.contains("Its assumption: a decision that names its evidence"));
         assert!(
             text.contains("A person walks this path: open a review and read why it was blocked")
         );
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn a_slice_with_no_happy_path_cannot_be_derived() {
         let tree = tree(None);
-        let refused = render(&tree, &tree.experiments[0], &ontology()).unwrap_err();
+        let refused = render(&tree, &tree.slices[0], &ontology()).unwrap_err();
 
         assert!(
             refused.contains("states no happy path"),
@@ -313,12 +313,12 @@ mod tests {
     }
 
     #[test]
-    fn a_solution_without_a_bet_says_so_rather_than_inventing_one() {
+    fn a_solution_without_an_assumption_says_so_rather_than_inventing_one() {
         let mut tree = tree(Some("open a review"));
         tree.solutions[0].bet = None;
 
-        let text = render(&tree, &tree.experiments[0], &ontology()).unwrap();
-        assert!(text.contains("Nobody has written down what it bets"));
+        let text = render(&tree, &tree.slices[0], &ontology()).unwrap();
+        assert!(text.contains("Nobody has written down what it expects to change"));
     }
 
     #[test]
@@ -338,13 +338,13 @@ mod tests {
 
         let after = StrategyStore::open(&root).load().unwrap().unwrap();
         assert_eq!(
-            after.experiments[0].spec.as_deref(),
+            after.slices[0].spec.as_deref(),
             Some("strategy/specs/EXP-1.md")
         );
     }
 
     #[test]
-    fn an_unknown_experiment_is_refused_before_anything_is_written() {
+    fn an_unknown_slice_is_refused_before_anything_is_written() {
         let root = std::env::temp_dir().join(format!("facty-spec-unknown-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();

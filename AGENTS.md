@@ -275,8 +275,8 @@ every write), and the relational projection of it in the dashboard
 ./facty keys init|list               # Ed25519 keys in ~/.facty/keys (never committed)
 ./facty bundle sign|verify <dir>     # the signed-bundle gate (ADR-0006)
 ./facty case|store|target|ontology|author ...   # the factory surface
-./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, bets, slices
-./facty strategy goal-create|opportunity-create|solution-create|experiment-create|evidence-attach
+./facty strategy tree [--json] [--repo-dir D]  # the intent tree: outcome, problems, solutions, slices
+./facty strategy goal-create|opportunity-create|solution-create|slice-create|evidence-attach
 ./facty strategy spec <EXP-id> [--ontology .facty/ontology.json]  # the code spec a slice entails
 ./facty run <EXP-id> --proposer ./scripts/vibe-harness.sh  # work the slice with a Vibe agent
 ./facty run <EXP-id> --proposer './scripts/vibe-harness.sh' --push --open-pr owner/repo
@@ -301,14 +301,14 @@ every write), and the relational projection of it in the dashboard
 ```
 
 `strategy` edits the intent tree at `strategy/tree.json` — the outcome the
-project serves, the problems in the way, the bets, and the slices that test
+project serves, the problems in the way, the solutions, and the slices that test
 them ([PRD-008](docs/prd/PRD-008-opportunity-solution-tree.md)). A problem with
 no evidence attached reads as `unproven` on every surface, including
 `strategy tree`, which is the rule rather than a rendering quirk. The tree is
 one committed document because its invariants are between nodes: a solution
 names a problem that has to exist. `goal-create` and `opportunity-create` are
 marked `mcp: false` in the ops registry — intent enters from a person, and a
-model may propose a bet or an experiment because the pass signal decides.
+model may propose a solution or a slice because the pass signal decides.
 
 `senses` is the mechanical half of sensing, the counterpart to `sense.rs`:
 an external analyzer counts, nothing is inferred, every fact carries
@@ -372,6 +372,36 @@ directory, because the framework resolves `.env`, `resources/` and `database/`
 from the working directory: `cargo xtask serve db`, then `cargo xtask serve
 migrate`, then `cargo xtask serve run`. It needs Postgres. Its tests are
 `cargo xtask serve test`, outside `cargo test --workspace`.
+
+It has two surfaces and they answer different questions. The server-rendered pages
+ask "what is waiting on me"; the **panel at `/admin`** (`src/admin/`, Halogen, the
+admin-panel framework for Laravel Rust and Laravel Go) is the same records as
+tables. The panel inherits the rule rather than restating it: its rows are the
+projection, so a save calls `src/strategy_actions.rs` — the tree operation the
+Strategy page and the CLI call — and a refusal is the tree's own sentence. Halogen
+writes a model row itself, and 0.3.0 has no hook that could substitute a domain
+operation for that write (the Go edition's `CreateRecordFunc` is not in the Rust
+edition), so creates and deletes are refused with a reason and the edit routes
+through the tree first. A second Halogen-shaped write path is a bug, not a
+convenience: `tests/admin.rs` is where the panel's claims live.
+
+**It binds every interface, on purpose.** `SERVER_HOST=0.0.0.0` in
+`crates/facty-serve/.env`, which the tracked `.env.example` ships: the dashboard
+runs inside a workspace VM and the person reading it is on the host, where
+`127.0.0.1` would answer only the guest. The framework reads `SERVER_HOST` and
+`SERVER_PORT` from the application's environment, so this is a setting rather than
+code. Two consequences are worth keeping in view: `APP_ENV=local` also switches
+Laravel's host check off (in production it answers only `APP_URL`'s host), so the
+bind is what decides who can reach the tree — and a deployment that faces a
+network sets `SERVER_HOST` back to `127.0.0.1` behind a proxy, and does not run
+`local`. The seeded account is `test@example.com` / `password`; anybody who can
+reach the port can use it.
+
+The binding is necessary and not sufficient: a workspace VM whose network is NAT'd
+reaches the host only through the ports the hypervisor forwards, and a dashboard is
+not one of them. The way in from the host is then an SSH local forward —
+`ssh -N -L 8000:127.0.0.1:8000 ubuntu@<guest>` — which needs nothing from this
+repository and works whether or not the host can route to the guest's address.
 
 Phase vocabularies differ by surface: the decision agent uses
 `discovery|prd|bdd|review`; branch names use `ost|prd|bdd|impl`
@@ -681,7 +711,7 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   a function already over the ceiling stays over it, and a retry loop cannot fix
   code it did not write. The gate is the part that refuses.
 - **A session opens with the stack, not just the task.** `facty run` builds the
-  brief from the slice's lineage — outcome, problems, bet, stage — and exports
+  brief from the slice's lineage — outcome, problems, solution, stage — and exports
   `FACTY_SLICE`, so the `session_start` hook (`.vibe/hooks.toml` →
   `./facty hook`) adds the same chain plus this repository's measured
   conventions and the deterministic tools the session may call. One slice is the

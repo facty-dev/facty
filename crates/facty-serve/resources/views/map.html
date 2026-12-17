@@ -5,7 +5,7 @@
 
 {#
     The tree as a picture: outcome at the top, then the problems in the way,
-    each bet under the problem it answers, each slice under the bet it tests.
+    each solution under the problem it answers, each slice under the solution it tests.
 
     Drawn with borders and nesting rather than a graph library: the shape is a
     hierarchy, a hierarchy is a list, and a list needs no JavaScript to render,
@@ -39,8 +39,8 @@
 </li>
 {% endmacro %}
 
-{% macro bet(solution) %}
-<li class="node bet">
+{% macro solution_node(solution) %}
+<li class="node solution">
     <div class="node-head">
         <span class="node-statement">{{ solution.statement }}</span>
         <span class="tag {{ solution.tone }}">{{ solution.status }}</span>
@@ -49,7 +49,7 @@
     {% if solution.bet %}
         <p class="node-note">{{ solution.bet }}</p>
     {% endif %}
-    {% if solution.experiments | length > 0 %}
+    {% if solution.slices | length > 0 %}
         <p class="node-rail">
             {% for rung in solution.stages %}
                 {% if rung.count > 0 %}
@@ -58,10 +58,10 @@
             {% endfor %}
         </p>
         <ul class="branches">
-            {% for slice in solution.experiments %}{{ slice_node(slice) }}{% endfor %}
+            {% for slice in solution.slices %}{{ slice_node(slice) }}{% endfor %}
         </ul>
     {% else %}
-        <p class="node-note none">No slice tests this bet yet.</p>
+        <p class="node-note none">No slice tests this solution yet.</p>
     {% endif %}
 </li>
 {% endmacro %}
@@ -85,7 +85,7 @@
             {{ head(node) }}
             <span class="node-note">
                 {%- if node.solutions | length > 0 -%}
-                    {{ node.solutions | length }} bet{% if node.solutions | length != 1 %}s{% endif %}
+                    {{ node.solutions | length }} solution{% if node.solutions | length != 1 %}s{% endif %}
                 {%- endif -%}
                 {%- if node.solutions | length > 0 and node.children | length > 0 -%}, {% endif -%}
                 {%- if node.children | length > 0 -%}
@@ -95,7 +95,7 @@
         </summary>
         <ul class="branches">
             {% for child in node.children %}{{ problem(child, depth + 1) }}{% endfor %}
-            {% for solution in node.solutions %}{{ bet(solution) }}{% endfor %}
+            {% for solution in node.solutions %}{{ solution_node(solution) }}{% endfor %}
         </ul>
     </details>
     {% endif %}
@@ -105,8 +105,8 @@
 {% block content %}
 <h1>The tree</h1>
 <p class="lede">
-    The outcome at the top, the problems in the way, the bets that answer them,
-    and the slices that test each bet. A problem with no citation has no
+    The outcome at the top, the problems in the way, the solutions that answer them,
+    and the slices that test each solution. A problem with no citation has no
     evidence behind it, whatever its status says.
 </p>
 

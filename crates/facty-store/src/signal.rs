@@ -1,4 +1,4 @@
-//! Reading a pass signal: the value an experiment compares against its
+//! Reading a pass signal: the value an slice compares against its
 //! threshold.
 //!
 //! PRD-008 §5 asks for an evaluation that costs no model call and replays
@@ -48,10 +48,10 @@ impl Reading {
 }
 
 /// Read one signal source against a repository checkout.
-pub fn read(root: &Path, experiment: &str, source: &str) -> Reading {
+pub fn read(root: &Path, slice: &str, source: &str) -> Reading {
     let source = source.trim();
     if let Some(verdict) = source.strip_prefix("reviews:") {
-        return newest_verdict(root, experiment, verdict.trim());
+        return newest_verdict(root, slice, verdict.trim());
     }
     if let Some(rest) = source.strip_prefix("json:") {
         return read_json(root, rest.trim());
@@ -68,7 +68,7 @@ pub fn read(root: &Path, experiment: &str, source: &str) -> Reading {
 /// request was ready read as `missed` forever. What a pass signal is about is
 /// the pull request that lands the work, so it reads the latest verdict that
 /// names the slice — 1 when it is `blocked`, 0 when it is not.
-fn newest_verdict(root: &Path, experiment: &str, verdict: &str) -> Reading {
+fn newest_verdict(root: &Path, slice: &str, verdict: &str) -> Reading {
     if verdict.is_empty() {
         return Reading::nothing("`reviews:` needs a verdict, as in `reviews:blocked`".into());
     }
@@ -80,16 +80,16 @@ fn newest_verdict(root: &Path, experiment: &str, verdict: &str) -> Reading {
     };
     let newest = records
         .iter()
-        .filter(|record| record.experiment.as_deref() == Some(experiment))
+        .filter(|record| record.slice.as_deref() == Some(slice))
         .max_by_key(|record| (&record.at, record.number));
     let Some(record) = newest else {
-        return Reading::nothing(format!("no verdict has named {experiment} yet"));
+        return Reading::nothing(format!("no verdict has named {slice} yet"));
     };
     let reached = record.decision.verdict == verdict;
     Reading::found(
         u8::from(reached).to_string(),
         format!(
-            "the newest verdict on {experiment} is {}, on {} #{}",
+            "the newest verdict on {slice} is {}, on {} #{}",
             record.decision.verdict, record.repo, record.number
         ),
     )
@@ -164,7 +164,7 @@ mod tests {
                     repo: "facty-dev/facty".into(),
                     number,
                     head: None,
-                    experiment: Some("EXP-1".into()),
+                    slice: Some("EXP-1".into()),
                     at: format!("2026-12-11T09:14:{number:02}Z"),
                     decision: Decision {
                         verdict: verdict.into(),

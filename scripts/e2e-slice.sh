@@ -107,7 +107,7 @@ info "stating the tree"
     "the greeting is the same for everybody" >/dev/null
 "$BIN" strategy --repo-dir "$TARGET" solution-create OPP-1 \
     "take the name as an argument" --bet "a caller can pass who it is" >/dev/null
-"$BIN" strategy --repo-dir "$TARGET" experiment-create SOL-1 \
+"$BIN" strategy --repo-dir "$TARGET" slice-create SOL-1 \
     "greeting a named person says their name" \
     --threshold "at least 1" \
     --measure "callers that get their own name back" \
@@ -193,7 +193,7 @@ ok "clean change: $VERDICT, no rule fired"
 
 # ── 5. the same loop, producing a test that asserts nothing ─────────────────
 info "stating a second slice"
-"$BIN" strategy --repo-dir "$TARGET" experiment-create SOL-1 \
+"$BIN" strategy --repo-dir "$TARGET" slice-create SOL-1 \
     "greeting works for every name" \
     --threshold "at least 1" \
     --measure "names that round-trip" \

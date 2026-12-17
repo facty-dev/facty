@@ -28,7 +28,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("repo").index();
             table.big_integer("number");
             table.string("head").nullable();
-            table.string("experiment").nullable().index();
+            table.string("slice").nullable().index();
             table.string("verdict").index();
             table.text("summary");
             table.integer("calls");

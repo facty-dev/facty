@@ -13,7 +13,7 @@
 //! question that branches on an answer is a condition rather than an `if`.
 //!
 //! Diverge then converge, three times: many problems, one worth working on;
-//! many bets, one to try; many slices, one to run first. That is the same
+//! many solutions, one to try; many slices, one to run first. That is the same
 //! divergence and convergence the slice ladder names, one level up.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ pub struct Question {
 
 /// The interview, as questions rather than a script.
 ///
-/// Order matters only for ties; the dependency is what decides. `problem`, `bet`
+/// Order matters only for ties; the dependency is what decides. `problem`, `solution`
 /// and `slice` repeat until the person stops, which is why the table names a
 /// slot rather than a count.
 pub const QUESTIONS: &[Question] = &[
@@ -81,25 +81,25 @@ pub const QUESTIONS: &[Question] = &[
         requires: &["problem"],
     },
     Question {
-        stage: "bets",
-        slot: "bet",
+        stage: "solutions",
+        slot: "solution",
         asks: "What could you do about it?",
-        why: "More than one, so the first idea is not the only one. A bet says what you would do and what you expect it to change.",
+        why: "More than one, so the first idea is not the only one. A solution says what you would do and what you expect it to change.",
         requires: &["chosen.problem"],
     },
     Question {
-        stage: "pick-bet",
-        slot: "chosen.bet",
-        asks: "Which bet will you try?",
+        stage: "pick-solution",
+        slot: "chosen.solution",
+        asks: "Which solution will you try?",
         why: "The one you would defend in a review: cheap enough to run, and wrong in a way you would notice.",
-        requires: &["bet"],
+        requires: &["solution"],
     },
     Question {
         stage: "slices",
         slot: "slice.statement",
         asks: "What would you test first?",
         why: "The smallest thing a person can walk through and judge.",
-        requires: &["chosen.bet"],
+        requires: &["chosen.solution"],
     },
     Question {
         stage: "slices",
@@ -129,16 +129,16 @@ pub fn known(tree: &OstTree) -> Vec<&'static str> {
     }
     if !tree.solutions.is_empty() {
         known.push("chosen.problem");
-        known.push("bet");
+        known.push("solution");
     }
-    if !tree.experiments.is_empty() {
-        known.push("chosen.bet");
+    if !tree.slices.is_empty() {
+        known.push("chosen.solution");
         known.push("slice.statement");
     }
     if tree
-        .experiments
+        .slices
         .iter()
-        .any(|experiment| !experiment.pass_signal.source.trim().is_empty())
+        .any(|slice| !slice.pass_signal.source.trim().is_empty())
     {
         known.push("slice.signal");
     }
@@ -245,7 +245,7 @@ fn slot_condition(value: String) -> Condition {
 /// source: the tree, the ontology, a review, a slice. The chain is the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// State the tree: outcome, problems, bets, slices.
+    /// State the tree: outcome, problems, solutions, slices.
     Ost,
     /// State the shape of a repository: source, tests, runner, assertions, what is exempt.
     Ontology,

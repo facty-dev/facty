@@ -1,4 +1,4 @@
-//! The OST interview: a spiral through outcome, problems, bets and slices.
+//! The OST interview: a spiral through outcome, problems, solutions and slices.
 //!
 //! Most people who are asked to write an opportunity solution tree have never
 //! heard of one, and a blank form is the worst possible help. This asks the
@@ -7,7 +7,7 @@
 //! interview that stops halfway leaves a valid tree rather than a transcript.
 //!
 //! Diverge then converge, three times: many problems, one worth working on;
-//! many bets, one to try; many slices, one to run first. That is the same
+//! many solutions, one to try; many slices, one to run first. That is the same
 //! divergence/convergence the slice ladder names, one level up.
 
 use std::io::{BufRead, Write};
@@ -123,7 +123,7 @@ pub fn run(root: &Path) -> Result<String, String> {
             .collect();
     }
     if problems.is_empty() {
-        return Err("a tree needs at least one problem before it can bet on one".into());
+        return Err("a tree needs at least one problem before it can name a solution".into());
     }
 
     // Layer 1, converge: one problem is worth working on now.
@@ -133,30 +133,30 @@ pub fn run(root: &Path) -> Result<String, String> {
     let (problem_id, problem_statement) = problems[chosen].clone();
     ask.say(&format!("Working on {problem_id}: {problem_statement}"));
 
-    // Layer 2, diverge then converge: the bets, and the one to try.
+    // Layer 2, diverge then converge: the solutions, and the one to try.
     ask.say("");
     ask.say(
-        "Now the bets: what could you do about it? More than one, so the first is not the only.",
+        "Now the solutions: what could you do about it? More than one, so the first is not the only.",
     );
-    let mut bets: Vec<(String, String)> = Vec::new();
+    let mut solutions: Vec<(String, String)> = Vec::new();
     loop {
         ask.say("What could you do? (empty to stop)");
         let Some(statement) = ask.line() else { break };
-        ask.say("What does it bet will change? (empty for none)");
-        let bet = ask.line();
+        ask.say("What do you expect it to change? (empty for none)");
+        let assumption = ask.line();
         let id = store
-            .edit(|tree| tree.add_solution(&problem_id, &statement, bet))
+            .edit(|tree| tree.add_solution(&problem_id, &statement, assumption))
             .map_err(|e| e.to_string())?;
         ask.say(&format!("  {id}"));
-        bets.push((id, statement));
+        solutions.push((id, statement));
     }
-    if bets.is_empty() {
-        return Err("a problem with no bet is a wish; add at least one".into());
+    if solutions.is_empty() {
+        return Err("a problem with no solution is a wish; add at least one".into());
     }
     let chosen = ask
-        .pick(&bets)
-        .ok_or("the interview stopped before a bet was chosen")?;
-    let (solution_id, solution_statement) = bets[chosen].clone();
+        .pick(&solutions)
+        .ok_or("the interview stopped before a solution was chosen")?;
+    let (solution_id, solution_statement) = solutions[chosen].clone();
     ask.say(&format!("Trying {solution_id}: {solution_statement}"));
 
     // Layer 3: the slices, each with the signal that can fail it.
@@ -182,7 +182,7 @@ pub fn run(root: &Path) -> Result<String, String> {
             source,
         };
         let id = store
-            .edit(|tree| tree.add_experiment(&solution_id, &statement, journey, signal))
+            .edit(|tree| tree.add_slice(&solution_id, &statement, journey, signal))
             .map_err(|e| e.to_string())?;
         ask.say(&format!("  {id}"));
         slices += 1;
@@ -245,7 +245,7 @@ pub fn next(root: &Path) -> Result<String, String> {
             .collect();
         said["options"] = serde_json::Value::Array(options);
     }
-    if question.slot == "chosen.bet" {
+    if question.slot == "chosen.solution" {
         let options: Vec<serde_json::Value> = tree
             .solutions
             .iter()
@@ -259,7 +259,7 @@ pub fn next(root: &Path) -> Result<String, String> {
         said["options"] = serde_json::Value::Array(options);
     }
     // The two layers that repeat say which list they extend.
-    if question.slot == "bet" {
+    if question.slot == "solution" {
         said["problem"] = serde_json::json!(tree.opportunities.first().map(|o| o.id.clone()));
     }
     if question.slot == "slice.statement" {

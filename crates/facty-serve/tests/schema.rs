@@ -5,7 +5,7 @@
 //! and this is that something: every field a node type serialises has a column
 //! in the table that holds it, unless the test names where it went instead.
 //!
-//! A field added to `facty_model::ost::Experiment` without a migration therefore
+//! A field added to `facty_model::ost::Slice` without a migration therefore
 //! fails here, with the column name the migration needs. That is the whole point
 //! of the dashboard owning the schema: the database cannot quietly fall behind
 //! the artifact.
@@ -101,7 +101,7 @@ async fn every_field_of_a_strategy_node_is_a_column(_app: Application) {
 async fn a_slice_flattens_its_signal_and_its_outcome(_app: Application) {
     assert_projected(
         "strategy_experiments",
-        schema_for!(facty_model::ost::Experiment),
+        schema_for!(facty_model::ost::Slice),
         &[
             (
                 "passSignal",

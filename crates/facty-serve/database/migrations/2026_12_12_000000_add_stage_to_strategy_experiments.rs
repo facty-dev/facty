@@ -1,7 +1,7 @@
 //! The ladder a slice climbs, from spike to production.
 //!
 //! Added as its own migration because the drift test
-//! (`crates/facty-serve/tests/schema.rs`) failed the moment `Experiment` grew a
+//! (`crates/facty-serve/tests/schema.rs`) failed the moment `Slice` grew a
 //! `stage` field with no column to hold it — which is the guard working, not an
 //! accident. Existing rows are spikes: every slice starts by retiring an
 //! unknown, and a tree that predates the ladder should not claim more.

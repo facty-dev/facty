@@ -1347,3 +1347,100 @@ one addition worth reconsidering if a schema ever has to be derived from a Rust
 type rather than written by hand — but note it breaks from the 0.8 line much of
 the ecosystem still uses, so a stray 0.8 dependency would put two of them in the
 graph.
+
+## The admin panel — Halogen `halogen` 0.3.0 + `halogen-react` 0.3.0, adopted 2026-12-17
+
+Halogen is the admin-panel framework for Laravel Rust and Laravel Go, named and
+scoped after Filament. The Go spike adopted it for the dashboard and recorded why
+(`docs/PORT-TO-GO.md` on `feat/go-port`, §3, "Considered: Halogen for the
+dashboard"); this entry is the Rust edition's, read from the crate sources for
+the version that was adopted, because the published documentation is for a
+different line — see the divergence below.
+
+Read before adopting: the crates.io index entries for `halogen`,
+`halogen-react`, `halogen-macros` and `halogen-schema` (versions, dependencies,
+features, MSRV); the published crate sources of `halogen` 0.3.0 (`src/lib.rs`,
+`src/panel/`, `src/resource/`, `src/form/`, `src/table/`, `src/testing/`,
+`src/console/stubs/`), `halogen-react` 0.3.0 (`src/lib.rs`, `Cargo.toml.orig`,
+the shipped `dist/`) and `halogen-macros` 0.3.0 (`src/lib.rs`'s
+`#[halogen::resource]` reference, `src/args.rs`, `src/resource/query.rs`); the
+Rust edition's documentation at `halogenhq.dev/llms.mdx/rust/docs/0.x/llms-full.txt`
+(3.5 MB, 70k lines) and its index `halogenhq.dev/llms.txt`; the README of each
+crate; and Laravel for Rust 0.3.0's `foundation/mod.rs` (`with_providers`,
+`refresh_database`), `auth/policy.rs` (`Ability`, `#[policy]`) and
+`config/mod.rs` (`Config::set`, `config()`).
+
+Facts that touch this code:
+
+- **The version is chosen by the framework, not by preference.** `halogen 0.3.0`
+  depends on `laravel-rust ^0.3.0`; `halogen 0.4.0` requires `^0.4.0`. So the
+  panel's line is the dashboard's: upgrading `facty-serve` to laravel-rust 0.4
+  means halogen 0.4 in the same commit, and reading its changelog first.
+- **The renderer ships in the binary.** `halogen-react` embeds its built bundle
+  with `laravel::embed!("dist")` and the panel serves it at
+  `/vendor/halogen-react/app.js`. No Node process, no runtime egress — which is
+  what lets it past ADR-0011. A theme, a custom page or a component would need
+  Node to build, and the crate does not.
+- **A panel is a service provider.** `Panel<U>` implements `ServiceProvider`, so
+  the application adds it with `.with_providers(|providers| providers.add(…))`
+  and it registers its own routes, policies, assets and console commands.
+- **Resources are model resources.** Create, update and delete write the model's
+  row, authorized by the policy's `view_any`/`view`/`create`/`update`/`delete`.
+  0.3.0 has no `store_record`/`update_record` hook — the Go edition's
+  `CreateRecordFunc` — so a resource cannot substitute a domain operation for the
+  row write. The one seam is `mutate_before_save(data, record, user)`, which runs
+  inside the write before the model's setters; that is where the panel routes a
+  restatement into the tree.
+- **The boot validates the declarations.** A required model column that a create
+  page could leave out fails the boot with "a create could leave out …".
+  `without_create_page` exists in 0.3.0 only on *store* resources, not on
+  `#[halogen::resource]`, so a field a person never supplies is
+  `required_on(Operation::Create).disabled_on(Operation::Edit)` — the shape the
+  Go edition's forms use as `Required().DisabledOn(OperationEdit)`.
+- **`without_version_check` is the honest setting here.** Records version by
+  `updated_at` unless told not to. `facty:sync` replaces the projection
+  wholesale, so a row's timestamp is not a version of anything, and a version
+  check would report conflicts an operator cannot act on.
+- **Divergence, recorded because it will mislead the next reader:** the docs at
+  `halogenhq.dev/rust/docs/0.x/` describe **0.4.0** (the index says 0.x is "the
+  latest release, 0.4.0"), not the 0.3.0 line this crate pins. Two APIs in those
+  docs do not exist in 0.3.0: the `ResourceHooks` trait (0.3.0 is
+  `impl ProductResource { fn form(..) fn table(..) }`) and `without_create_page`
+  on a model resource. Every signature was therefore checked against the 0.3.0
+  sources.
+- **`contract-checks` is the one feature taken, for tests only.** It validates
+  every page, flash and JSON answer a feature test receives against Halogen's own
+  schema (and `assert_custom_props` the host's components). A pre-1.0 panel's real
+  failure mode is a schema the renderer no longer matches — a blank screen rather
+  than an error — and this turns it into a failing test. It sits in
+  `[dev-dependencies]` with `default-features = false`, so the three defaults stay
+  off and no request handler carries `jsonschema`. Decided with the PO on
+  2026-12-17: the defaults add 52 packages (430 → 482 in `cargo tree -p
+  facty-serve`) and unlock workbook exports (which need a queue worker and a files
+  disk), the `make:halogen-*` generators, and WebAuthn passkeys — none of which
+  the tree uses today. CSV export, the one a decision meeting wants, is *not*
+  behind a feature: `halogen::export` and `ExportAction` are ungated and stream
+  without a worker, so it costs a `fn export` per resource and nothing else.
+- **A panel served over plain HTTP must call `without_history_encryption()`.** The
+  crate encrypts the browser's history by default, and a browser encrypts only in a
+  secure context — HTTPS or `localhost`. On a workspace's address
+  (`http://192.168.x.x:8000`) every client-side visit therefore stops at the history
+  write: `inertia:start` fires, the XHR returns `200 application/json` with
+  `X-Inertia: true`, and then nothing — no `inertia:success`, no error, no console
+  output, and the URL never changes, so the panel looks stuck on a spinner while a
+  full page load of the same URL renders perfectly. The crate's own doc comment
+  names the case: *"turn encryption off for a panel served over plain HTTP."*
+  Diagnosed 2026-12-17 with a headless Chromium driving the panel: patch `fetch` and
+  `XMLHttpRequest`, hook `inertia:*` events, and the visit is seen starting and never
+  finishing. Two settings follow from it: this one, and `home_url` — a panel with no
+  dashboard and no `home_url` draws `Halogen/Dashboard` with no props, which also
+  reads as a hang.
+- **Testing.** `app.halogen()` comes from `halogen::testing::prelude` and asserts
+  on a page's Inertia props (`assert_can_see_table_records`,
+  `assert_form_field_disabled`, `assert_panel_boots`). A feature test that both
+  writes rows and reads them through a request must write the rows with the
+  models: `strategy::sync` opens its own transaction, and the rows that
+  transaction leaves are not the rows a later request reads under
+  `refresh_database`. Observed, not explained — recorded so the next session does
+  not spend the same hour on it. `tests/projection.rs` keeps the claim that a
+  synced tree becomes rows; `tests/admin.rs` keeps the panel's.

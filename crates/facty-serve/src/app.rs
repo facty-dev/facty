@@ -16,6 +16,12 @@ pub fn configure() -> ApplicationBuilder {
             config.set(crate::config::facty::Facty::from_env(env));
         })
         .with_migrations(migrations())
+        // The panel at /admin registers its own routes, renderer and commands
+        // (src/admin): a panel is a service provider, so the application adds it
+        // rather than naming its routes.
+        .with_providers(|providers| {
+            providers.add(crate::admin::panel());
+        })
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();

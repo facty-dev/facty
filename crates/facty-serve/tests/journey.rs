@@ -1,4 +1,4 @@
-//! One slice, walked from an empty checkout to a spec'd, measured experiment
+//! One slice, walked from an empty checkout to a spec'd, measured slice
 //! through the app's own routes.
 //!
 //! The unit tests each prove one edit. This proves the journey: a person with
@@ -56,7 +56,7 @@ async fn a_slice_is_stated_specified_and_measured_through_the_app() {
         .assert_see("unproven");
 
     // 4. A bet against that problem.
-    app.post("/strategy/bets")
+    app.post("/strategy/solutions")
         .form(serde_json::json!({
             "opportunity": "OPP-1",
             "statement": "the app states the tree one node at a time",
@@ -95,15 +95,15 @@ async fn a_slice_is_stated_specified_and_measured_through_the_app() {
 
     // 8. Read the signal against the committed artifact.
     app.post("/strategy/evaluate")
-        .form(serde_json::json!({ "experiment": "EXP-1" }))
+        .form(serde_json::json!({ "slice": "EXP-1" }))
         .await
         .assert_redirect();
     let tree = facty_store::strategy::StrategyStore::open(&dir)
         .load()
         .expect("load")
         .expect("a tree");
-    let experiment = tree.experiments.iter().find(|e| e.id == "EXP-1").expect("the slice");
-    assert_eq!(experiment.status.as_str(), "met", "0 misses is at most 0");
+    let slice = tree.slices.iter().find(|e| e.id == "EXP-1").expect("the slice");
+    assert_eq!(slice.status.as_str(), "met", "0 misses is at most 0");
 
     // 9. The same tree, read-only and drawn, agrees with the writes.
     app.get("/strategy/brief")

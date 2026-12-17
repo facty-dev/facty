@@ -60,16 +60,16 @@ fn walk(tree: &OstTree, parent: Option<&str>, depth: usize, out: &mut Vec<String
                 solution.statement,
                 solution.status.as_str()
             ));
-            for experiment in tree.experiments_for(&solution.id) {
+            for slice in tree.slices_for(&solution.id) {
                 out.push(format!(
                     "{pad}    {}  {}  [{} · {} · {}] — passes when {} {}",
-                    experiment.id,
-                    experiment.statement,
-                    experiment.status.as_str(),
-                    experiment.stage.as_str(),
-                    experiment.mode.as_str(),
-                    experiment.pass_signal.threshold.wording(),
-                    experiment.pass_signal.measure
+                    slice.id,
+                    slice.statement,
+                    slice.status.as_str(),
+                    slice.stage.as_str(),
+                    slice.mode.as_str(),
+                    slice.pass_signal.threshold.wording(),
+                    slice.pass_signal.measure
                 ));
             }
         }
@@ -137,7 +137,7 @@ pub fn solution_create(
     })
 }
 
-pub fn experiment_create(
+pub fn slice_create(
     root: &Path,
     solution: &str,
     statement: &str,
@@ -152,21 +152,17 @@ pub fn experiment_create(
         source: source.trim().to_string(),
     };
     store(root).edit(|tree| {
-        let id = tree.add_experiment(solution, statement, journey, signal)?;
-        let experiment = tree
-            .experiments
-            .iter()
-            .find(|e| e.id == id)
-            .expect("just added");
+        let id = tree.add_slice(solution, statement, journey, signal)?;
+        let slice = tree.slices.iter().find(|e| e.id == id).expect("just added");
         Ok(format!(
             "{id}  {solution}  passes when {} {}",
-            experiment.pass_signal.threshold.wording(),
-            experiment.pass_signal.measure
+            slice.pass_signal.threshold.wording(),
+            slice.pass_signal.measure
         ))
     })
 }
 
-/// Read an experiment's signal and record what it said.
+/// Read an slice's signal and record what it said.
 ///
 /// The reading is mechanical, so this is the one status change that needs no
 /// judgement: the artifact decides. `inconclusive` is a real answer and is left
@@ -175,22 +171,19 @@ pub fn experiment_create(
 ///
 /// The rung is a claim about how far the work has gone, so the CLI records it and
 /// leaves the commit to a person, exactly as an edit to the tree does.
-pub fn stage(root: &Path, experiment: &str, stage: &str) -> Result<String, String> {
+pub fn stage(root: &Path, slice: &str, stage: &str) -> Result<String, String> {
     let rung = facty_model::ost::Stage::parse(stage)?;
-    let moved = store(root).edit(|tree| tree.set_stage(experiment, rung))?;
-    Ok(format!("{experiment} is at {}.", moved.wording()))
+    let moved = store(root).edit(|tree| tree.set_stage(slice, rung))?;
+    Ok(format!("{slice} is at {}.", moved.wording()))
 }
 
 /// Turn the loop at a slice's current rung.
-pub fn turn_mode(root: &Path, experiment: &str) -> Result<String, String> {
-    let mode = store(root).edit(|tree| tree.turn_mode(experiment))?;
-    Ok(format!(
-        "{experiment} is now {}.",
-        mode.wording().to_lowercase()
-    ))
+pub fn turn_mode(root: &Path, slice: &str) -> Result<String, String> {
+    let mode = store(root).edit(|tree| tree.turn_mode(slice))?;
+    Ok(format!("{slice} is now {}.", mode.wording().to_lowercase()))
 }
 
-/// The slices a bet's work would be broken into, proposed by the model and
+/// The slices a solution's work would be broken into, proposed by the model and
 /// judged by the tree.
 ///
 /// The question and the judge live in `facty_gate::slices`, because the
@@ -242,27 +235,27 @@ fn judging(root: &Path, solution: &str, cache_dir: &Path, live: bool) -> Result<
     })
 }
 
-pub fn experiment_evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
+pub fn slice_evaluate(root: &Path, slice: &str, at: &str) -> Result<String, String> {
     let store = StrategyStore::open(root);
     let source = store
         .load()
         .map_err(|e| e.to_string())?
         .unwrap_or_default()
-        .experiments
+        .slices
         .iter()
-        .find(|e| e.id == experiment)
+        .find(|e| e.id == slice)
         .map(|e| e.pass_signal.source.clone())
-        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+        .ok_or_else(|| format!("{slice} is not an slice in this tree"))?;
 
-    let reading = facty_store::signal::read(root, experiment, &source);
+    let reading = facty_store::signal::read(root, slice, &source);
     let status =
-        store.edit(|tree| tree.evaluate(experiment, reading.measured.as_deref(), at, &source))?;
+        store.edit(|tree| tree.evaluate(slice, reading.measured.as_deref(), at, &source))?;
     Ok(format!(
-        "{experiment}  {}  — {}. {}",
+        "{slice}  {}  — {}. {}",
         status.as_str(),
         reading.detail,
         reading.measured.map_or_else(
-            || "Nothing to compare, so the experiment is inconclusive.".to_string(),
+            || "Nothing to compare, so the slice is inconclusive.".to_string(),
             |value| format!("Measured {value} against {}.", source)
         )
     ))
@@ -281,24 +274,27 @@ pub fn why_slice(root: &Path, id: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "this repository has no strategy tree".to_string())?;
     let slice = tree
-        .experiments
+        .slices
         .iter()
         .find(|e| e.id == id)
         .ok_or_else(|| format!("{id} is not a slice in this tree"))?;
-    let bet = tree
+    let solution_node = tree
         .solutions
         .iter()
         .find(|s| s.id == slice.solution)
         .ok_or_else(|| {
             format!(
-                "{id} names {}, which is not a bet in this tree",
+                "{id} names {}, which is not a solution in this tree",
                 slice.solution
             )
         })?;
 
     // The problems between the goal and the slice, outermost first.
     let mut chain: Vec<&facty_model::ost::Opportunity> = Vec::new();
-    let mut cursor = tree.opportunities.iter().find(|o| o.id == bet.opportunity);
+    let mut cursor = tree
+        .opportunities
+        .iter()
+        .find(|o| o.id == solution_node.opportunity);
     while let Some(problem) = cursor {
         chain.push(problem);
         cursor = problem
@@ -324,7 +320,7 @@ pub fn why_slice(root: &Path, id: &str) -> Result<String, String> {
         .list()
         .unwrap_or_default()
         .into_iter()
-        .filter(|run| run.experiment == id)
+        .filter(|run| run.slice == id)
         .map(|run| {
             serde_json::json!({
                 "outcome": run.outcome(),
@@ -339,7 +335,7 @@ pub fn why_slice(root: &Path, id: &str) -> Result<String, String> {
         .list()
         .unwrap_or_default()
         .into_iter()
-        .filter(|record| record.experiment.as_deref() == Some(id))
+        .filter(|record| record.slice.as_deref() == Some(id))
         .map(|record| {
             serde_json::json!({
                 "pullRequest": format!("{}#{}", record.repo, record.number),
@@ -372,7 +368,7 @@ pub fn why_slice(root: &Path, id: &str) -> Result<String, String> {
             })),
         },
         "serves": {
-            "bet": { "id": bet.id, "statement": bet.statement, "changes": bet.bet },
+            "solution": { "id": solution_node.id, "statement": solution_node.statement, "changes": solution_node.bet },
             "problems": chain.iter().map(|p| serde_json::json!({
                 "id": p.id,
                 "statement": p.statement,
@@ -426,7 +422,7 @@ mod tests {
         dir
     }
 
-    /// Seed a tree with one bet, and hand back the bet's id.
+    /// Seed a tree with one solution, and hand back the solution's id.
     fn seeded(dir: &Path) -> String {
         goal_create(
             dir,
@@ -463,13 +459,14 @@ mod tests {
         let solution = seeded(&dir);
 
         let tree = store(&dir).load().unwrap().unwrap();
-        let bet = tree.solutions.iter().find(|s| s.id == solution).unwrap();
+        let solution_node = tree.solutions.iter().find(|s| s.id == solution).unwrap();
         let opportunity = tree
             .opportunities
             .iter()
-            .find(|o| o.id == bet.opportunity)
+            .find(|o| o.id == solution_node.opportunity)
             .unwrap();
-        let prompt = facty_gate::propose::prompt(&slices::proposal(&tree, bet, opportunity));
+        let prompt =
+            facty_gate::propose::prompt(&slices::proposal(&tree, solution_node, opportunity));
 
         let cache_dir = dir.join(".facty/claims");
         let cache = facty_gate::SenseCache::new(&cache_dir);
@@ -502,7 +499,7 @@ mod tests {
             "the tree refuses it: {said}"
         );
         assert!(
-            store(&dir).load().unwrap().unwrap().experiments.is_empty(),
+            store(&dir).load().unwrap().unwrap().slices.is_empty(),
             "a proposal writes nothing"
         );
     }
@@ -516,13 +513,14 @@ mod tests {
         let solution = seeded(&dir);
 
         let tree = store(&dir).load().unwrap().unwrap();
-        let bet = tree.solutions.iter().find(|s| s.id == solution).unwrap();
+        let solution_node = tree.solutions.iter().find(|s| s.id == solution).unwrap();
         let opportunity = tree
             .opportunities
             .iter()
-            .find(|o| o.id == bet.opportunity)
+            .find(|o| o.id == solution_node.opportunity)
             .unwrap();
-        let prompt = facty_gate::propose::prompt(&slices::proposal(&tree, bet, opportunity));
+        let prompt =
+            facty_gate::propose::prompt(&slices::proposal(&tree, solution_node, opportunity));
         let cache_dir = dir.join(".facty/claims");
         facty_gate::SenseCache::new(&cache_dir)
             .remember(
@@ -557,7 +555,7 @@ mod tests {
     }
 
     /// The chain an agent reads before judging scope: outcome, the problems
-    /// between it and the slice, the bet, the signal, and the stage.
+    /// between it and the slice, the solution, the signal, and the stage.
     #[test]
     fn the_slice_answer_carries_the_whole_chain() {
         let dir = scratch("why-slice");
@@ -577,7 +575,7 @@ mod tests {
             Some("it will be read".into()),
         )
         .unwrap();
-        experiment_create(
+        slice_create(
             &dir,
             "SOL-1",
             "a change names its slice",
@@ -600,7 +598,7 @@ mod tests {
             "problems come outermost first"
         );
         assert_eq!(doc["serves"]["problems"][1]["id"], "OPP-2");
-        assert_eq!(doc["serves"]["bet"]["changes"], "it will be read");
+        assert_eq!(doc["serves"]["solution"]["changes"], "it will be read");
         assert_eq!(doc["slice"]["passSignal"]["threshold"], "at least 1");
         assert_eq!(doc["slice"]["stage"], "spike");
         assert_eq!(doc["slice"]["mode"], "diverge");
@@ -658,7 +656,7 @@ mod tests {
         .next()
         .unwrap()
         .to_string();
-        experiment_create(
+        slice_create(
             &dir,
             &solution,
             "a verdict can be found again",

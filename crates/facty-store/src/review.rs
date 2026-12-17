@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! .facty/reviews/<owner>-<repo>/<number>/
-//!   record.json    # {repo, number, head, at, experiment, decision}
+//!   record.json    # {repo, number, head, at, slice, decision}
 //!   diff.patch     # the changeset the decision judged
 //! ```
 //!
@@ -41,10 +41,10 @@ pub struct ReviewRecord {
     /// The commit that was judged. A record is only about the tree it names.
     #[serde(default)]
     pub head: Option<String>,
-    /// The experiment this change serves, once the tree is an artifact
+    /// The slice this change serves, once the tree is an artifact
     /// (PRD-008 §6). Absent means nobody has claimed one yet.
     #[serde(default)]
-    pub experiment: Option<String>,
+    pub slice: Option<String>,
     /// When the gate ran, RFC3339. The envelope is stamped; the decision it
     /// carries is not, because a decision must replay byte-identically.
     pub at: String,

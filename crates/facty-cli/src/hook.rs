@@ -330,13 +330,13 @@ fn session_start(payload: &Value) -> Value {
 /// answer the engine can give with an artifact attached.
 const TOOLS: &str = "The deterministic tools you have, through the `facty` MCP server:
 - `facty_ost_slice <EXP-n>` — why a slice exists: the outcome, the problems
-  between it and the slice, the bet, the signal, the evidence, its stage.
+  between it and the slice, the solution, the signal, the evidence, its stage.
 - `facty_ost_tree` — the whole tree, when you need the neighbours.
 - `facty_ost_spec_derive <EXP-n>` — what the slice entails in this repository.
 - `facty_senses_pmat` — measured complexity and self-admitted debt, not opinion.
 - `facty_why <decision.json>` — a verdict explained: claims, the evidence that
   retired them, the remedy.
-- `facty_ost_propose_slices <SOL-n>` — candidate slices for a bet, judged by the
+- `facty_ost_propose_slices <SOL-n>` — candidate slices for a solution, judged by the
   tree before you see them.
 - `facty_gate <case-dir> <ontology>` — judge a changeset before you hand it over:
   the same decision the gate reaches on a pull request, from the cache unless
@@ -501,7 +501,7 @@ mod tests {
                     facty_model::ost::OpportunityStatus::Supported,
                 )?;
                 tree.add_solution("OPP-1", "keep the decision", None)?;
-                tree.add_experiment(
+                tree.add_slice(
                     "SOL-1",
                     "a change names its slice",
                     None,

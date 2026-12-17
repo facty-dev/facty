@@ -5,8 +5,8 @@ use laravel::testing::prelude::*;
 use app::needs;
 use facty_gate::{Check, Decision};
 use facty_model::ost::{
-    Experiment, ExperimentStatus, Goal, GoalStatus, Mode, Opportunity, OpportunityStatus, OstTree, PassSignal,
-    Solution, SolutionStatus, Stage, Threshold,
+    Goal, GoalStatus, Mode, Opportunity, OpportunityStatus, OstTree, PassSignal, Slice, SliceStatus, Solution,
+    SolutionStatus, Stage, Threshold,
 };
 use facty_store::review::{ReviewRecord, ReviewStore};
 use facty_store::run::{RunRecord, RunStore};
@@ -36,14 +36,14 @@ fn decision(verdict: &str) -> Decision {
     }
 }
 
-fn judge(root: &std::path::Path, number: u64, verdict: &str, at: &str, experiment: Option<&str>) {
+fn judge(root: &std::path::Path, number: u64, verdict: &str, at: &str, slice: Option<&str>) {
     ReviewStore::open(root)
         .save(
             &ReviewRecord {
                 repo: "facty-dev/facty".into(),
                 number,
                 head: Some("a1b2c3d4e5".into()),
-                experiment: experiment.map(str::to_string),
+                slice: slice.map(str::to_string),
                 at: at.into(),
                 decision: decision(verdict),
             },
@@ -52,8 +52,8 @@ fn judge(root: &std::path::Path, number: u64, verdict: &str, at: &str, experimen
         .expect("seed review");
 }
 
-fn slice(id: &str, statement: &str) -> Experiment {
-    Experiment {
+fn slice(id: &str, statement: &str) -> Slice {
+    Slice {
         id: id.into(),
         solution: "SOL-1".into(),
         statement: statement.into(),
@@ -66,7 +66,7 @@ fn slice(id: &str, statement: &str) -> Experiment {
         stage: Stage::Spike,
         mode: Mode::Diverge,
         spec: None,
-        status: ExperimentStatus::Running,
+        status: SliceStatus::Running,
         outcome: None,
         evidence: Vec::new(),
     }
@@ -97,7 +97,7 @@ fn tree() -> OstTree {
             status: SolutionStatus::Testing,
             evidence: Vec::new(),
         }],
-        experiments: vec![
+        slices: vec![
             slice("EXP-1", "a stalled run reads as stopped"),
             slice("EXP-2", "a slice with no pull request is visible"),
         ],
@@ -156,7 +156,7 @@ fn a_slice_whose_attempt_stopped_is_separated_from_one_nobody_tried() {
     StrategyStore::open(&root).save(&tree()).expect("tree");
     RunStore::open(&root)
         .save(&RunRecord {
-            experiment: "EXP-1".into(),
+            slice: "EXP-1".into(),
             branch: "facty/EXP-1".into(),
             worktree: "/tmp/wt".into(),
             attempts: 3,

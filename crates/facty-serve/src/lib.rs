@@ -1,3 +1,4 @@
+pub mod admin;
 mod app;
 pub mod catalog;
 pub mod config;

@@ -20,18 +20,18 @@ use facty_store::strategy::StrategyStore;
 use laravel::db;
 use laravel::model::create;
 
-use crate::models::{StrategyEvidence, StrategyExperiment, StrategyGoal, StrategyOpportunity, StrategySolution};
+use crate::models::{StrategyEvidence, StrategyGoal, StrategyOpportunity, StrategySlice, StrategySolution};
 
 /// The node types evidence can hang from. The words are the column values, and
 /// a test pins every one of them to a node type in the artifact.
-pub const OWNERS: [&str; 4] = ["goal", "opportunity", "solution", "experiment"];
+pub const OWNERS: [&str; 4] = ["goal", "opportunity", "solution", "slice"];
 
 /// What a sync wrote.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Synced {
     pub opportunities: usize,
     pub solutions: usize,
-    pub experiments: usize,
+    pub slices: usize,
     pub evidence: usize,
 }
 
@@ -49,7 +49,7 @@ pub async fn sync(root: &Path) -> Result<Synced, String> {
     let synced = Synced {
         opportunities: tree.opportunities.len(),
         solutions: tree.solutions.len(),
-        experiments: tree.experiments.len(),
+        slices: tree.slices.len(),
         evidence: evidence_count(&tree),
     };
 
@@ -98,28 +98,28 @@ pub async fn sync(root: &Path) -> Result<Synced, String> {
             .await?;
         }
 
-        for experiment in &tree.experiments {
-            let (kind, number, text) = threshold_parts(&experiment.pass_signal.threshold);
-            let outcome = experiment.outcome.as_ref();
-            create!(StrategyExperiment {
-                id: &experiment.id,
-                solution_id: &experiment.solution,
-                statement: &experiment.statement,
-                journey: &experiment.journey,
-                spec: &experiment.spec,
-                status: experiment.status.as_str(),
-                stage: experiment.stage.as_str(),
-                mode: experiment.mode.as_str(),
-                measure: &experiment.pass_signal.measure,
+        for slice in &tree.slices {
+            let (kind, number, text) = threshold_parts(&slice.pass_signal.threshold);
+            let outcome = slice.outcome.as_ref();
+            create!(StrategySlice {
+                id: &slice.id,
+                solution_id: &slice.solution,
+                statement: &slice.statement,
+                journey: &slice.journey,
+                spec: &slice.spec,
+                status: slice.status.as_str(),
+                stage: slice.stage.as_str(),
+                mode: slice.mode.as_str(),
+                measure: &slice.pass_signal.measure,
                 threshold_kind: kind,
                 threshold_number: number,
                 threshold_text: text.as_deref(),
-                signal_source: &experiment.pass_signal.source,
+                signal_source: &slice.pass_signal.source,
                 outcome_at: outcome.map(|o| o.at.as_str()),
                 outcome_measured: outcome.map(|o| o.measured.as_str()),
                 outcome_status: outcome.map(|o| o.status.as_str()),
                 outcome_artifact: outcome.map(|o| o.artifact.as_str()),
-                path: &paths[&experiment.id],
+                path: &paths[&slice.id],
             })
             .await?;
         }
@@ -154,7 +154,7 @@ pub async fn sync(root: &Path) -> Result<Synced, String> {
 /// scan of every node.
 pub async fn slice_for_reference(reference: &str) -> Result<Option<String>, String> {
     let row = StrategyEvidence::query()
-        .filter(StrategyEvidence::reference.eq(reference) & StrategyEvidence::owner_type.eq("experiment"))
+        .filter(StrategyEvidence::reference.eq(reference) & StrategyEvidence::owner_type.eq("slice"))
         .first()
         .await
         .map_err(|e| e.to_string())?;
@@ -163,9 +163,9 @@ pub async fn slice_for_reference(reference: &str) -> Result<Option<String>, Stri
 
 /// Every slice whose signal nobody has read, with the measure it is waiting on.
 pub async fn unproven() -> Result<Vec<(String, String)>, String> {
-    let rows = StrategyExperiment::query()
-        .filter(StrategyExperiment::status.eq("planned"))
-        .order_by(StrategyExperiment::id)
+    let rows = StrategySlice::query()
+        .filter(StrategySlice::status.eq("planned"))
+        .order_by(StrategySlice::id)
         .get()
         .await
         .map_err(|e| e.to_string())?;
@@ -196,7 +196,7 @@ fn load(root: &Path) -> Result<OstTree, String> {
 /// A node and everything under it, one query across all four types.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, db::FromRow)]
 pub struct NodeRow {
-    /// `goal`, `opportunity`, `solution` or `experiment`.
+    /// `goal`, `opportunity`, `solution` or `slice`.
     pub kind: String,
     pub id: String,
     pub statement: String,
@@ -232,7 +232,7 @@ pub async fn subtree(id: &str) -> Result<Vec<NodeRow>, String> {
              select 'solution', strategy_solutions.id, statement, status, strategy_solutions.path
                  from strategy_solutions, root where strategy_solutions.path::ltree <@ root.path::ltree
              union all
-             select 'experiment', strategy_experiments.id, statement, status, strategy_experiments.path
+             select 'slice', strategy_experiments.id, statement, status, strategy_experiments.path
                  from strategy_experiments, root where strategy_experiments.path::ltree <@ root.path::ltree
          )
          select kind, id, statement, status, path from branch order by path::ltree"
@@ -269,9 +269,9 @@ fn paths(tree: &OstTree) -> Result<BTreeMap<String, String>, String> {
         let under = parent_path(&all, &solution.opportunity, &solution.id)?;
         all.insert(solution.id.clone(), format!("{under}.{}", label(&solution.id)));
     }
-    for experiment in &tree.experiments {
-        let under = parent_path(&all, &experiment.solution, &experiment.id)?;
-        all.insert(experiment.id.clone(), format!("{under}.{}", label(&experiment.id)));
+    for slice in &tree.slices {
+        let under = parent_path(&all, &slice.solution, &slice.id)?;
+        all.insert(slice.id.clone(), format!("{under}.{}", label(&slice.id)));
     }
     Ok(all)
 }
@@ -346,11 +346,7 @@ fn evidence_of(tree: &OstTree) -> Vec<(&'static str, &str, &Vec<Evidence>)> {
             .map(|o| ("opportunity", o.id.as_str(), &o.evidence)),
     );
     all.extend(tree.solutions.iter().map(|s| ("solution", s.id.as_str(), &s.evidence)));
-    all.extend(
-        tree.experiments
-            .iter()
-            .map(|e| ("experiment", e.id.as_str(), &e.evidence)),
-    );
+    all.extend(tree.slices.iter().map(|e| ("slice", e.id.as_str(), &e.evidence)));
     all
 }
 

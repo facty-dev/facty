@@ -128,7 +128,7 @@ async fn a_problem_added_in_the_browser_is_written_to_the_tree() {
 /// A form that posts something the model refuses lands back on the page with
 /// the reason, and the tree is untouched.
 #[tokio::test]
-async fn a_bet_against_a_problem_that_does_not_exist_is_refused_and_nothing_is_written() {
+async fn a_solution_against_a_problem_that_does_not_exist_is_refused_and_nothing_is_written() {
     let dir = scratch("browser-refuse");
     facty_store::strategy::StrategyStore::open(&dir)
         .edit(|tree| tree.set_goal("the maintainer trusts the merge", None, None))
@@ -140,7 +140,7 @@ async fn a_bet_against_a_problem_that_does_not_exist_is_refused_and_nothing_is_w
         .with_env("FACTY_ROOT", dir.to_str().unwrap())
         .create();
 
-    app.post("/strategy/bets")
+    app.post("/strategy/solutions")
         .form(serde_json::json!({ "opportunity": "OPP-404", "statement": "a bet" }))
         .await
         .assert_redirect();
@@ -163,7 +163,7 @@ async fn the_browser_can_read_a_signal_and_see_the_new_status() {
                 facty_model::ost::OpportunityStatus::Supported,
             )?;
             tree.add_solution("OPP-1", "keep the decision", None)?;
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a verdict can be found again",
                 None,
@@ -183,7 +183,7 @@ async fn the_browser_can_read_a_signal_and_see_the_new_status() {
         .create();
 
     app.post("/strategy/evaluate")
-        .form(serde_json::json!({ "experiment": "EXP-1" }))
+        .form(serde_json::json!({ "slice": "EXP-1" }))
         .await
         .assert_redirect();
 
@@ -191,7 +191,7 @@ async fn the_browser_can_read_a_signal_and_see_the_new_status() {
         .load()
         .expect("load")
         .expect("a tree");
-    assert_eq!(tree.experiments[0].status, facty_model::ost::ExperimentStatus::Met);
+    assert_eq!(tree.slices[0].status, facty_model::ost::SliceStatus::Met);
 }
 
 /// Both directions of the link PRD-008 §6 asks for: a review names the slice it
@@ -211,7 +211,7 @@ fn a_review_and_its_slice_point_at_each_other() {
                 facty_model::ost::OpportunityStatus::Supported,
             )?;
             tree.add_solution("OPP-1", "keep the decision", None)?;
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a veto can be found after the fact",
                 None,
@@ -231,7 +231,7 @@ fn a_review_and_its_slice_point_at_each_other() {
                 repo: "facty-dev/facty".into(),
                 number: 42,
                 head: Some("a1b2c3d".into()),
-                experiment: Some("EXP-1".into()),
+                slice: Some("EXP-1".into()),
                 at: "2026-12-11T09:14:07Z".into(),
                 decision: facty_gate::Decision {
                     verdict: "ready".into(),
@@ -250,15 +250,15 @@ fn a_review_and_its_slice_point_at_each_other() {
 
     // From the review to the slice: the statement, not just the id.
     let card = app::reviews::card(&dir, "facty-dev-facty", 42).expect("card");
-    assert_eq!(card.row.experiment.as_deref(), Some("EXP-1"));
+    assert_eq!(card.row.slice.as_deref(), Some("EXP-1"));
     assert_eq!(
-        card.experiment_statement.as_deref(),
+        card.slice_statement.as_deref(),
         Some("a veto can be found after the fact")
     );
 
     // From the slice to the review: a link a person can follow.
     let page = app::strategy::page(&dir);
-    let served = &page.opportunities[0].solutions[0].experiments[0].served_by;
+    let served = &page.opportunities[0].solutions[0].slices[0].served_by;
     assert_eq!(served.len(), 1);
     assert_eq!(served[0].number, 42);
     assert_eq!(served[0].href, "/reviews/facty-dev-facty/42");
@@ -281,7 +281,7 @@ async fn a_slice_page_says_what_happens_next() {
                 facty_model::ost::OpportunityStatus::Supported,
             )?;
             tree.add_solution("OPP-1", "keep the decision", Some("it will be read".into()))?;
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a veto can be found after the fact",
                 Some("open a review and read why".to_string()),
@@ -344,7 +344,7 @@ async fn the_spec_can_be_written_from_the_page() {
                 facty_model::ost::OpportunityStatus::Supported,
             )?;
             tree.add_solution("OPP-1", "keep the decision", None)?;
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a veto can be found after the fact",
                 Some("open a review and read why".to_string()),
@@ -380,7 +380,7 @@ async fn the_spec_can_be_written_from_the_page() {
         .load()
         .unwrap()
         .unwrap();
-    assert_eq!(tree.experiments[0].spec.as_deref(), Some("strategy/specs/EXP-1.md"));
+    assert_eq!(tree.slices[0].spec.as_deref(), Some("strategy/specs/EXP-1.md"));
 }
 
 /// The run form starts the loop: the route reaches the spawn, and the command
@@ -445,7 +445,7 @@ async fn the_browser_can_move_a_slice_up_the_ladder() {
                 facty_model::ost::OpportunityStatus::Supported,
             )?;
             tree.add_solution("OPP-1", "keep the decision", None)?;
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a verdict can be found again",
                 None,
@@ -464,18 +464,23 @@ async fn the_browser_can_move_a_slice_up_the_ladder() {
         .create();
 
     let page = app.get("/strategy/slices/EXP-1").await;
-    page.assert_ok().assert_see("How far it has gone").assert_see("Spike");
+    page.assert_ok()
+        .assert_see("How far it has gone")
+        .assert_see("Spike")
+        // The page shows the signal read-out, so the button that changes it is
+        // on the page rather than only on the tree.
+        .assert_see("Read the signal now");
 
     app.post("/strategy/slices/EXP-1/stage")
-        .form(serde_json::json!({ "experiment": "EXP-1", "stage": "proof-of-concept" }))
+        .form(serde_json::json!({ "slice": "EXP-1", "stage": "proof-of-concept" }))
         .await
-        .assert_redirect();
+        .assert_redirect_to("/strategy/slices/EXP-1");
 
     let tree = facty_store::strategy::StrategyStore::open(&dir)
         .load()
         .expect("load")
         .expect("a tree");
-    assert_eq!(tree.experiments[0].stage, facty_model::ost::Stage::ProofOfConcept);
+    assert_eq!(tree.slices[0].stage, facty_model::ost::Stage::ProofOfConcept);
     assert_eq!(tree.stage(), Some(facty_model::ost::Stage::ProofOfConcept));
 
     // And the page reads the new rung back in the words a person reads.
@@ -498,7 +503,7 @@ async fn an_unknown_rung_leaves_the_slice_where_it_was() {
                 facty_model::ost::OpportunityStatus::Supported,
             )?;
             tree.add_solution("OPP-1", "keep the decision", None)?;
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a verdict can be found again",
                 None,
@@ -517,7 +522,7 @@ async fn an_unknown_rung_leaves_the_slice_where_it_was() {
         .with_env("FACTY_ROOT", dir.to_str().unwrap())
         .create();
     app.post("/strategy/slices/EXP-1/stage")
-        .form(serde_json::json!({ "experiment": "EXP-1", "stage": "production" }))
+        .form(serde_json::json!({ "slice": "EXP-1", "stage": "production" }))
         .await
         .assert_redirect();
 
@@ -629,4 +634,112 @@ async fn a_statement_emptied_out_is_refused_and_the_tree_keeps_its_words() {
 
     let after = std::fs::read_to_string(facty_store::strategy::StrategyStore::open(&dir).path()).expect("read");
     assert_eq!(before, after, "a refused correction leaves the tree as it was");
+}
+
+/// A slice's own buttons answer on the slice's page. Sending them to the tree
+/// leaves the person who pressed one on a screen the message is not about —
+/// which is what the page did before this test existed.
+#[tokio::test]
+async fn the_slice_pages_own_buttons_answer_on_the_slice_page() {
+    let dir = scratch("slice-returns");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the verdict is invisible",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", None)?;
+            tree.add_slice(
+                "SOL-1",
+                "a verdict can be found again",
+                Some("a maintainer opens it".into()),
+                facty_model::ost::PassSignal {
+                    measure: "verdicts found again".into(),
+                    threshold: facty_model::ost::Threshold::AtLeast(1.0),
+                    source: "json:report.json#/found".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed a slice");
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.post("/strategy/slices/EXP-1/turn")
+        .form(serde_json::json!({ "slice": "EXP-1" }))
+        .await
+        .assert_redirect_to("/strategy/slices/EXP-1");
+
+    app.post("/strategy/slices/EXP-1/spec")
+        .await
+        .assert_redirect_to("/strategy/slices/EXP-1");
+
+    // The same endpoint serves the tree, where the answer belongs on the tree.
+    app.post("/strategy/evaluate")
+        .form(serde_json::json!({ "slice": "EXP-1" }))
+        .await
+        .assert_redirect_to("/strategy");
+
+    app.post("/strategy/evaluate")
+        .form(serde_json::json!({ "slice": "EXP-1", "back": "slice" }))
+        .await
+        .assert_redirect_to("/strategy/slices/EXP-1");
+}
+
+/// A spec is derived, so it goes stale when the tree or the ontology moves. The
+/// page that shows one offers to derive it again, next to the text it would
+/// replace — otherwise the only way to refresh it is the CLI.
+#[tokio::test]
+async fn a_slice_with_a_spec_offers_to_derive_it_again() {
+    let dir = scratch("spec-again");
+    facty_store::strategy::StrategyStore::open(&dir)
+        .edit(|tree| {
+            tree.set_goal("the maintainer trusts the merge", None, None)?;
+            tree.add_opportunity(
+                "the verdict is invisible",
+                None,
+                facty_model::ost::OpportunityStatus::Supported,
+            )?;
+            tree.add_solution("OPP-1", "keep the decision", None)?;
+            tree.add_slice(
+                "SOL-1",
+                "a verdict can be found again",
+                Some("a maintainer opens it".into()),
+                facty_model::ost::PassSignal {
+                    measure: "verdicts found again".into(),
+                    threshold: facty_model::ost::Threshold::AtLeast(1.0),
+                    source: "json:report.json#/found".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .expect("seed a slice");
+    // The derivation reads the ontology, so the checkout needs one to derive into.
+    std::fs::create_dir_all(dir.join(".facty")).unwrap();
+    std::fs::write(
+        dir.join(".facty/ontology.json"),
+        r#"{"repo":"t","source":{"path_pattern":"crates/**","language":"rust"},
+            "tests":{"path_pattern":"crates/**/tests/**","framework":"cargo test",
+            "assertion_tokens":["assert!"]},"config":{"path_patterns":["*.md"]},"other":[]}"#,
+    )
+    .unwrap();
+
+    let app = app::testing::configure()
+        .with_env("FACTY_ROOT", dir.to_str().unwrap())
+        .create();
+
+    app.get("/strategy/slices/EXP-1")
+        .await
+        .assert_see("Write the spec")
+        .assert_dont_see("Derive it again");
+
+    app.post("/strategy/slices/EXP-1/spec")
+        .await
+        .assert_redirect_to("/strategy/slices/EXP-1");
+
+    app.get("/strategy/slices/EXP-1").await.assert_see("Derive it again");
 }

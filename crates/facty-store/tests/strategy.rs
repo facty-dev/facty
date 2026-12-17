@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use facty_model::ost::{
-    Evidence, EvidenceKind, Experiment, ExperimentStatus, Goal, GoalStatus, Opportunity,
-    OpportunityStatus, OstTree, PassSignal, Solution, SolutionStatus, Threshold,
+    Evidence, EvidenceKind, Goal, GoalStatus, Opportunity, OpportunityStatus, OstTree, PassSignal,
+    Slice, SliceStatus, Solution, SolutionStatus, Threshold,
 };
 use facty_store::StoreError;
 use facty_store::strategy::StrategyStore;
@@ -21,8 +21,8 @@ fn tree() -> OstTree {
     OstTree {
         goal: Goal {
             id: "GOAL-1".into(),
-            statement: "every merge names the experiment it serves".into(),
-            measure: Some("share of merges with an experiment".into()),
+            statement: "every merge names the slice it serves".into(),
+            measure: Some("share of merges with an slice".into()),
             horizon: Some("2027-Q1".into()),
             status: GoalStatus::Active,
             evidence: vec![Evidence {
@@ -47,16 +47,16 @@ fn tree() -> OstTree {
         solutions: vec![Solution {
             id: "SOL-1".into(),
             opportunity: "OPP-1".into(),
-            statement: "carry the experiment on the decision record".into(),
-            bet: Some("a decision that names its experiment is reviewable later".into()),
+            statement: "carry the slice on the decision record".into(),
+            bet: Some("a decision that names its slice is reviewable later".into()),
             status: SolutionStatus::Testing,
             evidence: Vec::new(),
         }],
-        experiments: vec![Experiment {
+        slices: vec![Slice {
             id: "EXP-1".into(),
             solution: "SOL-1".into(),
             statement: "two runs over the same tree agree".into(),
-            journey: Some("open a review, see which experiment it serves".into()),
+            journey: Some("open a review, see which slice it serves".into()),
             pass_signal: PassSignal {
                 measure: "replay divergence".into(),
                 threshold: Threshold::AtMost(0.0),
@@ -65,7 +65,7 @@ fn tree() -> OstTree {
             stage: facty_model::ost::Stage::Spike,
             mode: facty_model::ost::Mode::Diverge,
             spec: None,
-            status: ExperimentStatus::Planned,
+            status: SliceStatus::Planned,
             outcome: None,
             evidence: Vec::new(),
         }],
@@ -95,6 +95,7 @@ fn a_written_tree_reads_back_as_the_document_it_was() {
 
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"@type\": \"OpportunitySolutionTree\""));
+    // The tag is the artifact's published spelling, so it stays `Experiment`.
     assert!(text.contains("\"@type\": \"Experiment\""));
     assert!(
         text.ends_with('\n'),

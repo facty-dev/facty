@@ -36,6 +36,49 @@ pub struct Draft {
     pub judged: Judged,
 }
 
+/// A question that was asked and could not be answered.
+///
+/// A live ask runs on the queue, off the request, so its failure would land
+/// nowhere a person looks. It is kept beside the draft it did not become, and
+/// the page reads it back: a button that spends a call owes an answer either way.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Failed {
+    /// When it was tried.
+    pub at: String,
+    /// What went wrong, in the words the client gave.
+    pub reason: String,
+}
+
+/// Where a solution's failed question lives: beside its draft.
+pub fn failed_path(root: &Path, solution: &str) -> PathBuf {
+    root.join(".facty/proposals").join(format!("{solution}.error.json"))
+}
+
+/// Keep `reason` as the last thing this solution's question hit.
+pub fn write_failure(root: &Path, solution: &str, reason: &str) -> Result<(), String> {
+    let path = failed_path(root, solution);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let failed = Failed {
+        at: jiff::Timestamp::now().to_string(),
+        reason: reason.to_string(),
+    };
+    let json = serde_json::to_string_pretty(&failed).map_err(|e| e.to_string())?;
+    std::fs::write(&path, format!("{json}\n")).map_err(|e| e.to_string())
+}
+
+/// The last failure, if the last thing that happened was one.
+pub fn read_failure(root: &Path, solution: &str) -> Option<Failed> {
+    let text = std::fs::read_to_string(failed_path(root, solution)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Forget a failure, so a stale one does not outlive the question that replaces it.
+pub fn clear_failure(root: &Path, solution: &str) {
+    let _ = std::fs::remove_file(failed_path(root, solution));
+}
+
 /// Where a bet's draft lives. Beside the cache, which is machine-local state
 /// like a draft is: `.facty/` is not committed, and a draft that were would read
 /// as a decision somebody made.
@@ -60,6 +103,8 @@ pub fn ask(root: &Path, solution: &str, live: bool) -> Result<Draft, String> {
     // terminal's.
     cache.op = "dashboard_propose_slices".into();
     let judged = slices::ask(&cache, &tree, solution).map_err(|error| error.to_string())?;
+    // An answer replaces whatever the last attempt failed at.
+    clear_failure(root, solution);
     let draft = Draft {
         at: jiff::Timestamp::now().to_string(),
         model: cache.model.clone(),

@@ -29,10 +29,10 @@
     <div>
         <dt>The slice it serves</dt>
         <dd>
-            {% if row.experiment %}
-                <a class="cite-link" href="/strategy/slices/{{ row.experiment }}">{{ experiment_statement or row.experiment }}</a>
+            {% if row.slice %}
+                <a class="cite-link" href="/strategy/slices/{{ row.slice }}">{{ experiment_statement or row.slice }}</a>
                 {% if experiment_statement %}
-                    <span class="mono muted">{{ row.experiment }}</span>
+                    <span class="mono muted">{{ row.slice }}</span>
                 {% endif %}
             {% else %}
                 <span class="muted">Nobody has claimed one</span>

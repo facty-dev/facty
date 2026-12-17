@@ -24,7 +24,7 @@ pub struct JudgementRun {
     pub number: i64,
     pub head: Option<String>,
     /// The slice this change was meant to move, when the tree says.
-    pub experiment: Option<String>,
+    pub slice: Option<String>,
     pub verdict: String,
     pub summary: String,
     /// Model calls this decision consumed. A replayed verdict paid for none.

@@ -337,7 +337,22 @@ fn run_serve(serve: Serve) -> Result<(), String> {
         }
         Serve::Migrate => in_serve(&["run", "--quiet", "--", "migrate"]),
         Serve::Test => in_serve(&["test"]),
-        Serve::Run => in_serve(&["run"]),
+        // The dashboard and the queue worker it dispatches to. Without the
+        // worker, a button that asks for a model's draft ("Ask for slices")
+        // queues a job that nothing ever runs, and the page waits for a draft
+        // that cannot arrive.
+        Serve::Run => {
+            let dir = root().join(SERVE);
+            let mut worker = Command::new("cargo")
+                .args(["run", "--quiet", "--", "queue:work"])
+                .current_dir(&dir)
+                .spawn()
+                .map_err(|e| format!("start the queue worker: {e}"))?;
+            let served = sh_in(&dir, "cargo", &["run"]);
+            let _ = worker.kill();
+            let _ = worker.wait();
+            served
+        }
         Serve::Sync => in_serve(&["run", "--quiet", "--", "facty:sync"]),
         Serve::Seed => in_serve(&["run", "--quiet", "--", "db:seed"]),
         Serve::Stop => {

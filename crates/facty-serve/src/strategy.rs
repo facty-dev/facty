@@ -14,8 +14,8 @@
 use std::path::Path;
 
 use facty_model::ost::{
-    Evidence, EvidenceKind, Experiment, ExperimentStatus, Goal, GoalStatus, Opportunity, OpportunityStatus, OstTree,
-    Solution, SolutionStatus, Stage,
+    Evidence, EvidenceKind, Goal, GoalStatus, Opportunity, OpportunityStatus, OstTree, Slice, SliceStatus, Solution,
+    SolutionStatus, Stage,
 };
 use facty_store::review::{ReviewRecord, ReviewStore};
 use facty_store::strategy::StrategyStore;
@@ -67,7 +67,7 @@ pub struct Counts {
     /// Opportunities with no evidence at all. The number worth moving.
     pub unproven: usize,
     pub solutions: usize,
-    pub experiments: usize,
+    pub slices: usize,
     pub missed: usize,
 }
 
@@ -104,17 +104,27 @@ pub struct SolutionView {
     pub status: String,
     pub tone: &'static str,
     pub evidence: Vec<EvidenceView>,
-    pub experiments: Vec<ExperimentView>,
-    /// How many of this bet's slices sit on each rung, spike first, including
+    pub slices: Vec<SliceView>,
+    /// How many of this solution's slices sit on each rung, spike first, including
     /// the empty ones: a rail with gaps is how a person sees what was tried.
     pub stages: Vec<StageCount>,
-    /// The rung the bet sits on — the lowest one any of its slices reached, the
+    /// The rung the solution sits on — the lowest one any of its slices reached, the
     /// same rule the product's own rung follows. Absent when it has no slices.
     pub reached: Option<String>,
-    /// The last answer the model gave at this bet, when somebody asked. A draft,
+    /// The last answer the model gave at this solution, when somebody asked. A draft,
     /// not a node: accepting one is a separate act, and until then it is not in
     /// the tree.
     pub proposal: Option<ProposalView>,
+    /// What the last question at this solution hit, when it did not answer.
+    pub failed: Option<FailedView>,
+}
+
+/// A question that did not answer, as the page reads it.
+#[derive(Serialize, Clone)]
+pub struct FailedView {
+    /// When it was tried, in the page's own words.
+    pub when: String,
+    pub reason: String,
 }
 
 /// A draft on the page: what the model said, and what the tree made of it.
@@ -141,7 +151,7 @@ impl From<crate::proposals::Draft> for ProposalView {
 }
 
 #[derive(Serialize, Clone)]
-pub struct ExperimentView {
+pub struct SliceView {
     pub id: String,
     pub statement: String,
     pub journey: Option<String>,
@@ -162,7 +172,7 @@ pub struct ExperimentView {
     pub source: String,
     pub spec: Option<String>,
     pub measured: Option<String>,
-    /// The pull requests that named this experiment. Empty means nobody has
+    /// The pull requests that named this slice. Empty means nobody has
     /// claimed this slice yet, which is worth seeing.
     pub served_by: Vec<ServedBy>,
     /// The most recent attempt to build it. Absent means nobody has tried.
@@ -318,12 +328,8 @@ fn view(tree: &OstTree, reviews: &ReviewStore, root: &Path) -> Strategy {
         opportunities: tree.opportunities.len(),
         unproven: tree.opportunities.iter().filter(|o| o.unproven()).count(),
         solutions: tree.solutions.len(),
-        experiments: tree.experiments.len(),
-        missed: tree
-            .experiments
-            .iter()
-            .filter(|e| e.status == ExperimentStatus::Missed)
-            .count(),
+        slices: tree.slices.len(),
+        missed: tree.slices.iter().filter(|e| e.status == SliceStatus::Missed).count(),
     };
 
     let choices = tree
@@ -431,8 +437,8 @@ fn solution_view(
     runs: &[facty_store::run::RunRecord],
     root: &Path,
 ) -> SolutionView {
-    let experiments: Vec<&Experiment> = tree.experiments_for(&solution.id).collect();
-    let (stages, reached) = ladder(&experiments);
+    let slices: Vec<&Slice> = tree.slices_for(&solution.id).collect();
+    let (stages, reached) = ladder(&slices);
     SolutionView {
         id: solution.id.clone(),
         statement: solution.statement.clone(),
@@ -444,95 +450,93 @@ fn solution_view(
             SolutionStatus::Abandoned => "mute",
         },
         evidence: evidence_views(&solution.evidence, reviews),
-        experiments: experiments
+        slices: slices
             .iter()
-            .map(|experiment| experiment_view(experiment, reviews, records, runs))
+            .map(|slice| slice_view(slice, reviews, records, runs))
             .collect(),
         stages,
         reached,
         proposal: crate::proposals::read(root, &solution.id).map(ProposalView::from),
+        failed: crate::proposals::read_failure(root, &solution.id).map(|failed| FailedView {
+            when: when(&failed.at),
+            reason: failed.reason,
+        }),
     }
 }
 
 /// The four rungs, with how many slices sit on each, and the lowest one reached.
 ///
-/// Empty rungs are kept because the gaps are the information: a bet with three
-/// spikes and nothing above them reads differently from a bet with one slice at
+/// Empty rungs are kept because the gaps are the information: a solution with three
+/// spikes and nothing above them reads differently from a solution with one slice at
 /// a proof of concept.
-fn ladder(experiments: &[&Experiment]) -> (Vec<StageCount>, Option<String>) {
+fn ladder(slices: &[&Slice]) -> (Vec<StageCount>, Option<String>) {
     let rungs = [Stage::Spike, Stage::ProofOfPrinciple, Stage::ProofOfConcept, Stage::Mvp];
     let stages = rungs
         .iter()
         .map(|rung| StageCount {
             wording: rung.wording().to_string(),
-            count: experiments
-                .iter()
-                .filter(|experiment| experiment.stage == *rung)
-                .count(),
+            count: slices.iter().filter(|slice| slice.stage == *rung).count(),
         })
         .collect();
     let reached = rungs
         .iter()
-        .find(|rung| experiments.iter().any(|experiment| experiment.stage == **rung))
+        .find(|rung| slices.iter().any(|slice| slice.stage == **rung))
         .map(|rung| rung.wording().to_string());
     (stages, reached)
 }
 
-fn experiment_view(
-    experiment: &Experiment,
+fn slice_view(
+    slice: &Slice,
     reviews: &ReviewStore,
     records: &[ReviewRecord],
     runs: &[facty_store::run::RunRecord],
-) -> ExperimentView {
-    ExperimentView {
-        id: experiment.id.clone(),
-        statement: experiment.statement.clone(),
-        journey: experiment.journey.clone(),
-        status: experiment.status.as_str().to_string(),
-        stage: experiment.stage.wording().to_string(),
-        stage_word: experiment.stage.as_str().to_string(),
-        mode: experiment.mode.wording().to_string(),
-        mode_next: experiment.mode.other().wording().to_string(),
-        tone: match experiment.status {
-            ExperimentStatus::Met => "ok",
-            ExperimentStatus::Missed => "bad",
-            ExperimentStatus::Running | ExperimentStatus::Inconclusive => "warn",
-            ExperimentStatus::Planned => "mute",
+) -> SliceView {
+    SliceView {
+        id: slice.id.clone(),
+        statement: slice.statement.clone(),
+        journey: slice.journey.clone(),
+        status: slice.status.as_str().to_string(),
+        stage: slice.stage.wording().to_string(),
+        stage_word: slice.stage.as_str().to_string(),
+        mode: slice.mode.wording().to_string(),
+        mode_next: slice.mode.other().wording().to_string(),
+        tone: match slice.status {
+            SliceStatus::Met => "ok",
+            SliceStatus::Missed => "bad",
+            SliceStatus::Running | SliceStatus::Inconclusive => "warn",
+            SliceStatus::Planned => "mute",
         },
         signal: format!(
             "{} {}",
-            experiment.pass_signal.threshold.wording(),
-            experiment.pass_signal.measure
+            slice.pass_signal.threshold.wording(),
+            slice.pass_signal.measure
         ),
-        source: experiment.pass_signal.source.clone(),
-        spec: experiment.spec.clone(),
-        served_by: served_by(experiment, records),
-        last_run: runs
-            .iter()
-            .find(|run| run.experiment == experiment.id)
-            .map(|run| RunView {
-                outcome: run.outcome(),
-                tone: match (run.green, run.stalled) {
-                    (true, _) => "ok",
-                    (false, true) => "warn",
-                    (false, false) => "bad",
-                },
-                attempts: run.attempts,
-                branch: run.branch.clone(),
-                committed: run.short_commit().map(str::to_string),
-                at: run.at.clone(),
-                tail: run.last_output.iter().rev().take(6).rev().cloned().collect(),
-            }),
-        measured: experiment.outcome.as_ref().map(|outcome| outcome.measured.clone()),
-        evidence: evidence_views(&experiment.evidence, reviews),
+        source: slice.pass_signal.source.clone(),
+        spec: slice.spec.clone(),
+        served_by: served_by(slice, records),
+        last_run: runs.iter().find(|run| run.slice == slice.id).map(|run| RunView {
+            outcome: run.outcome(),
+            tone: match (run.green, run.stalled) {
+                (true, _) => "ok",
+                (false, true) => "warn",
+                (false, false) => "bad",
+            },
+            attempts: run.attempts,
+            branch: run.branch.clone(),
+            committed: run.short_commit().map(str::to_string),
+            at: run.at.clone(),
+            tail: run.last_output.iter().rev().take(6).rev().cloned().collect(),
+        }),
+        measured: slice.outcome.as_ref().map(|outcome| outcome.measured.clone()),
+        evidence: evidence_views(&slice.evidence, reviews),
     }
 }
 
-/// The reviews that named this experiment, newest pull request first.
-fn served_by(experiment: &Experiment, records: &[ReviewRecord]) -> Vec<ServedBy> {
+/// The reviews that named this slice, newest pull request first.
+fn served_by(slice: &Slice, records: &[ReviewRecord]) -> Vec<ServedBy> {
     let mut serving: Vec<ServedBy> = records
         .iter()
-        .filter(|record| record.experiment.as_deref() == Some(experiment.id.as_str()))
+        .filter(|record| record.slice.as_deref() == Some(slice.id.as_str()))
         .map(|record| ServedBy {
             repo: record.repo.clone(),
             number: record.number,
@@ -597,7 +601,7 @@ mod tests {
         OstTree {
             goal: Goal {
                 id: "GOAL-1".into(),
-                statement: "every merge names its experiment".into(),
+                statement: "every merge names its slice".into(),
                 measure: Some("share of merges".into()),
                 horizon: None,
                 status: GoalStatus::Active,
@@ -632,7 +636,7 @@ mod tests {
                 status: SolutionStatus::Testing,
                 evidence: Vec::new(),
             }],
-            experiments: vec![Experiment {
+            slices: vec![Slice {
                 id: "EXP-1".into(),
                 solution: "SOL-1".into(),
                 statement: "a veto is visible after the fact".into(),
@@ -645,7 +649,7 @@ mod tests {
                 stage: Stage::ProofOfConcept,
                 mode: facty_model::ost::Mode::Converge,
                 spec: None,
-                status: ExperimentStatus::Missed,
+                status: SliceStatus::Missed,
                 outcome: None,
                 evidence: Vec::new(),
             }],
@@ -691,14 +695,14 @@ mod tests {
         StrategyStore::open(&dir).save(&tree()).unwrap();
         let page = page(&dir);
 
-        let experiment = &page.opportunities[0].solutions[0].experiments[0];
-        assert_eq!(experiment.status, "missed");
-        assert_eq!(experiment.tone, "bad");
+        let slice = &page.opportunities[0].solutions[0].slices[0];
+        assert_eq!(slice.status, "missed");
+        assert_eq!(slice.tone, "bad");
         assert_eq!(page.counts.missed, 1);
         assert!(
-            experiment.signal.starts_with("at most 0"),
+            slice.signal.starts_with("at most 0"),
             "the signal is stated as a readable threshold: {}",
-            experiment.signal
+            slice.signal
         );
     }
 
@@ -711,10 +715,10 @@ mod tests {
         StrategyStore::open(&dir).save(&tree).unwrap();
 
         let page = page(&dir);
-        let experiment = &page.opportunities[0].solutions[0].experiments[0];
-        assert_eq!(experiment.status, "met");
+        let slice = &page.opportunities[0].solutions[0].slices[0];
+        assert_eq!(slice.status, "met");
         assert_eq!(
-            experiment.measured.as_deref(),
+            slice.measured.as_deref(),
             Some("0"),
             "the page shows what the signal read, not only whether it passed"
         );
@@ -726,7 +730,7 @@ mod tests {
         StrategyStore::open(&dir).save(&tree()).unwrap();
         facty_store::run::RunStore::open(&dir)
             .save(&facty_store::run::RunRecord {
-                experiment: "EXP-1".into(),
+                slice: "EXP-1".into(),
                 branch: "facty/EXP-1".into(),
                 worktree: "/tmp/wt".into(),
                 attempts: 2,
@@ -739,7 +743,7 @@ mod tests {
             .unwrap();
 
         let page = page(&dir);
-        let run = page.opportunities[0].solutions[0].experiments[0]
+        let run = page.opportunities[0].solutions[0].slices[0]
             .last_run
             .as_ref()
             .expect("a run is shown");
@@ -755,7 +759,7 @@ mod tests {
         StrategyStore::open(&dir).save(&tree()).unwrap();
 
         let page = page(&dir);
-        assert!(page.opportunities[0].solutions[0].experiments[0].last_run.is_none());
+        assert!(page.opportunities[0].solutions[0].slices[0].last_run.is_none());
     }
 
     #[test]
@@ -793,7 +797,7 @@ mod tests {
                     repo: "facty-dev/facty".into(),
                     number: 42,
                     head: None,
-                    experiment: Some("EXP-1".into()),
+                    slice: Some("EXP-1".into()),
                     at: "2026-12-11T09:14:07Z".into(),
                     decision,
                 },
@@ -872,12 +876,12 @@ mod tests {
         );
     }
 
-    /// A bet carries its own rung ladder, and the gaps are kept.
+    /// A solution carries its own rung ladder, and the gaps are kept.
     #[test]
     fn a_bet_shows_how_many_slices_sit_on_each_rung() {
         let dir = root("ladder");
         let mut tree = tree();
-        tree.experiments.push(facty_model::ost::Experiment {
+        tree.slices.push(facty_model::ost::Slice {
             id: "EXP-2".into(),
             solution: "SOL-1".into(),
             statement: "the flat view scans".into(),
@@ -890,7 +894,7 @@ mod tests {
             stage: Stage::Spike,
             mode: facty_model::ost::Mode::Diverge,
             spec: None,
-            status: ExperimentStatus::Running,
+            status: SliceStatus::Running,
             outcome: None,
             evidence: Vec::new(),
         });
@@ -904,7 +908,7 @@ mod tests {
         assert_eq!(
             solution.reached.as_deref(),
             Some("Spike"),
-            "the bet sits on the lowest rung any of its slices reached"
+            "the solution sits on the lowest rung any of its slices reached"
         );
     }
 
@@ -914,7 +918,7 @@ mod tests {
     fn a_slice_shows_the_evidence_attached_to_it() {
         let dir = root("slice-evidence");
         let mut tree = tree();
-        tree.experiments[0].evidence = vec![Evidence {
+        tree.slices[0].evidence = vec![Evidence {
             kind: EvidenceKind::Document,
             reference: "docs/discovery/ost.md".into(),
             note: None,
@@ -923,7 +927,7 @@ mod tests {
         StrategyStore::open(&dir).save(&tree).unwrap();
 
         let page = page(&dir);
-        let evidence = &page.opportunities[0].solutions[0].experiments[0].evidence;
+        let evidence = &page.opportunities[0].solutions[0].slices[0].evidence;
 
         assert_eq!(evidence.len(), 1);
         assert_eq!(evidence[0].reference, "docs/discovery/ost.md");
@@ -945,7 +949,7 @@ pub struct SlicePage {
     pub problem: Option<String>,
     pub id: String,
     /// The slice as the tree shows it.
-    pub experiment: Option<ExperimentView>,
+    pub slice: Option<SliceView>,
     /// The problem it serves, as the person who has it described it.
     pub serves: Option<String>,
     pub serves_id: String,
@@ -1001,7 +1005,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         present: false,
         problem: None,
         id: id.to_string(),
-        experiment: None,
+        slice: None,
         serves: None,
         serves_id: String::new(),
         solution: None,
@@ -1036,22 +1040,22 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
             return page;
         }
     };
-    let Some(experiment) = tree.experiments.iter().find(|e| e.id == id) else {
+    let Some(slice) = tree.slices.iter().find(|e| e.id == id) else {
         page.problem = Some(format!("{id} is not a slice in this tree"));
         return page;
     };
-    page.stages = stage_options(experiment.stage);
+    page.stages = stage_options(slice.stage);
 
     let reviews = ReviewStore::open(root);
     let records = reviews.list().unwrap_or_default();
     let runs = facty_store::run::RunStore::open(root).list().unwrap_or_default();
 
     page.present = true;
-    page.experiment = Some(experiment_view(experiment, &reviews, &records, &runs));
-    page.runs = runs.iter().filter(|run| run.experiment == id).map(run_view).collect();
-    page.reviews = served_by(experiment, &records);
+    page.slice = Some(slice_view(slice, &reviews, &records, &runs));
+    page.runs = runs.iter().filter(|run| run.slice == id).map(run_view).collect();
+    page.reviews = served_by(slice, &records);
 
-    if let Some(solution) = tree.solutions.iter().find(|s| s.id == experiment.solution) {
+    if let Some(solution) = tree.solutions.iter().find(|s| s.id == slice.solution) {
         page.solution = Some(solution.statement.clone());
         page.solution_id = solution.id.clone();
         if let Some(problem) = tree.opportunities.iter().find(|o| o.id == solution.opportunity) {
@@ -1060,21 +1064,21 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         }
     }
 
-    if let Some(path) = &experiment.spec {
+    if let Some(path) = &slice.spec {
         page.spec_path = Some(path.clone());
         page.spec = std::fs::read_to_string(root.join(path)).ok();
     }
 
-    let reading = facty_store::signal::read(root, id, &experiment.pass_signal.source);
+    let reading = facty_store::signal::read(root, id, &slice.pass_signal.source);
     page.signal = SignalView {
-        measure: experiment.pass_signal.measure.clone(),
-        threshold: experiment.pass_signal.threshold.wording(),
-        source: experiment.pass_signal.source.clone(),
+        measure: slice.pass_signal.measure.clone(),
+        threshold: slice.pass_signal.threshold.wording(),
+        source: slice.pass_signal.source.clone(),
         reading: reading.detail,
         passing: reading
             .measured
             .as_deref()
-            .map(|value| experiment.pass_signal.threshold.passes(value)),
+            .map(|value| slice.pass_signal.threshold.passes(value)),
     };
 
     // A worktree outlives the run that made it, so its existence alone would
@@ -1084,7 +1088,7 @@ pub fn slice(root: &Path, id: &str) -> SlicePage {
         page.log = Some(format!("{}/{id}.log", facty_store::run::RUNS));
         page.running = page.runs.is_empty();
     }
-    page.next = next_steps(&page, experiment);
+    page.next = next_steps(&page, slice);
     page
 }
 
@@ -1123,8 +1127,8 @@ fn run_view(run: &facty_store::run::RunRecord) -> RunView {
 ///
 /// One step at a time, and each one names the command that takes it: a slice
 /// that lists four things to do is a slice somebody will not start.
-fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
-    let id = &experiment.id;
+fn next_steps(page: &SlicePage, slice: &Slice) -> Vec<NextStep> {
+    let id = &slice.id;
     let command = |what: &str, command: String| NextStep {
         what: what.to_string(),
         command,
@@ -1180,7 +1184,7 @@ fn next_steps(page: &SlicePage, experiment: &Experiment) -> Vec<NextStep> {
     if page.signal.passing.is_none() {
         return vec![command(
             "Read the pass signal: it decides whether the slice moved anything",
-            format!("./facty strategy experiment-evaluate {id}"),
+            format!("./facty strategy slice-evaluate {id}"),
         )];
     }
 
@@ -1205,7 +1209,7 @@ mod slice_tests {
                 tree.set_goal("the maintainer trusts the merge", None, None)?;
                 tree.add_opportunity("claims without evidence", None, OpportunityStatus::Supported)?;
                 tree.add_solution("OPP-1", "keep the decision", Some("it will be read".into()))?;
-                tree.add_experiment(
+                tree.add_slice(
                     "SOL-1",
                     "a veto can be found after the fact",
                     Some("open a review and read why".to_string()),
@@ -1223,7 +1227,7 @@ mod slice_tests {
     fn run(root: &Path, green: bool) {
         facty_store::run::RunStore::open(root)
             .save(&facty_store::run::RunRecord {
-                experiment: "EXP-1".into(),
+                slice: "EXP-1".into(),
                 branch: "facty/EXP-1".into(),
                 worktree: "/tmp/wt".into(),
                 attempts: 2,
@@ -1259,7 +1263,7 @@ mod slice_tests {
         std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
         StrategyStore::open(&dir)
             .edit(|tree| {
-                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                tree.slices[0].spec = Some("strategy/specs/EXP-1.md".into());
                 Ok(())
             })
             .unwrap();
@@ -1278,7 +1282,7 @@ mod slice_tests {
         std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
         StrategyStore::open(&dir)
             .edit(|tree| {
-                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                tree.slices[0].spec = Some("strategy/specs/EXP-1.md".into());
                 Ok(())
             })
             .unwrap();
@@ -1304,7 +1308,7 @@ mod slice_tests {
         std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
         StrategyStore::open(&dir)
             .edit(|tree| {
-                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                tree.slices[0].spec = Some("strategy/specs/EXP-1.md".into());
                 Ok(())
             })
             .unwrap();
@@ -1323,7 +1327,7 @@ mod slice_tests {
         std::fs::write(dir.join("strategy/specs/EXP-1.md"), "# EXP-1\n").unwrap();
         StrategyStore::open(&dir)
             .edit(|tree| {
-                tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+                tree.slices[0].spec = Some("strategy/specs/EXP-1.md".into());
                 Ok(())
             })
             .unwrap();
@@ -1334,7 +1338,7 @@ mod slice_tests {
                     repo: "facty-dev/facty".into(),
                     number: 7,
                     head: None,
-                    experiment: Some("EXP-1".into()),
+                    slice: Some("EXP-1".into()),
                     at: "2026-12-11T10:00:00Z".into(),
                     decision: facty_gate::Decision {
                         verdict: "blocked".into(),

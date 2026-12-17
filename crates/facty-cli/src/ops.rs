@@ -93,7 +93,7 @@ pub const OPS: &[Op] = &[
         name: "ost_tree",
         cli: &["strategy", "tree"],
         summary: "The project's intent tree: the outcome it serves, the problems in the way, the \
-                  bets, and the slices that test them. A problem with no evidence attached reads \
+                  solutions, and the slices that test them. A problem with no evidence attached reads \
                   as unproven. Read-only.",
         params: &[
             Param {
@@ -171,7 +171,7 @@ pub const OPS: &[Op] = &[
     Op {
         name: "ost_solution_create",
         cli: &["strategy", "solution-create"],
-        summary: "Propose a bet against a problem. A model may propose one because the bet is \
+        summary: "Propose a solution against a problem. A model may propose one because the solution is \
                   falsifiable: the pass signal decides, not the proposal.",
         params: &[
             Param {
@@ -197,15 +197,15 @@ pub const OPS: &[Op] = &[
         run: ost_solution_create,
     },
     Op {
-        name: "ost_experiment_create",
-        cli: &["strategy", "experiment-create"],
-        summary: "State an experiment: a hypothesis, and a signal naming a measure, a threshold \
+        name: "ost_slice_create",
+        cli: &["strategy", "slice-create"],
+        summary: "State an slice: a hypothesis, and a signal naming a measure, a threshold \
                   and the committed artifact that carries the value. Pass or fail is decided by \
                   reading that artifact.",
         params: &[
             Param {
                 name: "solution",
-                description: "The id of the bet this tests",
+                description: "The id of the solution this tests",
                 required: true,
                 kind: "string",
             },
@@ -241,7 +241,7 @@ pub const OPS: &[Op] = &[
             },
         ],
         mcp: true,
-        run: ost_experiment_create,
+        run: ost_slice_create,
     },
     Op {
         name: "ost_evidence_attach",
@@ -288,8 +288,8 @@ pub const OPS: &[Op] = &[
                   callable by a model, because it spends a budget and writes code.",
         params: &[
             Param {
-                name: "experiment",
-                description: "The experiment id, as in EXP-1",
+                name: "slice",
+                description: "The slice id, as in EXP-1",
                 required: true,
                 kind: "string",
             },
@@ -331,15 +331,15 @@ pub const OPS: &[Op] = &[
         name: "ost_slice",
         cli: &["strategy", "slice"],
         summary: "Why one slice exists, as JSON: the outcome it serves, the problems \
-                  between it and the slice, the bet, the happy path, the pass signal and \
+                  between it and the slice, the solution, the happy path, the pass signal and \
                   where its value is read, the evidence attached, the stage and mode it \
                   has reached, the runs that tried it and the pull requests that served \
                   it. Read it before deciding a change is out of scope; nothing here \
                   judges, and a closed or refused answer is still the tree's answer.",
         params: &[
             Param {
-                name: "experiment",
-                description: "The experiment id, as in EXP-1",
+                name: "slice",
+                description: "The slice id, as in EXP-1",
                 required: true,
                 kind: "string",
             },
@@ -356,14 +356,14 @@ pub const OPS: &[Op] = &[
     Op {
         name: "ost_spec_derive",
         cli: &["strategy", "spec"],
-        summary: "Derive the code spec for a slice: the problem it serves, the bet, the happy \
+        summary: "Derive the code spec for a slice: the problem it serves, the solution, the happy \
                   path a person walks, what passes, and what a well-formed change to this \
                   repository looks like — read from its induced ontology. Refuses a slice with no \
                   happy path, because a slice nobody can walk is not falsifiable.",
         params: &[
             Param {
-                name: "experiment",
-                description: "The experiment id, as in EXP-1",
+                name: "slice",
+                description: "The slice id, as in EXP-1",
                 required: true,
                 kind: "string",
             },
@@ -386,7 +386,7 @@ pub const OPS: &[Op] = &[
     Op {
         name: "ost_propose_slices",
         cli: &["strategy", "propose-slices"],
-        summary: "Ask a model for candidate slices that test a bet; the tree refuses any without \
+        summary: "Ask a model for candidate slices that test a solution; the tree refuses any without \
                   a measure or with a threshold that is not a comparison. Returns typed JSON: \
                   accepted, refused with the reason, and wrote:false. Pinned by prompt, so the \
                   same question replays free. Call this instead of reasoning the slices out in \
@@ -394,7 +394,7 @@ pub const OPS: &[Op] = &[
         params: &[
             Param {
                 name: "solution",
-                description: "The bet's id, as in SOL-1",
+                description: "The solution's id, as in SOL-1",
                 required: true,
                 kind: "string",
             },
@@ -421,15 +421,15 @@ pub const OPS: &[Op] = &[
         run: ost_propose_slices,
     },
     Op {
-        name: "ost_experiment_evaluate",
-        cli: &["strategy", "experiment-evaluate"],
-        summary: "Read an experiment's pass signal from the artifact it names and record met, \
+        name: "ost_slice_evaluate",
+        cli: &["strategy", "slice-evaluate"],
+        summary: "Read an slice's pass signal from the artifact it names and record met, \
                   missed or inconclusive. No model call: the measurement belongs to the artifact, \
                   and not to the party being measured.",
         params: &[
             Param {
-                name: "experiment",
-                description: "The experiment id, as in EXP-1",
+                name: "slice",
+                description: "The slice id, as in EXP-1",
                 required: true,
                 kind: "string",
             },
@@ -441,7 +441,7 @@ pub const OPS: &[Op] = &[
             },
         ],
         mcp: false,
-        run: ost_experiment_evaluate,
+        run: ost_slice_evaluate,
     },
     Op {
         name: "gate",
@@ -720,8 +720,8 @@ fn ost_solution_create(args: &Value) -> Result<String, String> {
     )
 }
 
-fn ost_experiment_create(args: &Value) -> Result<String, String> {
-    crate::strategy::experiment_create(
+fn ost_slice_create(args: &Value) -> Result<String, String> {
+    crate::strategy::slice_create(
         &repo_root(args),
         &text_arg(args, "solution")?,
         &text_arg(args, "statement")?,
@@ -757,7 +757,7 @@ fn ost_run(args: &Value) -> Result<String, String> {
         &root,
         &ontology,
         &crate::run::RunOptions {
-            experiment: text_arg(args, "experiment")?,
+            slice: text_arg(args, "slice")?,
             proposer: text_arg(args, "proposer")?,
             test: optional_arg(args, "test"),
             max_attempts: number("max_attempts", 3).max(1),
@@ -768,21 +768,21 @@ fn ost_run(args: &Value) -> Result<String, String> {
     Ok(match (&run.committed, run.green, run.stalled) {
         (Some(sha), _, _) => format!(
             "{}: the tests pass after {} attempts; committed {sha} on {}",
-            run.experiment, run.attempts, run.branch
+            run.slice, run.attempts, run.branch
         ),
         (None, false, true) => format!(
             "{}: stopped after {} attempts with nothing changing; see {}",
-            run.experiment, run.attempts, run.worktree
+            run.slice, run.attempts, run.worktree
         ),
         (None, _, _) => format!(
             "{}: not green after {} attempts; see {}",
-            run.experiment, run.attempts, run.worktree
+            run.slice, run.attempts, run.worktree
         ),
     })
 }
 
 fn ost_slice(args: &Value) -> Result<String, String> {
-    crate::strategy::why_slice(&repo_root(args), &text_arg(args, "experiment")?)
+    crate::strategy::why_slice(&repo_root(args), &text_arg(args, "slice")?)
 }
 
 fn ost_propose_slices(args: &Value) -> Result<String, String> {
@@ -798,13 +798,13 @@ fn ost_spec_derive(args: &Value) -> Result<String, String> {
     let ontology = optional_arg(args, "ontology")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(".facty/ontology.json"));
-    facty_store::spec::derive(&repo_root(args), &text_arg(args, "experiment")?, &ontology)
+    facty_store::spec::derive(&repo_root(args), &text_arg(args, "slice")?, &ontology)
 }
 
-fn ost_experiment_evaluate(args: &Value) -> Result<String, String> {
-    crate::strategy::experiment_evaluate(
+fn ost_slice_evaluate(args: &Value) -> Result<String, String> {
+    crate::strategy::slice_evaluate(
         &repo_root(args),
-        &text_arg(args, "experiment")?,
+        &text_arg(args, "slice")?,
         &jiff::Timestamp::now().to_string(),
     )
 }

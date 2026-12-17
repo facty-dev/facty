@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use app::models::{StrategyEvidence, StrategyExperiment, StrategyGoal, StrategyOpportunity};
+use app::models::{StrategyEvidence, StrategyGoal, StrategyOpportunity, StrategySlice};
 use app::services::{judgement, strategy};
 use facty_gate::{Check, Decision};
 use facty_model::ost::{Evidence, EvidenceKind, OstTree, PassSignal, Threshold};
@@ -51,8 +51,8 @@ fn seed(root: &Path) {
         "the slice names itself in the diff",
         Some("naming it makes the outcome checkable".into()),
     )
-    .expect("bet");
-    tree.add_experiment(
+    .expect("solution");
+    tree.add_slice(
         "SOL-1",
         "a change names its slice",
         Some("a developer opens a pull request and sees the slice it serves".into()),
@@ -84,7 +84,7 @@ fn review(root: &Path, number: u64, checks: Vec<Check>, verdict: &str) -> Review
         repo: "facty-dev/facty".into(),
         number,
         head: Some("abc1234".into()),
-        experiment: Some("EXP-1".into()),
+        slice: Some("EXP-1".into()),
         at: "2026-12-11T09:05:00Z".into(),
         decision: Decision {
             verdict: verdict.into(),
@@ -117,7 +117,7 @@ async fn a_committed_tree_becomes_the_same_tree_in_rows(_app: Application) {
     let synced = strategy::sync(&root).await.expect("the tree projects");
     assert_eq!(synced.opportunities, 2);
     assert_eq!(synced.solutions, 1);
-    assert_eq!(synced.experiments, 1);
+    assert_eq!(synced.slices, 1);
     assert_eq!(synced.evidence, 1);
 
     let goal = StrategyGoal::query()
@@ -128,7 +128,7 @@ async fn a_committed_tree_becomes_the_same_tree_in_rows(_app: Application) {
     assert_eq!(goal.statement, "the maintainer trusts the merge");
     assert_eq!(goal.measure.as_deref(), Some("false rejections"));
 
-    let slice = StrategyExperiment::query()
+    let slice = StrategySlice::query()
         .find("EXP-1")
         .await
         .expect("the slice is readable")
@@ -205,7 +205,7 @@ async fn a_problem_answers_with_everything_under_it(_app: Application) {
         "the branch comes back as the vertical slice it is"
     );
     let kinds: Vec<&str> = subtree.iter().map(|row| row.kind.as_str()).collect();
-    assert_eq!(kinds, ["opportunity", "opportunity", "solution", "experiment"]);
+    assert_eq!(kinds, ["opportunity", "opportunity", "solution", "slice"]);
 
     let bet = strategy::subtree("SOL-1").await.expect("the subtree runs");
     let ids: Vec<&str> = bet.iter().map(|row| row.id.as_str()).collect();

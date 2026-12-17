@@ -15,7 +15,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::reviews::{self, ReviewRow};
-use crate::strategy::{self, ExperimentView, OpportunityView};
+use crate::strategy::{self, OpportunityView, SliceView};
 
 /// A slice pulled out of the tree, carrying only what a queue row shows.
 #[derive(Serialize, Clone)]
@@ -113,16 +113,16 @@ fn read_reviews(root: &Path, problem: &mut Option<String>) -> (Vec<ReviewRow>, u
 }
 
 /// Every slice in the tree, in tree order, parents before their children.
-fn every_slice(opportunities: &[OpportunityView]) -> Vec<&ExperimentView> {
+fn every_slice(opportunities: &[OpportunityView]) -> Vec<&SliceView> {
     let mut out = Vec::new();
     visit(opportunities, &mut out);
     out
 }
 
-fn visit<'a>(opportunities: &'a [OpportunityView], out: &mut Vec<&'a ExperimentView>) {
+fn visit<'a>(opportunities: &'a [OpportunityView], out: &mut Vec<&'a SliceView>) {
     for opportunity in opportunities {
         for solution in &opportunity.solutions {
-            out.extend(solution.experiments.iter());
+            out.extend(solution.slices.iter());
         }
         visit(&opportunity.children, out);
     }
@@ -130,7 +130,7 @@ fn visit<'a>(opportunities: &'a [OpportunityView], out: &mut Vec<&'a ExperimentV
 
 /// Slices whose last attempt did not pass. A slice never tried is not stopped;
 /// it is unclaimed, which is a different row and a different action.
-fn stopped(slices: &[&ExperimentView]) -> Vec<SliceRow> {
+fn stopped(slices: &[&SliceView]) -> Vec<SliceRow> {
     slices
         .iter()
         .filter(|slice| slice.last_run.as_ref().is_some_and(|run| run.tone != "ok"))
@@ -139,7 +139,7 @@ fn stopped(slices: &[&ExperimentView]) -> Vec<SliceRow> {
 }
 
 /// Slices nobody has claimed with a pull request.
-fn unclaimed(slices: &[&ExperimentView]) -> Vec<SliceRow> {
+fn unclaimed(slices: &[&SliceView]) -> Vec<SliceRow> {
     slices
         .iter()
         .filter(|slice| slice.served_by.is_empty())
@@ -150,7 +150,7 @@ fn unclaimed(slices: &[&ExperimentView]) -> Vec<SliceRow> {
         .collect()
 }
 
-fn row(slice: &ExperimentView, attempt: Option<String>) -> SliceRow {
+fn row(slice: &SliceView, attempt: Option<String>) -> SliceRow {
     let tone = match &slice.last_run {
         Some(run) => run.tone,
         None => "warn",

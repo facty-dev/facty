@@ -35,7 +35,7 @@ use facty_store::strategy::StrategyStore;
 const FAILURE_TAIL: usize = 40;
 
 pub struct RunOptions {
-    pub experiment: String,
+    pub slice: String,
     /// The command that does the work: brief on stdin, worktree as its cwd.
     pub proposer: String,
     /// The command that decides. Defaults to the ontology's test framework.
@@ -55,18 +55,18 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
         .load()
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "this repository has no strategy tree yet".to_string())?;
-    let experiment = tree
-        .experiments
+    let slice = tree
+        .slices
         .iter()
-        .find(|e| e.id == options.experiment)
-        .ok_or_else(|| format!("{} is not an experiment in this tree", options.experiment))?;
+        .find(|e| e.id == options.slice)
+        .ok_or_else(|| format!("{} is not an slice in this tree", options.slice))?;
 
     // A run without a spec is a run without a brief. Derive one first, so the
     // thing the loop works from exists on disk where a person can read it.
-    if experiment.spec.is_none() {
-        facty_store::spec::derive(root, &options.experiment, ontology)?;
+    if slice.spec.is_none() {
+        facty_store::spec::derive(root, &options.slice, ontology)?;
     }
-    let spec_path = facty_store::spec::path_for(root, &options.experiment);
+    let spec_path = facty_store::spec::path_for(root, &options.slice);
     let spec =
         std::fs::read_to_string(&spec_path).map_err(|e| format!("{}: {e}", spec_path.display()))?;
 
@@ -74,7 +74,7 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
         .load()
         .ok()
         .flatten()
-        .map(|tree| lineage(&tree, &options.experiment))
+        .map(|tree| lineage(&tree, &options.slice))
         .unwrap_or_default();
 
     let onto = Ontology::load(ontology).map_err(|e| e.to_string())?;
@@ -88,26 +88,25 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     let base = facty_git::run(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .map(|name| name.trim().to_string())
         .unwrap_or_else(|_| "HEAD".to_string());
-    let branch = format!("facty/{}", options.experiment);
-    let name = format!("run-{}", options.experiment);
+    let branch = format!("facty/{}", options.slice);
+    let name = format!("run-{}", options.slice);
     // A worktree says a run happened here; a pid file says whether one is
     // happening. The distinction is what makes a re-run possible at all: the
     // first run leaves its worktree behind, and refusing on that alone turns
     // every stopped loop into manual cleanup.
-    if let Some(pid) = facty_store::run::running(root, &options.experiment) {
+    if let Some(pid) = facty_store::run::running(root, &options.slice) {
         return Err(format!(
             "a run of {} is going (pid {pid}); wait for it, or stop it",
-            options.experiment
+            options.slice
         ));
     }
-    let (_claim, worktree) =
-        open_worktree(root, &repo, &base, &branch, &name, &options.experiment)?;
+    let (_claim, worktree) = open_worktree(root, &repo, &base, &branch, &name, &options.slice)?;
 
     let at = jiff::Timestamp::now().to_string();
     // Where the last run stopped, when the gate is what stopped it. A re-run
     // that begins with the gate's complaint is continuing a loop; one that
     // begins blank is starting over and will walk into the same refusal.
-    let mut failures: Vec<String> = prior_failures(root, &options.experiment);
+    let mut failures: Vec<String> = prior_failures(root, &options.slice);
     let mut previous: Vec<String> = Vec::new();
     let mut stalled_for = 0usize;
     let mut attempts = 0usize;
@@ -131,13 +130,13 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             &options.proposer,
             &worktree,
             &brief,
-            &[("FACTY_SLICE", options.experiment.clone())],
+            &[("FACTY_SLICE", options.slice.clone())],
             deadline("FACTY_RUN_TIMEOUT", 2700),
         );
         // The harness's own output is kept: a harness that fails, or decides to
         // do nothing, is otherwise invisible — the tests pass because nothing
         // changed, and the run looks like a success.
-        record_harness(root, &options.experiment, attempt, said.ok, &said.output);
+        record_harness(root, &options.slice, attempt, said.ok, &said.output);
 
         let verdict = run_command(
             &test,
@@ -159,7 +158,7 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
             &onto,
             Attempt {
                 options,
-                statement: &experiment.statement,
+                statement: &slice.statement,
             },
         ) {
             Outcome::Ready => {
@@ -184,16 +183,12 @@ pub fn run(root: &Path, ontology: &Path, options: &RunOptions) -> Result<RunReco
     }
 
     let committed = match green {
-        true => Some(commit(
-            &worktree,
-            &options.experiment,
-            &experiment.statement,
-        )?),
+        true => Some(commit(&worktree, &options.slice, &slice.statement)?),
         false => None,
     };
 
     let record = RunRecord {
-        experiment: options.experiment.clone(),
+        slice: options.slice.clone(),
         branch,
         worktree: worktree.display().to_string(),
         attempts,
@@ -250,7 +245,7 @@ fn not_ready(
     };
     let case = root
         .join(".facty/runs")
-        .join(format!("{}-case", options.experiment));
+        .join(format!("{}-case", options.slice));
     let evidence = case.join("evidence");
     if let Err(error) = std::fs::create_dir_all(&evidence) {
         return Some(vec![format!(
@@ -267,12 +262,12 @@ fn not_ready(
     // description against.
     std::fs::write(
         evidence.join("title.txt"),
-        format!("{}: {}\n", options.experiment, statement.trim()),
+        format!("{}: {}\n", options.slice, statement.trim()),
     )
     .ok()?;
     std::fs::write(
         evidence.join("body.md"),
-        format!("Worked by `facty run {}`.\n", options.experiment),
+        format!("Worked by `facty run {}`.\n", options.slice),
     )
     .ok()?;
 
@@ -383,10 +378,10 @@ fn consult(
 }
 
 /// Keep what the harness said, so a silent one leaves a trace.
-fn record_harness(root: &Path, experiment: &str, attempt: usize, ok: bool, output: &str) {
+fn record_harness(root: &Path, slice: &str, attempt: usize, ok: bool, output: &str) {
     let path = root
         .join(facty_store::run::RUNS)
-        .join(format!("{experiment}-harness.log"));
+        .join(format!("{slice}-harness.log"));
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -414,22 +409,25 @@ fn non_empty(text: &str) -> Option<String> {
 }
 
 /// The stack above the slice, as the brief's opening: the outcome, the problems
-/// between it and this slice, and the bet.
+/// between it and this slice, and the solution.
 ///
 /// A harness session's goal is one slice, but the slice only means something
 /// against what it serves. Carrying the chain keeps the work in scope without
 /// asking the agent to go and read a tree that a worktree may not hold — and it
 /// is the same chain `facty strategy slice` returns, in fewer words.
-pub fn lineage(tree: &OstTree, experiment: &str) -> String {
-    let Some(slice) = tree.experiments.iter().find(|e| e.id == experiment) else {
+pub fn lineage(tree: &OstTree, slice: &str) -> String {
+    let Some(slice) = tree.slices.iter().find(|e| e.id == slice) else {
         return String::new();
     };
-    let Some(bet) = tree.solutions.iter().find(|s| s.id == slice.solution) else {
+    let Some(solution_node) = tree.solutions.iter().find(|s| s.id == slice.solution) else {
         return String::new();
     };
 
     let mut chain: Vec<&facty_model::ost::Opportunity> = Vec::new();
-    let mut cursor = tree.opportunities.iter().find(|o| o.id == bet.opportunity);
+    let mut cursor = tree
+        .opportunities
+        .iter()
+        .find(|o| o.id == solution_node.opportunity);
     while let Some(problem) = cursor {
         chain.push(problem);
         cursor = problem
@@ -454,15 +452,18 @@ pub fn lineage(tree: &OstTree, experiment: &str) -> String {
             out.push(format!("- {} ({})", problem.statement, problem.id));
         }
     }
-    out.push(format!("The bet: {} ({}).", bet.statement, bet.id));
-    if let Some(changes) = &bet.bet {
-        out.push(format!("  It bets that {changes}"));
+    out.push(format!(
+        "The solution: {} ({}).",
+        solution_node.statement, solution_node.id
+    ));
+    if let Some(changes) = &solution_node.bet {
+        out.push(format!("  Its assumption: {changes}"));
     }
     out.push(format!(
         "This slice is at {} and {}, one of {} slice(s) on the tree. The product's own rung is {}.",
         slice.stage.as_str(),
         slice.mode.as_str(),
-        tree.experiments.len(),
+        tree.slices.len(),
         tree.stage().map(|s| s.as_str()).unwrap_or("not stated")
     ));
     out.join("\n")
@@ -582,14 +583,14 @@ fn open_worktree(
     base: &str,
     branch: &str,
     name: &str,
-    experiment: &str,
+    slice: &str,
 ) -> Result<(facty_store::run::RunClaim, PathBuf), String> {
-    if let Some(pid) = facty_store::run::running(root, experiment) {
+    if let Some(pid) = facty_store::run::running(root, slice) {
         return Err(format!(
-            "a run of {experiment} is going (pid {pid}); wait for it, or stop it"
+            "a run of {slice} is going (pid {pid}); wait for it, or stop it"
         ));
     }
-    let claim = facty_store::run::RunClaim::take(root, experiment).map_err(|e| e.to_string())?;
+    let claim = facty_store::run::RunClaim::take(root, slice).map_err(|e| e.to_string())?;
 
     let path = repo.state_dir().join("worktrees").join(name);
     if path.exists() {
@@ -610,13 +611,13 @@ fn open_worktree(
 
 /// What the gate said about this slice last time, when it said anything other
 /// than ready.
-pub fn prior_failures(root: &Path, experiment: &str) -> Vec<String> {
+pub fn prior_failures(root: &Path, slice: &str) -> Vec<String> {
     let Ok(records) = facty_store::review::ReviewStore::open(root).list() else {
         return Vec::new();
     };
     let newest = records
         .iter()
-        .filter(|record| record.experiment.as_deref() == Some(experiment))
+        .filter(|record| record.slice.as_deref() == Some(slice))
         .max_by_key(|record| (&record.at, record.number));
     let Some(record) = newest else {
         return Vec::new();
@@ -701,8 +702,8 @@ fn tail(output: &str) -> Vec<String> {
     lines[start..].iter().map(|line| line.to_string()).collect()
 }
 
-fn commit(worktree: &Path, experiment: &str, statement: &str) -> Result<String, String> {
-    facty_git::commit_all(worktree, &format!("feat({experiment}): {statement}"))
+fn commit(worktree: &Path, slice: &str, statement: &str) -> Result<String, String> {
+    facty_git::commit_all(worktree, &format!("feat({slice}): {statement}"))
         .map_err(|e| e.to_string())?;
     facty_git::run(worktree, &["rev-parse", "--short", "HEAD"])
         .map(|sha| sha.trim().to_string())
@@ -714,12 +715,12 @@ fn commit(worktree: &Path, experiment: &str, statement: &str) -> Result<String, 
 /// Built from the tree, so a reviewer reads what the slice promised and how it
 /// will be measured rather than a restatement of the diff. Deterministic: the
 /// same slice always produces the same words.
-pub fn pull_request_text(tree: &OstTree, experiment: &str) -> Result<(String, String), String> {
+pub fn pull_request_text(tree: &OstTree, slice: &str) -> Result<(String, String), String> {
     let slice = tree
-        .experiments
+        .slices
         .iter()
-        .find(|e| e.id == experiment)
-        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+        .find(|e| e.id == slice)
+        .ok_or_else(|| format!("{slice} is not an slice in this tree"))?;
     let solution = tree.solutions.iter().find(|s| s.id == slice.solution);
     let problem = solution.and_then(|solution| {
         tree.opportunities
@@ -736,7 +737,8 @@ pub fn pull_request_text(tree: &OstTree, experiment: &str) -> Result<(String, St
                 "A slice of **{}** ({}), testing **{}** ({}).",
                 problem.statement, problem.id, solution.statement, solution.id
             ),
-            _ => "The tree no longer holds the problem and bet this slice came from.".to_string(),
+            _ => "The tree no longer holds the problem and solution this slice came from."
+                .to_string(),
         },
         String::new(),
         format!(
@@ -759,12 +761,12 @@ pub fn pull_request_text(tree: &OstTree, experiment: &str) -> Result<(String, St
     Ok((title, body.join("\n")))
 }
 
-/// The experiments that have a spec, so a caller can see what is ready to run.
+/// The slices that have a spec, so a caller can see what is ready to run.
 #[allow(dead_code)] // the CLI lists readiness through `strategy tree`; tests use it
-pub fn ready(tree: &OstTree) -> Vec<&facty_model::ost::Experiment> {
-    tree.experiments
+pub fn ready(tree: &OstTree) -> Vec<&facty_model::ost::Slice> {
+    tree.slices
         .iter()
-        .filter(|experiment| experiment.spec.is_some())
+        .filter(|slice| slice.spec.is_some())
         .collect()
 }
 
@@ -889,7 +891,7 @@ mod tests {
                     repo: "facty-dev/facty".into(),
                     number: 38,
                     head: None,
-                    experiment: Some("EXP-1".into()),
+                    slice: Some("EXP-1".into()),
                     at: "2026-12-13T14:45:16Z".into(),
                     decision: facty_gate::Decision {
                         verdict: "blocked".into(),
@@ -1010,7 +1012,7 @@ mod tests {
                 tree.set_goal("the slice is built", None, None)?;
                 tree.add_opportunity("nothing is built", None, OpportunityStatus::Supported)?;
                 tree.add_solution("OPP-1", "build it", Some("it can be built".into()))?;
-                tree.add_experiment(
+                tree.add_slice(
                     "SOL-1",
                     "the feature exists and its test passes",
                     Some("a person uses the feature".to_string()),
@@ -1059,7 +1061,7 @@ RS"#;
 
     fn options(proposer: &str) -> RunOptions {
         RunOptions {
-            experiment: "EXP-1".into(),
+            slice: "EXP-1".into(),
             proposer: proposer.into(),
             test: Some("test -f done".into()),
             max_attempts: 3,
@@ -1121,7 +1123,7 @@ RS"#;
         assert_eq!(listed.len(), 1, "one run, one record");
         assert!(listed[0].green);
         assert_eq!(listed[0].attempts, 1, "the harness got there first time");
-        assert_eq!(listed[0].experiment, "EXP-1");
+        assert_eq!(listed[0].slice, "EXP-1");
         assert_eq!(listed[0].outcome(), "the tests pass");
     }
 
@@ -1265,7 +1267,7 @@ RS"#;
     }
 
     /// The brief opens with the stack above the slice: the outcome, the problems
-    /// between it and the slice, the bet, and where the slice stands. A harness
+    /// between it and the slice, the solution, and where the slice stands. A harness
     /// session's goal is the slice, and this is what keeps it in scope.
     #[test]
     fn the_brief_opens_with_the_stack_the_slice_sits_in() {
@@ -1290,7 +1292,7 @@ RS"#;
         .unwrap();
         tree.add_solution("OPP-2", "keep the decision", Some("it will be read".into()))
             .unwrap();
-        tree.add_experiment(
+        tree.add_slice(
             "SOL-1",
             "a change names its slice",
             Some("open a pull request".into()),
@@ -1311,7 +1313,7 @@ RS"#;
                 < said.find("nobody knows which slice").unwrap(),
             "problems read outermost first: {said}"
         );
-        assert!(said.contains("It bets that it will be read"), "{said}");
+        assert!(said.contains("Its assumption: it will be read"), "{said}");
         assert!(said.contains("at spike and diverge"), "{said}");
 
         let brief = describe(&said, "# EXP-1 — the slice", 1, 3, &[]);
@@ -1328,13 +1330,13 @@ RS"#;
             &root,
             &root.join(".facty/ontology.json"),
             &RunOptions {
-                experiment: "EXP-404".into(),
+                slice: "EXP-404".into(),
                 ..options("true")
             },
         )
         .unwrap_err();
 
-        assert!(refused.contains("not an experiment"), "{refused}");
+        assert!(refused.contains("not an slice"), "{refused}");
         assert!(!root.join(".facty/worktrees/run-EXP-404").exists());
     }
 
@@ -1375,9 +1377,9 @@ RS"#;
             },
             opportunities: Vec::<Opportunity>::new(),
             solutions: Vec::<Solution>::new(),
-            experiments: Vec::new(),
+            slices: Vec::new(),
         };
-        tree.experiments.push(facty_model::ost::Experiment {
+        tree.slices.push(facty_model::ost::Slice {
             id: "EXP-1".into(),
             solution: "SOL-1".into(),
             statement: String::new(),
@@ -1390,12 +1392,12 @@ RS"#;
             stage: facty_model::ost::Stage::Spike,
             mode: facty_model::ost::Mode::Diverge,
             spec: None,
-            status: facty_model::ost::ExperimentStatus::Planned,
+            status: facty_model::ost::SliceStatus::Planned,
             outcome: None,
             evidence: Vec::new(),
         });
         assert!(ready(&tree).is_empty());
-        tree.experiments[0].spec = Some("strategy/specs/EXP-1.md".into());
+        tree.slices[0].spec = Some("strategy/specs/EXP-1.md".into());
         assert_eq!(ready(&tree).len(), 1);
     }
 }

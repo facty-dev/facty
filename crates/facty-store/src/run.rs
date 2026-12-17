@@ -18,21 +18,18 @@ use crate::StoreError;
 /// Where run records live, relative to the repository they belong to.
 pub const RUNS: &str = ".facty/runs";
 
-/// Where a run says it is alive: `<RUNS>/<experiment>.pid`.
+/// Where a run says it is alive: `<RUNS>/<slice>.pid`.
 ///
 /// The worktree is not a lock. It outlives the run that made it, so "a worktree
 /// exists" says a run happened, not that one is happening. A pid file says
 /// which, and `kill -0` says whether the process behind it still is.
-pub fn pid_path(repo_root: impl AsRef<Path>, experiment: &str) -> PathBuf {
-    repo_root
-        .as_ref()
-        .join(RUNS)
-        .join(format!("{experiment}.pid"))
+pub fn pid_path(repo_root: impl AsRef<Path>, slice: &str) -> PathBuf {
+    repo_root.as_ref().join(RUNS).join(format!("{slice}.pid"))
 }
 
-/// The pid of a live run of this experiment, when one is going.
-pub fn running(repo_root: impl AsRef<Path>, experiment: &str) -> Option<u32> {
-    let text = std::fs::read_to_string(pid_path(repo_root, experiment)).ok()?;
+/// The pid of a live run of this slice, when one is going.
+pub fn running(repo_root: impl AsRef<Path>, slice: &str) -> Option<u32> {
+    let text = std::fs::read_to_string(pid_path(repo_root, slice)).ok()?;
     let pid: u32 = text.trim().parse().ok()?;
     let alive = std::process::Command::new("kill")
         .arg("-0")
@@ -44,26 +41,26 @@ pub fn running(repo_root: impl AsRef<Path>, experiment: &str) -> Option<u32> {
         return None;
     }
     // A pid can be reused, and a killed run leaves its claim behind. The
-    // command line is what proves the process is ours: a run of this experiment,
+    // command line is what proves the process is ours: a run of this slice,
     // not an unrelated process that happened to inherit the number.
     let printed = std::process::Command::new("ps")
         .args(["-p", &pid.to_string(), "-o", "command="])
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).to_string())
         .unwrap_or_default();
-    let ours = printed.contains("facty") && printed.contains(experiment);
+    let ours = printed.contains("facty") && printed.contains(slice);
     ours.then_some(pid)
 }
 
-/// Announce this process as the run of one experiment, and withdraw it when the
+/// Announce this process as the run of one slice, and withdraw it when the
 /// process ends however it ends.
 pub struct RunClaim {
     path: PathBuf,
 }
 
 impl RunClaim {
-    pub fn take(repo_root: impl AsRef<Path>, experiment: &str) -> Result<RunClaim, StoreError> {
-        let path = pid_path(repo_root.as_ref(), experiment);
+    pub fn take(repo_root: impl AsRef<Path>, slice: &str) -> Result<RunClaim, StoreError> {
+        let path = pid_path(repo_root.as_ref(), slice);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|source| StoreError::Io(parent.to_path_buf(), source))?;
@@ -83,7 +80,10 @@ impl Drop for RunClaim {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRecord {
-    pub experiment: String,
+    /// The slice this run built, keyed `slice` in the record's JSON: the
+    /// runs on disk predate the word.
+    #[serde(rename = "slice")]
+    pub slice: String,
     pub branch: String,
     pub worktree: String,
     pub attempts: usize,
@@ -138,7 +138,7 @@ impl RunStore {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric())
             .collect();
-        format!("{}-{stamp}.json", record.experiment)
+        format!("{}-{stamp}.json", record.slice)
     }
 
     pub fn save(&self, record: &RunRecord) -> Result<PathBuf, StoreError> {
@@ -180,12 +180,12 @@ impl RunStore {
         Ok(records)
     }
 
-    /// The most recent run of one experiment.
-    pub fn latest(&self, experiment: &str) -> Result<Option<RunRecord>, StoreError> {
+    /// The most recent run of one slice.
+    pub fn latest(&self, slice: &str) -> Result<Option<RunRecord>, StoreError> {
         Ok(self
             .list()?
             .into_iter()
-            .find(|record| record.experiment == experiment))
+            .find(|record| record.slice == slice))
     }
 }
 
@@ -200,10 +200,10 @@ mod tests {
         dir
     }
 
-    fn record(experiment: &str, at: &str, green: bool) -> RunRecord {
+    fn record(slice: &str, at: &str, green: bool) -> RunRecord {
         RunRecord {
-            experiment: experiment.into(),
-            branch: format!("facty/{experiment}"),
+            slice: slice.into(),
+            branch: format!("facty/{slice}"),
             worktree: "/tmp/wt".into(),
             attempts: 2,
             green,

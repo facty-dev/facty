@@ -68,8 +68,8 @@ the loop** it is in.
 | **Proof of concept** | whether it works integrated | deployable, and a user can exercise it |
 | **Minimum viable product** | whether it works in production | the first version real users run |
 
-A slice is born a spike, diverging. `facty strategy experiment-stage` moves the
-rung and `facty strategy experiment-turn` switches the half; both are edits to
+A slice is born a spike, diverging. `facty strategy slice-stage` moves the
+rung and `facty strategy slice-turn` switches the half; both are edits to
 the tree, so both are commits. The dashboard shows the same two facts on the
 slice page and offers both moves.
 

@@ -26,17 +26,17 @@ flowchart LR
   M -- evidence --> I
 ```
 
-Three loops ride the same spine at three scales: a change, a slice, and the bet
+Three loops ride the same spine at three scales: a change, a slice, and the solution
 the slice was meant to test. The intent loop is human-paced. The code loop runs
 while an agent works. The merge loop runs on every pull request.
 
 ### The intent loop
 
 `strategy/tree.json` holds the outcome the project serves, the problems in the
-way, the bets against those problems, and the slices that test a bet. A slice
+way, the solutions against those problems, and the slices that test a solution. A slice
 carries a hypothesis and a pass signal: a measure, a threshold, and the
 committed artifact the value is read from. The signal is stated so it can fail,
-and `facty strategy experiment-evaluate` records what it said. The command
+and `facty strategy slice-evaluate` records what it said. The command
 `facty strategy slice EXP-2` prints the lineage behind one slice; the dashboard
 draws the same tree. A problem with no evidence attached reads as `unproven` on
 every surface, the CLI included.
@@ -44,7 +44,7 @@ every surface, the CLI included.
 ### The codegen loop
 
 `facty strategy spec EXP-2` derives the spec from the tree and the repository's
-ontology: the problem, the bet, the path a person walks, what passes, and what a
+ontology: the problem, the solution, the path a person walks, what passes, and what a
 change looks like here — where source and tests live, which runner decides, how
 an assertion is spelled. `facty run` takes that spec, makes a worktree and a
 branch, and hands the brief to `--proposer`, a command that reads standard input
@@ -185,10 +185,10 @@ facty gate-pr your-org/your-repo 123 \
 The other half of the loop, on a repository that keeps a strategy tree:
 
 ```bash
-facty strategy tree                       # the outcome, problems, bets, slices
+facty strategy tree                       # the outcome, problems, solutions, slices
 facty strategy spec EXP-2                 # what this slice entails here
 facty run EXP-2 --proposer ./scripts/vibe-harness.sh
-facty strategy experiment-evaluate EXP-2  # did the pass signal move
+facty strategy slice-evaluate EXP-2  # did the pass signal move
 ```
 
 `adopt` writes a report: what it found, how the gate did on that repository's

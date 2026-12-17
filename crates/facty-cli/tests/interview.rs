@@ -93,10 +93,10 @@ fn an_empty_checkout_becomes_a_tree_by_answering_questions() {
     );
     assert_eq!(tree.solutions.len(), 1, "the chosen bet");
     assert_eq!(tree.solutions[0].opportunity, "OPP-1");
-    assert_eq!(tree.experiments.len(), 1);
-    assert_eq!(tree.experiments[0].solution, "SOL-1");
+    assert_eq!(tree.slices.len(), 1);
+    assert_eq!(tree.slices[0].solution, "SOL-1");
     assert_eq!(
-        tree.experiments[0].pass_signal.source, "reviews:blocked",
+        tree.slices[0].pass_signal.source, "reviews:blocked",
         "the slice carries the signal it was asked for"
     );
     assert!(tree.problems().is_empty(), "{:?}", tree.problems());
@@ -208,14 +208,14 @@ fn the_next_question_follows_the_tree() {
             tree.add_solution("OPP-1", "the app states the tree one node at a time", None)?;
             Ok(())
         })
-        .expect("state a bet");
+        .expect("state a solution");
 
-    // A bet exists, so the choice moves down a layer.
-    assert_eq!(ask(&dir)["stage"], "pick-bet");
+    // A solution exists, so the choice moves down a layer.
+    assert_eq!(ask(&dir)["stage"], "pick-solution");
 
     facty_store::strategy::StrategyStore::open(&dir)
         .edit(|tree| {
-            tree.add_experiment(
+            tree.add_slice(
                 "SOL-1",
                 "a statement can be corrected where it is shown",
                 None,

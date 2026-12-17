@@ -196,7 +196,7 @@ impl SenseCache {
     /// The shim's point is coherence, not fashion: facty's own typed calls should
     /// be made by the model the session is working with, so a proposal and the
     /// agent reading it do not disagree by accident. Provider choice beyond that
-    /// is ADR-0026's open experiment; this is the one line that makes a local
+    /// is ADR-0026's open slice; this is the one line that makes a local
     /// server possible today.
     fn endpoint(&self) -> String {
         std::env::var("FACTY_PROVIDER_BASE_URL").unwrap_or_else(|_| DEFAULT_ENDPOINT.to_string())

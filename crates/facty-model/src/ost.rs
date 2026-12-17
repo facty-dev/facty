@@ -1,4 +1,4 @@
-//! The intent layer: goal, opportunity, solution, experiment.
+//! The intent layer: goal, opportunity, solution, slice.
 //!
 //! PRD-008 asks for one thing from the tree that a planning tool cannot give:
 //! a checkable link from a change to the outcome it was meant to move. So the
@@ -14,13 +14,13 @@
 //! what somebody claimed: a status that could be set without evidence would be
 //! a status nobody has to earn.
 //!
-//! **A signal must be readable.** An experiment states a `pass_signal` naming a
+//! **A signal must be readable.** An slice states a `pass_signal` naming a
 //! measure, a threshold and the committed artifact that carries the value. The
 //! evaluation is mechanical, so `met` and `missed` are properties of the
 //! artifacts rather than of the person reporting them.
 //!
-//! A missed experiment is an outcome, not a failure. `missed` closes the
-//! experiment and keeps it on the tree: the record of what did not move the
+//! A missed slice is an outcome, not a failure. `missed` closes the
+//! slice and keeps it on the tree: the record of what did not move the
 //! measure is the part worth having.
 
 use schemars::JsonSchema;
@@ -102,7 +102,7 @@ fn is_certain(value: &f64) -> bool {
     *value == 1.0
 }
 
-/// What an experiment measures, and what counts as passing.
+/// What an slice measures, and what counts as passing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PassSignal {
@@ -163,7 +163,7 @@ pub struct Outcome {
     pub at: String,
     /// What the signal read, verbatim, so the status can be rechecked.
     pub measured: String,
-    pub status: ExperimentStatus,
+    pub status: SliceStatus,
     /// Where the measurement is recorded.
     pub artifact: String,
 }
@@ -233,7 +233,7 @@ impl SolutionStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum ExperimentStatus {
+pub enum SliceStatus {
     Planned,
     Running,
     Met,
@@ -244,14 +244,14 @@ pub enum ExperimentStatus {
     Inconclusive,
 }
 
-impl ExperimentStatus {
+impl SliceStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
-            ExperimentStatus::Planned => "planned",
-            ExperimentStatus::Running => "running",
-            ExperimentStatus::Met => "met",
-            ExperimentStatus::Missed => "missed",
-            ExperimentStatus::Inconclusive => "inconclusive",
+            SliceStatus::Planned => "planned",
+            SliceStatus::Running => "running",
+            SliceStatus::Met => "met",
+            SliceStatus::Missed => "missed",
+            SliceStatus::Inconclusive => "inconclusive",
         }
     }
 }
@@ -458,7 +458,7 @@ impl Mode {
 /// One vertical slice, stated so that it can fail.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct Experiment {
+pub struct Slice {
     pub id: String,
     pub solution: String,
     /// The hypothesis. A sentence that could be shown false by a test.
@@ -477,10 +477,10 @@ pub struct Experiment {
     #[serde(default)]
     pub mode: Mode,
     /// The derived code spec, once one exists. Absent means nobody has turned
-    /// this experiment into work yet.
+    /// this slice into work yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
-    pub status: ExperimentStatus,
+    pub status: SliceStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
     #[serde(default)]
@@ -501,8 +501,11 @@ pub struct OstTree {
     pub opportunities: Vec<Opportunity>,
     #[serde(default)]
     pub solutions: Vec<Solution>,
-    #[serde(default)]
-    pub experiments: Vec<Experiment>,
+    /// The slices, keyed `slices` in the artifact: the field's published
+    /// spelling predates the word. The type is `Slice` because the node is one —
+    /// a test and the increment that answers it, not only the test.
+    #[serde(default, rename = "experiments")]
+    pub slices: Vec<Slice>,
 }
 
 /// A broken reference or a node that cannot answer for itself. Reported by
@@ -557,11 +560,9 @@ impl OstTree {
         out
     }
 
-    /// The experiments under one solution.
-    pub fn experiments_for(&self, solution: &str) -> impl Iterator<Item = &Experiment> {
-        self.experiments
-            .iter()
-            .filter(move |e| e.solution == solution)
+    /// The slices under one solution.
+    pub fn slices_for(&self, solution: &str) -> impl Iterator<Item = &Slice> {
+        self.slices.iter().filter(move |e| e.solution == solution)
     }
 
     /// The solutions addressing one opportunity.
@@ -589,11 +590,7 @@ impl OstTree {
                     .map(|o| ("opportunity", o.id.as_str())),
             )
             .chain(self.solutions.iter().map(|s| ("solution", s.id.as_str())))
-            .chain(
-                self.experiments
-                    .iter()
-                    .map(|e| ("experiment", e.id.as_str())),
-            )
+            .chain(self.slices.iter().map(|e| ("slice", e.id.as_str())))
         {
             if seen.contains(&id) {
                 problems.push(Problem {
@@ -642,31 +639,28 @@ impl OstTree {
             }
         }
 
-        for experiment in &self.experiments {
-            if !solution_ids.contains(&experiment.solution.as_str()) {
+        for slice in &self.slices {
+            if !solution_ids.contains(&slice.solution.as_str()) {
                 problems.push(Problem {
-                    node: experiment.id.clone(),
-                    detail: format!(
-                        "it tests solution {}, which does not exist",
-                        experiment.solution
-                    ),
+                    node: slice.id.clone(),
+                    detail: format!("it tests solution {}, which does not exist", slice.solution),
                 });
             }
-            if experiment.pass_signal.measure.trim().is_empty() {
+            if slice.pass_signal.measure.trim().is_empty() {
                 problems.push(Problem {
-                    node: experiment.id.clone(),
+                    node: slice.id.clone(),
                     detail: "its pass signal names no measure".into(),
                 });
             }
-            if experiment.pass_signal.source.trim().is_empty() {
+            if slice.pass_signal.source.trim().is_empty() {
                 problems.push(Problem {
-                    node: experiment.id.clone(),
+                    node: slice.id.clone(),
                     detail: "its pass signal names no artifact to read".into(),
                 });
             }
-            if experiment.statement.trim().is_empty() {
+            if slice.statement.trim().is_empty() {
                 problems.push(Problem {
-                    node: experiment.id.clone(),
+                    node: slice.id.clone(),
                     detail: "it states no hypothesis".into(),
                 });
             }
@@ -684,7 +678,7 @@ impl OstTree {
             .into_iter()
             .chain(self.opportunities.iter().map(|o| o.id.as_str()))
             .chain(self.solutions.iter().map(|s| s.id.as_str()))
-            .chain(self.experiments.iter().map(|e| e.id.as_str()))
+            .chain(self.slices.iter().map(|e| e.id.as_str()))
             .filter_map(|id| id.strip_prefix(prefix)?.strip_prefix('-')?.parse().ok())
             .collect();
         format!("{prefix}-{}", taken.iter().max().copied().unwrap_or(0) + 1)
@@ -778,7 +772,7 @@ impl OstTree {
         Ok(id)
     }
 
-    pub fn add_experiment(
+    pub fn add_slice(
         &mut self,
         solution: &str,
         statement: &str,
@@ -789,16 +783,16 @@ impl OstTree {
             return Err(format!("{solution} is not a solution in this tree"));
         }
         if statement.trim().is_empty() {
-            return Err("an experiment needs a hypothesis, stated so it can fail".into());
+            return Err("an slice needs a hypothesis, stated so it can fail".into());
         }
         if pass_signal.measure.trim().is_empty() {
-            return Err("an experiment needs a measure".into());
+            return Err("an slice needs a measure".into());
         }
         if pass_signal.source.trim().is_empty() {
             return Err("a measure needs an artifact to read the value from".into());
         }
         let id = self.next_id("EXP");
-        self.experiments.push(Experiment {
+        self.slices.push(Slice {
             id: id.clone(),
             solution: solution.to_string(),
             statement: statement.trim().to_string(),
@@ -807,7 +801,7 @@ impl OstTree {
             stage: Stage::Spike,
             mode: Mode::Diverge,
             spec: None,
-            status: ExperimentStatus::Planned,
+            status: SliceStatus::Planned,
             outcome: None,
             evidence: Vec::new(),
         });
@@ -832,8 +826,8 @@ impl OstTree {
             solution.evidence.push(evidence);
             return Ok(());
         }
-        if let Some(experiment) = self.experiments.iter_mut().find(|e| e.id == node) {
-            experiment.evidence.push(evidence);
+        if let Some(slice) = self.slices.iter_mut().find(|e| e.id == node) {
+            slice.evidence.push(evidence);
             return Ok(());
         }
         Err(format!("{node} is not a node in this tree"))
@@ -864,8 +858,8 @@ impl OstTree {
             &mut opportunity.statement
         } else if let Some(solution) = self.solutions.iter_mut().find(|s| s.id == node) {
             &mut solution.statement
-        } else if let Some(experiment) = self.experiments.iter_mut().find(|e| e.id == node) {
-            &mut experiment.statement
+        } else if let Some(slice) = self.slices.iter_mut().find(|e| e.id == node) {
+            &mut slice.statement
         } else {
             return Err(format!("{node} is not a node in this tree"));
         };
@@ -916,7 +910,7 @@ impl OstTree {
         ))
     }
 
-    /// Read the signal and move the experiment to what the reading says.
+    /// Read the signal and move the slice to what the reading says.
     ///
     /// Three outcomes, not two: a value that passes is `met`, a value that does
     /// not is `missed`, and a signal nobody could read is `inconclusive`.
@@ -924,23 +918,23 @@ impl OstTree {
     /// missing file.
     pub fn evaluate(
         &mut self,
-        experiment: &str,
+        slice: &str,
         measured: Option<&str>,
         at: &str,
         artifact: &str,
-    ) -> Result<ExperimentStatus, String> {
+    ) -> Result<SliceStatus, String> {
         let target = self
-            .experiments
+            .slices
             .iter_mut()
-            .find(|e| e.id == experiment)
-            .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+            .find(|e| e.id == slice)
+            .ok_or_else(|| format!("{slice} is not an slice in this tree"))?;
 
         let (status, value) = match measured {
             Some(value) if target.pass_signal.threshold.passes(value) => {
-                (ExperimentStatus::Met, value.to_string())
+                (SliceStatus::Met, value.to_string())
             }
-            Some(value) => (ExperimentStatus::Missed, value.to_string()),
-            None => (ExperimentStatus::Inconclusive, String::new()),
+            Some(value) => (SliceStatus::Missed, value.to_string()),
+            None => (SliceStatus::Inconclusive, String::new()),
         };
 
         target.status = status;
@@ -959,24 +953,24 @@ impl OstTree {
     /// work has gone, and moving it is worth a commit. Moving down is allowed
     /// and recorded, because a proof of concept that fails integration is back
     /// at a proof of principle, and a tree that could not say so would lie.
-    pub fn set_stage(&mut self, experiment: &str, stage: Stage) -> Result<Stage, String> {
+    pub fn set_stage(&mut self, slice: &str, stage: Stage) -> Result<Stage, String> {
         let target = self
-            .experiments
+            .slices
             .iter_mut()
-            .find(|e| e.id == experiment)
-            .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+            .find(|e| e.id == slice)
+            .ok_or_else(|| format!("{slice} is not an slice in this tree"))?;
         target.stage = stage;
         Ok(stage)
     }
 
     /// Turn the loop at the slice's current rung: diverging becomes converging
     /// and back. This is what "each rung has two halves" means in the artifact.
-    pub fn turn_mode(&mut self, experiment: &str) -> Result<Mode, String> {
+    pub fn turn_mode(&mut self, slice: &str) -> Result<Mode, String> {
         let target = self
-            .experiments
+            .slices
             .iter_mut()
-            .find(|e| e.id == experiment)
-            .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+            .find(|e| e.id == slice)
+            .ok_or_else(|| format!("{slice} is not an slice in this tree"))?;
         target.mode = target.mode.other();
         Ok(target.mode)
     }
@@ -984,11 +978,11 @@ impl OstTree {
     /// How many slices are opening out and how many are closing down.
     pub fn modes(&self) -> (usize, usize) {
         let diverging = self
-            .experiments
+            .slices
             .iter()
             .filter(|e| e.mode == Mode::Diverge)
             .count();
-        (diverging, self.experiments.len() - diverging)
+        (diverging, self.slices.len() - diverging)
     }
 
     /// The rung the product has reached: the lowest one any slice has reached.
@@ -998,7 +992,7 @@ impl OstTree {
     /// `None` when the tree states no slices at all, which is not the same as a
     /// tree whose slices are all spikes.
     pub fn stage(&self) -> Option<Stage> {
-        self.experiments.iter().map(|e| e.stage).min()
+        self.slices.iter().map(|e| e.stage).min()
     }
 
     /// How many slices sit on each rung, spike first, with the empty rungs left
@@ -1012,12 +1006,7 @@ impl OstTree {
         ];
         rungs
             .into_iter()
-            .map(|rung| {
-                (
-                    rung,
-                    self.experiments.iter().filter(|e| e.stage == rung).count(),
-                )
-            })
+            .map(|rung| (rung, self.slices.iter().filter(|e| e.stage == rung).count()))
             .filter(|(_, count)| *count > 0)
             .collect()
     }
@@ -1068,7 +1057,7 @@ impl Default for OstTree {
             },
             opportunities: Vec::new(),
             solutions: Vec::new(),
-            experiments: Vec::new(),
+            slices: Vec::new(),
         }
     }
 }
@@ -1104,8 +1093,8 @@ mod tests {
         }
     }
 
-    fn experiment(id: &str, solution: &str) -> Experiment {
-        Experiment {
+    fn slice(id: &str, solution: &str) -> Slice {
+        Slice {
             id: id.into(),
             solution: solution.into(),
             statement: "a change that adds a test is judged cleanly".into(),
@@ -1114,7 +1103,7 @@ mod tests {
             stage: Stage::Spike,
             mode: Mode::Diverge,
             spec: None,
-            status: ExperimentStatus::Planned,
+            status: SliceStatus::Planned,
             outcome: None,
             evidence: Vec::new(),
         }
@@ -1126,14 +1115,10 @@ mod tests {
     fn a_new_slice_is_a_spike() {
         let mut tree = tree();
         let id = tree
-            .add_experiment("SOL-1", "a slice can be stated", None, signal())
+            .add_slice("SOL-1", "a slice can be stated", None, signal())
             .expect("a slice");
-        let experiment = tree
-            .experiments
-            .iter()
-            .find(|e| e.id == id)
-            .expect("it exists");
-        assert_eq!(experiment.stage, Stage::Spike);
+        let slice = tree.slices.iter().find(|e| e.id == id).expect("it exists");
+        assert_eq!(slice.stage, Stage::Spike);
     }
 
     /// The aggregate is the floor, not the best slice: a production claim with a
@@ -1142,7 +1127,7 @@ mod tests {
     fn the_product_reaches_only_as_far_as_its_least_advanced_slice() {
         let mut tree = tree();
         let added = tree
-            .add_experiment("SOL-1", "the second slice", None, signal())
+            .add_slice("SOL-1", "the second slice", None, signal())
             .expect("a slice");
 
         // The fixture's own slice climbs, and the new one does not.
@@ -1172,8 +1157,8 @@ mod tests {
     #[test]
     fn a_tree_without_a_stage_reads_as_a_spike() {
         let json = r#"{"id":"EXP-1","solution":"SOL-1","statement":"s","passSignal":{"measure":"m","threshold":{"atLeast":1.0},"source":"a"},"status":"planned"}"#;
-        let experiment: Experiment = serde_json::from_str(json).expect("it parses");
-        assert_eq!(experiment.stage, Stage::Spike);
+        let slice: Slice = serde_json::from_str(json).expect("it parses");
+        assert_eq!(slice.stage, Stage::Spike);
     }
 
     /// A missed rung is recorded, not silently undone: moving a slice down the
@@ -1204,8 +1189,8 @@ mod tests {
     #[test]
     fn a_tree_without_a_mode_reads_as_diverging() {
         let json = r#"{"id":"EXP-1","solution":"SOL-1","statement":"s","passSignal":{"measure":"m","threshold":{"atLeast":1.0},"source":"a"},"status":"planned"}"#;
-        let experiment: Experiment = serde_json::from_str(json).expect("it parses");
-        assert_eq!(experiment.mode, Mode::Diverge);
+        let slice: Slice = serde_json::from_str(json).expect("it parses");
+        assert_eq!(slice.mode, Mode::Diverge);
     }
 
     /// The words a screen reads and the word the JSON carries are one source.
@@ -1227,8 +1212,8 @@ mod tests {
         OstTree {
             goal: Goal {
                 id: "GOAL-1".into(),
-                statement: "every merge names the experiment it serves".into(),
-                measure: Some("share of merges with an experiment".into()),
+                statement: "every merge names the slice it serves".into(),
+                measure: Some("share of merges with an slice".into()),
                 horizon: Some("2027-Q1".into()),
                 status: GoalStatus::Active,
                 evidence: vec![evidence(EvidenceKind::Document, "docs/discovery/ost.md")],
@@ -1244,12 +1229,12 @@ mod tests {
             solutions: vec![Solution {
                 id: "SOL-1".into(),
                 opportunity: "OPP-1".into(),
-                statement: "carry the experiment on the turn".into(),
-                bet: Some("a merge that names its experiment is reviewable later".into()),
+                statement: "carry the slice on the turn".into(),
+                bet: Some("a merge that names its slice is reviewable later".into()),
                 status: SolutionStatus::Testing,
                 evidence: vec![],
             }],
-            experiments: vec![experiment("EXP-1", "SOL-1")],
+            slices: vec![slice("EXP-1", "SOL-1")],
         }
     }
 
@@ -1273,7 +1258,7 @@ mod tests {
     fn a_reference_that_does_not_resolve_is_reported_against_its_node() {
         let mut broken = tree();
         broken.solutions[0].opportunity = "OPP-404".into();
-        broken.experiments[0].solution = "SOL-404".into();
+        broken.slices[0].solution = "SOL-404".into();
 
         let problems = broken.problems();
         assert!(
@@ -1291,9 +1276,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unsignalled_experiment_is_reported_but_an_unproven_opportunity_is_not() {
+    fn an_unsignalled_slice_is_reported_but_an_unproven_opportunity_is_not() {
         let mut tree = tree();
-        tree.experiments[0].pass_signal.source = "  ".into();
+        tree.slices[0].pass_signal.source = "  ".into();
 
         let problems = tree.problems();
         assert_eq!(problems.len(), 1, "{problems:?}");
@@ -1425,7 +1410,7 @@ mod tests {
         let no_opportunity = tree.add_solution("OPP-404", "a bet", None);
         assert!(no_opportunity.is_err(), "{no_opportunity:?}");
 
-        let no_solution = tree.add_experiment("SOL-404", "a claim", None, signal());
+        let no_solution = tree.add_slice("SOL-404", "a claim", None, signal());
         assert!(no_solution.is_err(), "{no_solution:?}");
 
         // Nothing was half-added.
@@ -1433,14 +1418,14 @@ mod tests {
     }
 
     #[test]
-    fn an_experiment_without_a_readable_signal_is_refused() {
+    fn a_slice_without_a_readable_signal_is_refused() {
         let mut tree = tree();
         let mut sourceless = signal();
         sourceless.source = "  ".into();
 
-        let refused = tree.add_experiment("SOL-1", "a claim", None, sourceless);
+        let refused = tree.add_slice("SOL-1", "a claim", None, sourceless);
         assert!(refused.is_err(), "{refused:?}");
-        assert_eq!(tree.experiments.len(), 1);
+        assert_eq!(tree.slices.len(), 1);
     }
 
     #[test]
@@ -1503,7 +1488,7 @@ mod tests {
 
         tree.restate("OPP-1", "  the verdict cannot be found afterwards  ")
             .expect("a correction is accepted");
-        tree.restate("SOL-1", "carry the experiment on the review")
+        tree.restate("SOL-1", "carry the slice on the review")
             .expect("a bet can be reworded too");
         tree.restate("EXP-1", "a merge names the slice it serves")
             .expect("a slice can be reworded too");
@@ -1518,12 +1503,9 @@ mod tests {
             1,
             "the evidence stays on the node it was attached to"
         );
+        assert_eq!(tree.solutions[0].statement, "carry the slice on the review");
         assert_eq!(
-            tree.solutions[0].statement,
-            "carry the experiment on the review"
-        );
-        assert_eq!(
-            tree.experiments[0].statement,
+            tree.slices[0].statement,
             "a merge names the slice it serves"
         );
         assert_eq!(
@@ -1582,7 +1564,7 @@ mod tests {
     #[test]
     fn a_reading_moves_the_experiment_and_is_recorded_with_what_it_read() {
         let mut tree = tree();
-        tree.experiments[0].pass_signal.threshold = Threshold::AtMost(0.0);
+        tree.slices[0].pass_signal.threshold = Threshold::AtMost(0.0);
 
         let met = tree
             .evaluate(
@@ -1592,8 +1574,8 @@ mod tests {
                 "json:report.json#/misses",
             )
             .unwrap();
-        assert_eq!(met, ExperimentStatus::Met);
-        let outcome = tree.experiments[0].outcome.as_ref().unwrap();
+        assert_eq!(met, SliceStatus::Met);
+        let outcome = tree.slices[0].outcome.as_ref().unwrap();
         assert_eq!(outcome.measured, "0");
         assert_eq!(outcome.artifact, "json:report.json#/misses");
 
@@ -1605,7 +1587,7 @@ mod tests {
                 "json:report.json#/misses",
             )
             .unwrap();
-        assert_eq!(missed, ExperimentStatus::Missed);
+        assert_eq!(missed, SliceStatus::Missed);
     }
 
     #[test]
@@ -1616,15 +1598,15 @@ mod tests {
             .evaluate("EXP-1", None, "2026-12-11T10:00:00Z", "json:gone.json#/x")
             .unwrap();
 
-        assert_eq!(status, ExperimentStatus::Inconclusive);
+        assert_eq!(status, SliceStatus::Inconclusive);
         assert_eq!(
-            tree.experiments[0].outcome.as_ref().unwrap().status,
-            ExperimentStatus::Inconclusive
+            tree.slices[0].outcome.as_ref().unwrap().status,
+            SliceStatus::Inconclusive
         );
     }
 
     #[test]
-    fn evaluating_something_that_is_not_an_experiment_is_refused() {
+    fn evaluating_something_that_is_not_a_slice_is_refused() {
         let mut tree = tree();
         assert!(
             tree.evaluate("EXP-404", Some("0"), "now", "x").is_err(),

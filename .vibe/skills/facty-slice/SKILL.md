@@ -17,7 +17,7 @@ overrule.
 ## Where this sits: the OST-driven SDLC
 
 This repository does not run a ticket queue. It runs an Opportunity Solution
-Tree — outcome, problems, bets, slices — and the work you are doing is one slice
+Tree — outcome, problems, solutions, slices — and the work you are doing is one slice
 of it. Knowing the shape tells you what to do when the brief is thin.
 
 Three diamonds, each opening out and closing down:
@@ -25,7 +25,7 @@ Three diamonds, each opening out and closing down:
 | Diamond | Opens out | Closes down | In the tree |
 |---|---|---|---|
 | 1. Outcome | what is in the way: interviews, incidents, support | the outcome, and the problems worth solving | `goal`, `opportunities` |
-| 2. Solution | what we could do about them: bets, alternatives | the bets worth testing, and the slice that falsifies each | `solutions`, `experiments` |
+| 2. Solution | what we could do about them: more than one, so the first is not the only | the solutions worth testing, and the slice that falsifies each | `solutions`, `experiments` |
 | 3. Delivery | how to build one slice: options, unknowns | the approach that survives its evidence | the slice's `stage` and `mode` |
 
 Diamond 3 is a ladder, and every rung is a small diamond of its own:
@@ -43,7 +43,7 @@ unfinished slice is not a small thing.
 ### The lifecycle you are inside
 
 ```
-goal ─► problem ─► bet ─► slice ─► spec ─► code + golden-journey test
+goal ─► problem ─► solution ─► slice ─► spec ─► code + golden-journey test
                                         └─► repository tests pass
                                              └─► the gate judges the diff
                                                   └─► a person merges
@@ -74,7 +74,7 @@ Before you judge whether a change is in scope, you can ask facty for the chain
 that put the slice there instead of inferring it from the brief:
 
 - `facty_ost_slice EXP-n` (MCP) or `./facty strategy slice EXP-n` (CLI) returns
-  the goal, the problems between it and the slice, the bet, the slice's signal,
+  the goal, the problems between it and the slice, the solution, the slice's signal,
   its evidence, its stage and mode, its last run and any pull request that
   served it. Read that before deciding a request is out of scope.
 - `facty_ost_tree` is the whole tree, when you need the neighbours.
@@ -89,8 +89,8 @@ something the tree did not say.
 Two of these arrive before your first turn, so you do not spend turns on them:
 
 - **The brief** opens with the stack above the slice — the outcome and its
-  measure, the problems between it and this change, the bet and what it bets
-  will change, and the slice's stage and mode.
+  measure, the problems between it and this change, the solution and the assumption it rests on,
+  and the slice's stage and mode.
 - **The `session_start` hook** adds the same chain when `facty run` names the
   slice, plus the measured conventions of this repository and the list of
   deterministic tools you may call. If a hook and the brief ever disagree, the
@@ -106,11 +106,11 @@ Two of these arrive before your first turn, so you do not spend turns on them:
 ## Before you write code
 
 1. **Read the slice, not a summary of it.** `facty_ost_tree` (MCP) or
-   `./facty strategy tree` prints the goal, the problems, the bets and the
-   slices. Find the experiment id you are working.
+   `./facty strategy tree` prints the goal, the problems, the solutions and the
+   slices. Find the slice id you are working.
 2. **Get the spec.** `./facty strategy spec EXP-n` derives it from the slice and
    the repository's ontology and writes `strategy/specs/EXP-n.md`. Read it: it
-   names the problem the slice serves, the bet, the happy path, what passes, and
+   names the problem the slice serves, the solution, the happy path, what passes, and
    where this repository puts source and tests.
 3. **Stop if the slice has no happy path.** A slice with no journey cannot be
    falsified by one, and the spec command refuses it. Say so rather than
@@ -157,7 +157,7 @@ Done means three things, in this order:
    `./facty gate <case> --ontology .facty/ontology.json --mechanical-only`.
 3. **The measurement is readable.** If the slice's pass signal names an artifact
    (`json:report.json#/misses`), the artifact either exists or the slice is not
-   yet measurable. `./facty strategy experiment-evaluate EXP-n` records `met`,
+   yet measurable. `./facty strategy slice-evaluate EXP-n` records `met`,
    `missed` or `inconclusive`; inconclusive is a real answer, not a failure.
 
 Do not report a slice as ready on the strength of a passing test alone. Tests
@@ -180,7 +180,7 @@ the exemption slots once the shape is stated.
   answer it for them and do not batch the questions into a form. When there are
   no options the answer is free text, which is exactly what the tool's free-text
   path is for.
-- Hand the answer to the operation that fits: `ost_solution_create` for a bet,
+- Hand the answer to the operation that fits: `ost_solution_create` for a solution,
   `ost_experiment_create` for a slice (it needs the measure, the threshold and
   the source), `ost_evidence_attach` for a citation. A problem and the outcome
   are intent, and those two enter from a person — point them at
@@ -188,7 +188,7 @@ the exemption slots once the shape is stated.
   yourself.
 - After each answer, call `--next` again. The spiral is widen-then-choose at each
   layer, so a list is never a single question: ask for another problem, another
-  bet, another slice, and let the person stop when they have nothing to add.
+  solution, another slice, and let the person stop when they have nothing to add.
 
 ## Keeping the loop going
 
@@ -216,7 +216,7 @@ An unattended run has two loops, and it helps to know which one you are in.
   like a goal without being one.
 
 What you must never do: **merge** a pull request, rewrite history
-(`git reset --hard`), or mark an experiment `met`. The merge belongs to a person
+(`git reset --hard`), or mark a slice `met`. The merge belongs to a person
 or the auto-merge policy, history is evidence of what was attempted, and the
 artifact decides whether a measurement passed.
 
@@ -324,10 +324,10 @@ starts from what the last one left.
 | Tool | What it answers |
 |---|---|
 | `facty_ost_tree` | the whole tree, as the project states it |
-| `facty_ost_slice` | why one slice exists: goal, problems, bet, signal, evidence, stage, runs, reviews |
-| `facty_ost_propose_slices` | candidate slices for a bet, judged by the tree before you see them (spends one bounded, cached call) |
+| `facty_ost_slice` | why one slice exists: goal, problems, solution, signal, evidence, stage, runs, reviews |
+| `facty_ost_propose_slices` | candidate slices for a solution, judged by the tree before you see them (spends one bounded, cached call) |
 | `facty_ost_spec_derive` | what this slice entails in this repository |
-| `facty_ost_solution_create` | record a bet you propose (a person decides what is in the way) |
+| `facty_ost_solution_create` | record a solution you propose (a person decides what is in the way) |
 | `facty_ost_experiment_create` | state a falsifiable slice, with its pass signal |
 | `facty_ost_evidence_attach` | attach the artifact that supports a claim |
 | `facty_ost_experiment_evaluate` | read the pass signal and record met, missed or inconclusive |

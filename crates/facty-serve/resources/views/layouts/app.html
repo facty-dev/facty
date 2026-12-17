@@ -35,6 +35,13 @@
                         <span class="nav-label">Bundles</span>
                         <span class="nav-ask">the signed packs</span>
                     </a>
+                    {# The panel is the same records as tables rather than as a
+                       tree: a different lens on one checkout, not a second
+                       application. #}
+                    <a class="nav-link {% block nav_admin %}{% endblock %}" href="/admin">
+                        <span class="nav-label">Admin</span>
+                        <span class="nav-ask">the records, one table at a time</span>
+                    </a>
                 </nav>
                 <p class="rail-note">
                     Evidence in, verdict out. Every screen reads artifacts the

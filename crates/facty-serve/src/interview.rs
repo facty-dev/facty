@@ -8,7 +8,7 @@
 //! valid tree.
 //!
 //! The stage is the path: `/strategy/interview/problems`,
-//! `/strategy/interview/bets/OPP-1`, `/strategy/interview/slices/SOL-1`. Every
+//! `/strategy/interview/solutions/OPP-1`, `/strategy/interview/slices/SOL-1`. Every
 //! screen is a link a person can bookmark, send, or reload without losing their
 //! place, and nothing depends on a session surviving a deploy.
 
@@ -19,14 +19,14 @@ use serde::Serialize;
 use facty_gate::interview as chain;
 use facty_model::ost::OstTree;
 
-use crate::strategy::{self, ExperimentView, OpportunityView, SolutionView, Strategy};
+use crate::strategy::{self, OpportunityView, SliceView, SolutionView, Strategy};
 
 /// One row in a list the interview shows: what exists, under its id.
 #[derive(Serialize, Clone)]
 pub struct Row {
     pub id: String,
     pub statement: String,
-    /// The second line: a bet's bet, a slice's signal.
+    /// The second line: a solution's assumption, a slice's signal.
     pub note: String,
 }
 
@@ -50,7 +50,7 @@ pub struct Page {
     pub steps: Vec<Step>,
     pub goal: Option<String>,
     pub problems: Vec<Row>,
-    pub bets: Vec<Row>,
+    pub solutions: Vec<Row>,
     pub slices: Vec<Row>,
     pub problem: Option<String>,
     pub solution: Option<String>,
@@ -66,7 +66,7 @@ pub struct Page {
     pub unreadable: Option<String>,
 }
 
-const LABELS: [&str; 4] = ["The outcome", "The problems", "The bets", "The slices"];
+const LABELS: [&str; 4] = ["The outcome", "The problems", "The solutions", "The slices"];
 
 fn tree(root: &Path) -> Strategy {
     strategy::page(root)
@@ -95,10 +95,10 @@ fn all_solutions(strategy: &Strategy) -> Vec<SolutionView> {
     out
 }
 
-/// The bets under one problem, which is what the interview offers once a
-/// problem has been chosen. A bet shown under the wrong problem is a choice
+/// The solutions under one problem, which is what the interview offers once a
+/// problem has been chosen. A solution shown under the wrong problem is a choice
 /// nobody meant to offer.
-fn bets_under(strategy: &Strategy, problem: &str) -> Vec<Row> {
+fn solutions_under(strategy: &Strategy, problem: &str) -> Vec<Row> {
     fn walk(opportunities: &[OpportunityView], problem: &str, out: &mut Vec<Row>) {
         for opportunity in opportunities {
             if opportunity.id == problem {
@@ -114,12 +114,12 @@ fn bets_under(strategy: &Strategy, problem: &str) -> Vec<Row> {
     let mut out = Vec::new();
     walk(&strategy.opportunities, problem, &mut out);
     match out.is_empty() {
-        true => bets_of(strategy),
+        true => solutions_of(strategy),
         false => out,
     }
 }
 
-fn bets_of(strategy: &Strategy) -> Vec<Row> {
+fn solutions_of(strategy: &Strategy) -> Vec<Row> {
     all_solutions(strategy)
         .into_iter()
         .map(|solution| Row {
@@ -138,11 +138,11 @@ fn steps(strategy: &Strategy, stage: &str) -> Vec<Step> {
         strategy.goal.is_some(),
         !strategy.opportunities.is_empty(),
         !solutions.is_empty(),
-        solutions.iter().any(|solution| !solution.experiments.is_empty()),
+        solutions.iter().any(|solution| !solution.slices.is_empty()),
     ];
     let current = match stage {
         "outcome" => 0,
-        "bets" | "pick-bet" => 2,
+        "solutions" | "pick-solution" => 2,
         "slices" | "done" => 3,
         _ => 1,
     };
@@ -172,7 +172,7 @@ fn page(strategy: Strategy, stage: &'static str, heading: String, lede: &str) ->
         steps,
         goal: strategy.goal.as_ref().map(|goal| goal.statement.clone()),
         problems,
-        bets: bets_of(&strategy),
+        solutions: solutions_of(&strategy),
         slices: Vec::new(),
         problem: None,
         solution: None,
@@ -196,11 +196,11 @@ fn solution_statement(strategy: &Strategy, id: &str) -> Option<String> {
         .map(|solution| solution.statement)
 }
 
-fn experiments_of(strategy: &Strategy, solution: &str) -> Vec<ExperimentView> {
+fn slices_of(strategy: &Strategy, solution: &str) -> Vec<SliceView> {
     all_solutions(strategy)
         .into_iter()
         .find(|candidate| candidate.id == solution)
-        .map(|candidate| candidate.experiments)
+        .map(|candidate| candidate.slices)
         .unwrap_or_default()
 }
 
@@ -218,15 +218,15 @@ pub fn start(root: &Path) -> Page {
     match question.slot {
         "goal.statement" | "goal.measure" => outcome(root, question),
         "chosen.problem" => pick_problem(root),
-        "bet" => bets(root, &problem_in_play(&stated)),
-        "chosen.bet" => pick_bet(root, &problem_in_play(&stated)),
+        "solution" => solutions(root, &problem_in_play(&stated)),
+        "chosen.solution" => pick_solution(root, &problem_in_play(&stated)),
         "slice.statement" | "slice.signal" => slices(root, &solution_in_play(&stated)),
         _ => problems_page(tree(root)),
     }
 }
 
-/// The problem the bet screens speak for when the chain asks for a bet: the one
-/// that already carries bets, otherwise the first one named.
+/// The problem the solution screens speak for when the chain asks for a solution: the one
+/// that already carries solutions, otherwise the first one named.
 fn problem_in_play(stated: &OstTree) -> String {
     stated
         .solutions
@@ -236,11 +236,11 @@ fn problem_in_play(stated: &OstTree) -> String {
         .unwrap_or_default()
 }
 
-/// The bet the slice screens speak for, by the same rule: the one the first
-/// slice tests, otherwise the last bet named.
+/// The solution the slice screens speak for, by the same rule: the one the first
+/// slice tests, otherwise the last solution named.
 fn solution_in_play(stated: &OstTree) -> String {
     stated
-        .experiments
+        .slices
         .first()
         .map(|slice| slice.solution.clone())
         .or_else(|| stated.solutions.last().map(|solution| solution.id.clone()))
@@ -286,41 +286,41 @@ pub fn pick_problem(root: &Path) -> Page {
     page
 }
 
-pub fn bets(root: &Path, problem: &str) -> Page {
+pub fn solutions(root: &Path, problem: &str) -> Page {
     let strategy = tree(root);
     let heading = match problem_statement(&strategy, problem) {
         Some(statement) => format!("What could you do about {statement}?"),
         None => "What could you do about it?".to_string(),
     };
-    let bets = bets_under(&strategy, problem);
+    let solutions = solutions_under(&strategy, problem);
     let mut page = page(
         strategy,
-        "bets",
+        "solutions",
         heading,
-        "More than one, so the first idea is not the only one. A bet says what you would do and what you expect it to change.",
+        "More than one, so the first idea is not the only one. A solution says what you would do and what you expect it to change.",
     );
     page.problem = Some(problem.to_string());
-    page.bets = bets;
+    page.solutions = solutions;
     page
 }
 
-pub fn pick_bet(root: &Path, problem: &str) -> Page {
+pub fn pick_solution(root: &Path, problem: &str) -> Page {
     let strategy = tree(root);
     let heading = match problem_statement(&strategy, problem) {
-        Some(statement) => format!("Which bet answers {statement}?"),
-        None => "Which bet will you try?".to_string(),
+        Some(statement) => format!("Which solution answers {statement}?"),
+        None => "Which solution will you try?".to_string(),
     };
-    let bets = bets_under(&strategy, problem);
+    let solutions = solutions_under(&strategy, problem);
     let mut page = page(
         strategy,
-        "pick-bet",
+        "pick-solution",
         heading,
         "The one you would defend in a review: cheap enough to run, and wrong in a way you would notice.",
     );
     page.problem = Some(problem.to_string());
-    page.bets = bets;
-    page.wait = match page.bets.is_empty() {
-        true => Some("No bet on the table yet: name at least one first.".into()),
+    page.solutions = solutions;
+    page.wait = match page.solutions.is_empty() {
+        true => Some("No solution on the table yet: name at least one first.".into()),
         false => None,
     };
     page
@@ -332,7 +332,7 @@ pub fn slices(root: &Path, solution: &str) -> Page {
         Some(statement) => format!("What would you test first for {statement}?"),
         None => "What would you test first?".to_string(),
     };
-    let existing = experiments_of(&strategy, solution);
+    let existing = slices_of(&strategy, solution);
     let mut page = page(
         strategy,
         "slices",
@@ -355,7 +355,7 @@ pub fn done(root: &Path) -> Page {
     let strategy = tree(root);
     let slices: Vec<Row> = all_solutions(&strategy)
         .into_iter()
-        .flat_map(|solution| solution.experiments)
+        .flat_map(|solution| solution.slices)
         .map(|slice| Row {
             id: slice.id,
             statement: slice.statement,
@@ -382,7 +382,7 @@ pub fn unavailable(problem: String) -> Page {
         steps: Vec::new(),
         goal: None,
         problems: Vec::new(),
-        bets: Vec::new(),
+        solutions: Vec::new(),
         slices: Vec::new(),
         problem: None,
         solution: None,

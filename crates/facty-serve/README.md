@@ -23,13 +23,13 @@ grammar lives in one hand-written file, `public/app.css`.
 |---|---|
 | `GET /` | what needs a person now: verdicts the gate would not settle alone, slices whose attempt stopped, and slices no pull request has claimed |
 | `GET /bundles` | every signed bundle on disk: version, kind, signing key, evidence count, and whether the signature verifies |
-| `GET /strategy/map` | the tree as a picture: outcome, problems, bets and slices, drawn from a nested list with no JavaScript |
+| `GET /strategy/map` | the tree as a picture: outcome, problems, solutions and slices, drawn from a nested list with no JavaScript |
 | `GET /strategy/brief` | the same tree read-only: forms and model drafts hidden, for sending on |
-| `GET /strategy` | the intent tree: the outcome, the problems, the bets, the slices, the product's rung, and what is wrong with the tree |
+| `GET /strategy` | the intent tree: the outcome, the problems, the solutions, the slices, the product's rung, and what is wrong with the tree |
 | `GET /strategy/slices/{id}` | one slice: its spec, runs, reviews, the reading of its pass signal, its stage and half of the loop, and one next step |
 | `GET /reviews` | every judged pull request, split by whether a person has to act, and what the gate keeps refusing, counted across them |
 | `GET /reviews/{key}/{number}` | one verdict: the claims, the evidence that retired them, the remedy |
-| `POST /strategy/{goal,problems,bets,slices,evidence,evaluate}` | the edits, through `StrategyStore::edit` |
+| `POST /strategy/{goal,problems,solutions,slices,evidence,evaluate}` | the edits, through `StrategyStore::edit` |
 | `POST /strategy/slices/{id}/{spec,run,stage,turn}` | derive the spec, start a run, move the rung, turn the loop |
 | `GET /api/…` | the same data as JSON: `needs`, `bundles`, `strategy`, `strategy/slices/{id}`, `strategy/problems/{id}`, `reviews` |
 | `GET /up` | health check |
@@ -37,6 +37,52 @@ grammar lives in one hand-written file, `public/app.css`.
 A bundle that fails verification is listed as **unverified with the reason**,
 never as signed. That rule is the same one the gate applies to a pull request
 it could not sense.
+
+## The panel at `/admin`
+
+The rail's last door is the admin panel: the same records the pages above render,
+as tables a person searches, sorts and opens one at a time. It is
+[Halogen](https://halogenhq.dev), the admin-panel framework for Laravel Rust and
+Laravel Go, declared in [`src/admin/`](src/admin) — one panel, five resources, and
+the two policies that decide who enters and what a save means.
+
+| Resource | Which table it lists | What a save changes |
+|---|---|---|
+| Outcomes | `strategy_goals` | nothing: the form is locked, with the tree's reason |
+| Problems | `strategy_opportunities` | the node's wording, through `OstTree::restate` |
+| Solutions | `strategy_solutions` | the same restatement |
+| Slices | `strategy_experiments` | the same restatement |
+| Evidence | `strategy_evidence` | nothing: the form is locked, with the tree's reason |
+
+The rule the panel follows is ADR-0025's: **the tree is the record and the rows are
+a projection of it.** A save is therefore not a row write. `src/admin/writes.rs`
+calls the operation the Strategy page and the CLI call — `src/strategy_actions.rs`,
+one function — and a refusal travels back as the toast in the tree's own words, so
+a browser cannot restate a node a terminal would refuse. Nothing creates or deletes
+a node: an id and a parent are the tree's to assign, so those forms stay on
+`/strategy`, and each resource's policy says so where a person would look for the
+button.
+
+Halogen does write the row it was told to update once the hook returns, which is
+the one place in this crate where a projection row is written rather than
+replaced. It is safe for exactly one reason: the tree has already accepted the
+change, and the row is written with the tree's words — so a row can lag the tree
+by a save, never disagree with it, and `cargo xtask serve sync` closes a lag.
+
+The renderer is `halogen-react`: its built bundle is embedded in the binary and
+served from `/vendor/halogen-react/`, so the panel needs no Node process and
+reaches no CDN (ADR-0011). Who may enter is `src/admin/access.rs`: a verified
+account on a local or testing deployment, and nobody in production until roles
+land. The panel has no dashboard, so it opens on `/admin/problems` — a panel that
+names no home draws an empty page after signing in, which reads as a hang. For the
+same kind of reason it asks the browser not to encrypt its history: a browser
+encrypts only in a secure context, so on a plain-HTTP workspace address every
+client-side visit would stop at the history write and the panel would sit on a
+spinner without an error — `without_history_encryption`, in `src/admin/mod.rs`.
+`tests/admin.rs` covers the boot, the login redirect, that landing, every list, the
+save that restates the tree, the save the tree refuses, and the locked forms, and
+Halogen's `contract-checks` feature is a dev-dependency, so a page whose schema
+the renderer no longer matches fails a test rather than showing a blank screen.
 
 ## The schema
 
@@ -80,12 +126,27 @@ directory, which the `serve` tasks do for you):
 ```bash
 cargo xtask serve db        # start postgres if it is not already up
 cargo xtask serve migrate   # create the tables (once, and after new migrations)
-cargo xtask serve run       # http://127.0.0.1:8000
+cargo xtask serve run       # http://<address>:8000, every interface
 cargo xtask serve test      # this crate's tests
 cargo xtask serve stop      # stop a running dashboard
 ```
 
 Those tasks live in `crates/xtask`; `cargo xtask --help` is the reference.
+
+It binds every interface (`SERVER_HOST=0.0.0.0` in `.env`, which `.env.example`
+ships), because the dashboard usually runs inside a workspace VM and the browser is
+on the host: open `http://<vm-address>:8000`. `SERVER_PORT` moves the port. A
+deployment that faces a network sets `SERVER_HOST` back to `127.0.0.1` behind a
+proxy — with `APP_ENV=local`, Laravel answers any `Host` header, so the binding is
+what decides who can reach the tree.
+
+The binding is necessary, not sufficient. If the host cannot reach the VM's address
+— a NAT'd workspace network forwards only the ports the hypervisor was told to —
+forward the port over the SSH session you already have instead:
+
+```bash
+ssh -N -L 8000:127.0.0.1:8000 ubuntu@<vm-address>   # then http://127.0.0.1:8000 on the host
+```
 
 Or by hand, from this directory:
 

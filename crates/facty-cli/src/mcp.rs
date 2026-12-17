@@ -246,7 +246,7 @@ mod tests {
                 "facty_senses_list",
                 "facty_ost_tree",
                 "facty_ost_solution_create",
-                "facty_ost_experiment_create",
+                "facty_ost_slice_create",
                 "facty_ost_evidence_attach",
                 "facty_ost_slice",
                 "facty_ost_spec_derive",
@@ -261,7 +261,7 @@ mod tests {
         assert!(
             !names.contains(&"facty_ost_goal_create")
                 && !names.contains(&"facty_ost_opportunity_create"),
-            "a model may propose a bet, not decide what is in the way"
+            "a model may propose a solution, not decide what is in the way"
         );
         // The schema comes from the declared parameters, not from this file, and
         // it is looked up by name: an index breaks every time the list grows.
@@ -274,7 +274,7 @@ mod tests {
         };
         assert_eq!(required("facty_senses_pmat"), json!(["repo"]));
         assert_eq!(required("facty_ost_tree"), json!([]));
-        assert_eq!(required("facty_ost_slice"), json!(["experiment"]));
+        assert_eq!(required("facty_ost_slice"), json!(["slice"]));
         assert_eq!(required("facty_why"), json!(["case"]));
     }
 

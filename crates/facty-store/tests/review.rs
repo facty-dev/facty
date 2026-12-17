@@ -43,7 +43,7 @@ fn record(repo: &str, number: u64, verdict: &str) -> ReviewRecord {
         repo: repo.into(),
         number,
         head: Some("a1b2c3".into()),
-        experiment: None,
+        slice: None,
         at: "2026-12-11T09:14:07Z".into(),
         decision: decision(verdict, "hollow-test"),
     }

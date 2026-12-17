@@ -10,7 +10,7 @@ use laravel::queue::{Queueable, job};
 
 use crate::proposals;
 
-/// Ask a bet's question once, and keep the answer as a draft.
+/// Ask a solution's question once, and keep the answer as a draft.
 ///
 /// The fields are plain data because a queued job is serialized until a worker
 /// runs it: a path, a node id and the switch that says whether this question may
@@ -31,10 +31,18 @@ impl ProposeSlices {
         let live = self.live;
         // The blocking client belongs on a blocking thread: on the async pool it
         // would stall every other request sharing it for the length of a call.
-        let asked = laravel::task::spawn_blocking(move || proposals::ask(&root, &solution, live))
+        let (asked_root, asked_solution) = (root.clone(), solution.clone());
+        let asked = laravel::task::spawn_blocking(move || proposals::ask(&asked_root, &asked_solution, live))
             .await
             .map_err(|error| laravel::abort_with(500, format!("the proposal worker did not finish: {error}")))?;
-        asked.map_err(|error| laravel::abort_with(502, format!("no draft was made: {error}")))?;
+        if let Err(error) = asked {
+            // A queued failure is seen by nobody: keep it beside the draft it did
+            // not become, and let the page say what happened.
+            if let Err(bad) = proposals::write_failure(&root, &solution, &error) {
+                tracing::warn!(%bad, "the failed question could not be recorded");
+            }
+            return Err(laravel::abort_with(502, format!("no draft was made: {error}")));
+        }
         Ok(())
     }
 }

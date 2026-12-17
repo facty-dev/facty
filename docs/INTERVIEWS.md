@@ -27,7 +27,7 @@ never a sequence.
 ## Definitions
 
 - **Slot** — one thing the artifact has to state before it is finished, named
-  `<layer>.<thing>`: `goal.measure`, `tests.runner`, `chosen.bet`. A slot is
+  `<layer>.<thing>`: `goal.measure`, `tests.runner`, `chosen.solution`. A slot is
   either **answered** (the artifact states it) or **open**.
 - **Question** — a row of the table. It asks for one slot and declares the slots
   that must be answered before it can be asked. It does not declare what comes
@@ -69,11 +69,11 @@ Reads `strategy/tree.json` through `StrategyStore`.
 | `goal.statement` | What outcome does this project serve, in one sentence? | — | `Goal.statement` |
 | `goal.measure` | How would you recognise that outcome? | `goal.statement` | `Goal.measure` |
 | `problem` | What is in the way, in the words of whoever has it? | `goal.statement` | a new `Opportunity` |
-| `chosen.problem` | Which problem will you work on first? | `problem` | recorded by a bet beneath it |
-| `bet` | What could you do about it? | `chosen.problem` | a new `Solution` |
-| `chosen.bet` | Which bet will you try? | `bet` | recorded by a slice beneath it |
-| `slice.statement` | What would you test first? | `chosen.bet` | a new `Experiment` |
-| `slice.signal` | What would let that slice fail? | `slice.statement` | `Experiment.passSignal` |
+| `chosen.problem` | Which problem will you work on first? | `problem` | recorded by a solution beneath it |
+| `solution` | What could you do about it? | `chosen.problem` | a new `Solution` |
+| `chosen.solution` | Which solution will you try? | `solution` | recorded by a slice beneath it |
+| `slice.statement` | What would you test first? | `chosen.solution` | a new `Slice` |
+| `slice.signal` | What would let that slice fail? | `slice.statement` | `Slice.passSignal` |
 
 Some entries in this table carry a decision worth knowing:
 
@@ -82,9 +82,9 @@ Some entries in this table carry a decision worth knowing:
   is a fill, and rewriting it is refused. Without that, the question could be
   asked and never answered.
 - **A choice is recorded by what was built on it.** The tree has no
-  `chosenProblem` field. `chosen.problem` counts as answered when a bet exists,
-  and `chosen.bet` when a slice exists, because that is what choosing left behind.
-- **The list rows repeat.** `problem`, `bet` and `slice.statement` are asked again
+  `chosenProblem` field. `chosen.problem` counts as answered when a solution exists,
+  and `chosen.solution` when a slice exists, because that is what choosing left behind.
+- **The list rows repeat.** `problem`, `solution` and `slice.statement` are asked again
   for as long as the person has another one. The table names a slot, not a count;
   the surface decides when the list is done.
 
@@ -159,12 +159,12 @@ One compiled rule, abridged to what decides the order and the question:
 
 ```json
 {
-  "id": "ask-bet",
+  "id": "ask-solution",
   "when": [
-    { "subject": "artifact", "predicate": "slot", "valueString": "open:bet" },
+    { "subject": "artifact", "predicate": "slot", "valueString": "open:solution" },
     { "subject": "artifact", "predicate": "slot", "valueString": "answered:chosen.problem" }
   ],
-  "then": [{ "op": "open", "question": { "id": "bet", "slot": "bet", "priority": 4 } }]
+  "then": [{ "op": "open", "question": { "id": "solution", "slot": "solution", "priority": 4 } }]
 }
 ```
 
@@ -222,15 +222,15 @@ One question, as JSON. Fields for `ost`:
 |---|---|
 | `@type` | `InterviewQuestion` |
 | `kind` | `ost` |
-| `stage` | the layer, in the words the surfaces use: `outcome`, `problems`, `pick-problem`, `bets`, `pick-bet`, `slices` |
+| `stage` | the layer, in the words the surfaces use: `outcome`, `problems`, `pick-problem`, `solutions`, `pick-solution`, `slices` |
 | `header` | the stage, as a short chip for a question tool |
 | `slot` | what the answer fills |
 | `question` | the row's words |
 | `why` | why it is asked |
 | `context` | the same reason plus the slots already answered, for the line under the prompt |
 | `answered` | the slots the artifact states |
-| `options` | `chosen.problem` and `chosen.bet` only: `[{label, description}]`, the statement and the id |
-| `problem`, `solution` | `bet` and `slice.statement` only: the id the new row lands under |
+| `options` | `chosen.problem` and `chosen.solution` only: `[{label, description}]`, the statement and the id |
+| `problem`, `solution` | `solution` and `slice.statement` only: the id the new row lands under |
 
 A finished interview answers with `stage: "done"` and the slots. The other kinds
 carry `@type`, `kind`, `stage`, `slot`, `question` and `why`, and no options:
@@ -271,10 +271,10 @@ interview has no screen yet; it is conducted from a terminal or by a harness.
 |---|---|
 | `GET /strategy/interview` | entry: whichever question is next |
 | `GET /strategy/interview/problems`, `/pick-problem` | the problems, and choosing one |
-| `GET /strategy/interview/bets/{problem}`, `/pick-bet/{problem}` | the bets under a problem, and choosing one |
-| `GET /strategy/interview/slices/{solution}` | the slices under a bet |
+| `GET /strategy/interview/solutions/{problem}`, `/pick-solution/{problem}` | the solutions under a problem, and choosing one |
+| `GET /strategy/interview/slices/{solution}` | the slices under a solution |
 | `GET /strategy/interview/done` | the tree is stated |
-| `POST /strategy/interview/{outcome,problem,bet,slice,pick-problem,pick-bet}` | the writes |
+| `POST /strategy/interview/{outcome,problem,solution,slice,pick-problem,pick-solution}` | the writes |
 
 The state is the path, so a screen can be bookmarked, sent to a colleague, or
 reloaded after a deploy. A missing measure renders as its own screen with the

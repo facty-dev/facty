@@ -73,12 +73,15 @@ pub struct StrategySolution {
     pub opportunity: BelongsTo<StrategyOpportunity>,
 
     #[has_many(foreign_key = "solution_id")]
-    pub experiments: HasMany<StrategyExperiment>,
+    pub slices: HasMany<StrategySlice>,
 }
 
-/// The bet made falsifiable: one vertical slice, one readable signal.
-#[model]
-pub struct StrategyExperiment {
+/// The solution made falsifiable: one vertical slice, one readable signal.
+///
+/// The struct is `StrategySlice`; the table is `strategy_experiments`, which is
+/// the projection's published name.
+#[model(table = "strategy_experiments")]
+pub struct StrategySlice {
     pub id: String,
     pub solution_id: String,
     pub statement: String,

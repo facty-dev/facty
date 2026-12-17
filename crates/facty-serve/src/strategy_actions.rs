@@ -36,7 +36,7 @@ pub fn add_problem(root: &Path, statement: &str, parent: Option<&str>) -> Result
     })
 }
 
-pub fn add_bet(root: &Path, opportunity: &str, statement: &str, bet: Option<String>) -> Result<String, String> {
+pub fn add_solution(root: &Path, opportunity: &str, statement: &str, bet: Option<String>) -> Result<String, String> {
     store(root).edit(|tree| {
         let id = tree.add_solution(opportunity, statement, bet)?;
         Ok(format!("Added {id} to {opportunity}: {}", statement.trim()))
@@ -58,7 +58,7 @@ pub fn add_slice(
         source: source.trim().to_string(),
     };
     store(root).edit(|tree| {
-        let id = tree.add_experiment(solution, statement, journey, signal)?;
+        let id = tree.add_slice(solution, statement, journey, signal)?;
         Ok(format!(
             "Added {id} to {solution}: {statement}",
             statement = statement.trim()
@@ -68,9 +68,9 @@ pub fn add_slice(
 
 /// Derive the slice's spec. Deterministic: the tree and the ontology in, a
 /// document out, no model call, so a button is safe to offer.
-pub fn derive_spec(root: &Path, experiment: &str) -> Result<String, String> {
+pub fn derive_spec(root: &Path, slice: &str) -> Result<String, String> {
     let ontology = root.join(".facty/ontology.json");
-    let wrote = facty_store::spec::derive(root, experiment, &ontology)?;
+    let wrote = facty_store::spec::derive(root, slice, &ontology)?;
     let path = wrote.lines().next().unwrap_or_default();
     Ok(format!("Derived {path} from the slice and this repository's ontology."))
 }
@@ -112,35 +112,35 @@ pub fn attach_evidence(
 /// The edit is a person's: the tree keeps the rung, and a move down is a move
 /// the tree records rather than hides. Nothing here decides the stage — that is
 /// the whole point of it being an edit with a commit message.
-pub fn set_stage(root: &Path, experiment: &str, stage: &str) -> Result<String, String> {
+pub fn set_stage(root: &Path, slice: &str, stage: &str) -> Result<String, String> {
     let stage = facty_model::ost::Stage::parse(stage)?;
-    let moved = store(root).edit(|tree| tree.set_stage(experiment, stage))?;
-    Ok(format!("{experiment} is now at {}.", moved.wording()))
+    let moved = store(root).edit(|tree| tree.set_stage(slice, stage))?;
+    Ok(format!("{slice} is now at {}.", moved.wording()))
 }
 
 /// Turn the loop at the slice's current rung.
-pub fn turn_mode(root: &Path, experiment: &str) -> Result<String, String> {
-    let mode = store(root).edit(|tree| tree.turn_mode(experiment))?;
-    Ok(format!("{experiment} is now {}.", mode.wording().to_lowercase()))
+pub fn turn_mode(root: &Path, slice: &str) -> Result<String, String> {
+    let mode = store(root).edit(|tree| tree.turn_mode(slice))?;
+    Ok(format!("{slice} is now {}.", mode.wording().to_lowercase()))
 }
 
-/// Read the experiment's signal and record what it said. `at` is passed in so
+/// Read the slice's signal and record what it said. `at` is passed in so
 /// the caller decides what clock a record is stamped with.
-pub fn evaluate(root: &Path, experiment: &str, at: &str) -> Result<String, String> {
+pub fn evaluate(root: &Path, slice: &str, at: &str) -> Result<String, String> {
     let store = store(root);
     let source = store
         .load()
         .map_err(|e| e.to_string())?
         .unwrap_or_default()
-        .experiments
+        .slices
         .iter()
-        .find(|e| e.id == experiment)
+        .find(|e| e.id == slice)
         .map(|e| e.pass_signal.source.clone())
-        .ok_or_else(|| format!("{experiment} is not an experiment in this tree"))?;
+        .ok_or_else(|| format!("{slice} is not an slice in this tree"))?;
 
-    let reading = facty_store::signal::read(root, experiment, &source);
-    let status = store.edit(|tree| tree.evaluate(experiment, reading.measured.as_deref(), at, &source))?;
-    Ok(format!("{experiment} is {}. {}", status.as_str(), reading.detail))
+    let reading = facty_store::signal::read(root, slice, &source);
+    let status = store.edit(|tree| tree.evaluate(slice, reading.measured.as_deref(), at, &source))?;
+    Ok(format!("{slice} is {}. {}", status.as_str(), reading.detail))
 }
 
 #[cfg(test)]
@@ -173,7 +173,7 @@ mod tests {
         let root = scratch("chain");
         seed(&root);
 
-        add_bet(&root, "OPP-1", "keep the decision", Some("it will be read".into())).unwrap();
+        add_solution(&root, "OPP-1", "keep the decision", Some("it will be read".into())).unwrap();
         add_slice(
             &root,
             "SOL-1",
@@ -187,7 +187,7 @@ mod tests {
 
         let tree = store(&root).load().unwrap().unwrap();
         assert_eq!(tree.solutions[0].opportunity, "OPP-1");
-        assert_eq!(tree.experiments[0].solution, "SOL-1");
+        assert_eq!(tree.slices[0].solution, "SOL-1");
         assert_eq!(tree.problems(), Vec::new());
     }
 
@@ -209,7 +209,7 @@ mod tests {
     fn a_bad_threshold_writes_nothing() {
         let root = scratch("threshold");
         seed(&root);
-        add_bet(&root, "OPP-1", "keep the decision", None).unwrap();
+        add_solution(&root, "OPP-1", "keep the decision", None).unwrap();
         let before = std::fs::read_to_string(store(&root).path()).unwrap();
 
         let refused = add_slice(&root, "SOL-1", "a claim", None, "as much as possible", "x", "y");
@@ -239,10 +239,10 @@ mod tests {
     }
 
     #[test]
-    fn evaluating_an_experiment_whose_source_is_missing_says_inconclusive() {
+    fn evaluating_a_slice_whose_source_is_missing_says_inconclusive() {
         let root = scratch("evaluate");
         seed(&root);
-        add_bet(&root, "OPP-1", "keep the decision", None).unwrap();
+        add_solution(&root, "OPP-1", "keep the decision", None).unwrap();
         add_slice(
             &root,
             "SOL-1",
@@ -274,13 +274,13 @@ mod tests {
 /// checks are green — `blocked` and `unproven` are refused by the gate, not by
 /// this function. The pull request is found from the branch the run pushed, so
 /// nobody has to copy a number out of a log.
-pub fn merge_slice(root: &Path, experiment: &str) -> Result<String, String> {
+pub fn merge_slice(root: &Path, slice: &str) -> Result<String, String> {
     let slug = repo_slug(root).ok_or("this checkout has no GitHub origin, so there is no pull request to merge")?;
     let forge = facty_forge::Forge::from_env();
     if !forge.has_token() {
         return Err("merging asks GitHub, and the server has no GITHUB_TOKEN (or GH_TOKEN) in its environment".into());
     }
-    let branch = format!("facty/{experiment}");
+    let branch = format!("facty/{slice}");
     let pull = forge
         .pull_for_branch(&slug, &branch)
         .map_err(|e| format!("GitHub could not be asked about {branch}: {e}"))?
@@ -297,8 +297,8 @@ pub fn merge_slice(root: &Path, experiment: &str) -> Result<String, String> {
             .arg(root)
             .arg("--cache")
             .arg(root.join(".facty/claims"))
-            .arg("--experiment")
-            .arg(experiment)
+            .arg("--slice")
+            .arg(slice)
             .args(args)
             .current_dir(root)
             .output()
@@ -352,8 +352,8 @@ pub fn merge_slice(root: &Path, experiment: &str) -> Result<String, String> {
 
 /// Where a run's own output goes, so a failure that never reached the loop's
 /// record can still be read.
-pub fn log_path(root: &Path, experiment: &str) -> std::path::PathBuf {
-    root.join(facty_store::run::RUNS).join(format!("{experiment}.log"))
+pub fn log_path(root: &Path, slice: &str) -> std::path::PathBuf {
+    root.join(facty_store::run::RUNS).join(format!("{slice}.log"))
 }
 
 /// The argument vector a run is started with. Pure, so the shape is testable
@@ -387,10 +387,10 @@ pub fn slug_from_remote(url: &str) -> Option<String> {
     Some(format!("{owner}/{repo}"))
 }
 
-pub fn run_argv(experiment: &str, proposer: &str, test: Option<&str>, root: &Path) -> Vec<String> {
+pub fn run_argv(slice: &str, proposer: &str, test: Option<&str>, root: &Path) -> Vec<String> {
     let mut args = vec![
         "run".to_string(),
-        experiment.to_string(),
+        slice.to_string(),
         "--proposer".to_string(),
         proposer.to_string(),
         "--repo-dir".to_string(),
@@ -442,7 +442,7 @@ pub fn facty_bin(root: &Path) -> Result<std::path::PathBuf, String> {
 /// Start a run and return the sentence to show. The process is not waited for.
 pub fn start_run(
     root: &Path,
-    experiment: &str,
+    slice: &str,
     proposer: &str,
     test: Option<&str>,
     ship: Option<&str>,
@@ -453,14 +453,14 @@ pub fn start_run(
     // A worktree left by a finished run is not a run that is going. The pid
     // file is what says so, and it is what decides whether this is a fresh run
     // or the re-run that continues a broken loop.
-    if let Some(pid) = facty_store::run::running(root, experiment) {
+    if let Some(pid) = facty_store::run::running(root, slice) {
         return Err(format!(
-            "a run of {experiment} is going (pid {pid}); wait for it, or stop it"
+            "a run of {slice} is going (pid {pid}); wait for it, or stop it"
         ));
     }
 
     let bin = facty_bin(root)?;
-    let log = log_path(root, experiment);
+    let log = log_path(root, slice);
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
@@ -471,7 +471,7 @@ pub fn start_run(
         .map_err(|e| format!("{}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
 
-    let mut argv = run_argv(experiment, proposer.trim(), test, root);
+    let mut argv = run_argv(slice, proposer.trim(), test, root);
     if let Some(slug) = ship.filter(|slug| !slug.trim().is_empty()) {
         argv = ship_argv(argv, slug.trim());
     }
@@ -486,7 +486,7 @@ pub fn start_run(
         .map_err(|e| format!("{} could not be started: {e}", bin.display()))?;
 
     Ok(format!(
-        "Started {experiment}. It writes to {} and its outcome appears here when it finishes.",
+        "Started {slice}. It writes to {} and its outcome appears here when it finishes.",
         log.display()
     ))
 }

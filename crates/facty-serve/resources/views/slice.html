@@ -18,7 +18,7 @@
         {% if session("status") %}<p class="note ok">{{ session("status") }}</p>{% endif %}
 {% if session("error") %}<p class="note bad">{{ session("error") }}</p>{% endif %}
 
-<h1>{{ experiment.statement }}</h1>
+<h1>{{ slice.statement }}</h1>
         <p class="lede">
             A slice of
             <a class="cite-link" href="/strategy">{{ serves }}</a>
@@ -28,15 +28,15 @@
         </p>
     </div>
     <div class="slice-tags">
-        <span class="tag {{ experiment.tone }} big">{{ experiment.status }}</span>
-        <span class="tag mute big">{{ experiment.stage }} · {{ experiment.mode }}</span>
+        <span class="tag {{ slice.tone }} big">{{ slice.status }}</span>
+        <span class="tag mute big">{{ slice.stage }} · {{ slice.mode }}</span>
     </div>
 </div>
 
-{% if experiment.journey %}
+{% if slice.journey %}
 <section>
     <h2>The path a person walks</h2>
-    <p class="journey">{{ experiment.journey }}</p>
+    <p class="journey">{{ slice.journey }}</p>
 </section>
 {% endif %}
 
@@ -79,9 +79,15 @@
             </dd>
         </div>
     </dl>
-    {% if experiment.measured %}
-        <p class="muted">The last recorded reading was <span class="mono">{{ experiment.measured }}</span>.</p>
+    {% if slice.measured %}
+        <p class="muted">The last recorded reading was <span class="mono">{{ slice.measured }}</span>.</p>
     {% endif %}
+    <form class="inline" method="post" action="/strategy/evaluate">
+        {{ csrf_field() }}
+        <input type="hidden" name="slice" value="{{ slice.id }}">
+        <input type="hidden" name="back" value="slice">
+        <button type="submit" class="quiet">Read the signal now</button>
+    </form>
 </section>
 
 {% if running %}
@@ -183,7 +189,7 @@
     </p>
     <form method="post" action="/strategy/slices/{{ id }}/stage" class="inline">
         {{ csrf_field() }}
-        <input type="hidden" name="experiment" value="{{ id }}">
+        <input type="hidden" name="slice" value="{{ id }}">
         <label for="stage">Rung</label>
         <select id="stage" name="stage">
             {% for rung in stages %}
@@ -194,8 +200,8 @@
     </form>
     <form method="post" action="/strategy/slices/{{ id }}/turn" class="inline">
         {{ csrf_field() }}
-        <input type="hidden" name="experiment" value="{{ id }}">
-        <button type="submit">Switch to {{ experiment.mode_next }}</button>
+        <input type="hidden" name="slice" value="{{ id }}">
+        <button type="submit">Switch to {{ slice.mode_next }}</button>
     </form>
 </section>
 
@@ -204,6 +210,13 @@
     {% if spec %}
         <p class="where">Derived into <span class="mono">{{ spec_path }}</span></p>
         <pre class="spec">{{ spec }}</pre>
+        {# A spec is derived from the tree and this repository's ontology, so it
+           goes stale whenever either moves. Offer the same derivation again
+           rather than leaving a person to the CLI for it. #}
+        <form class="inline" method="post" action="/strategy/slices/{{ id }}/spec">
+            {{ csrf_field() }}
+            <button type="submit" class="quiet">Derive it again</button>
+        </form>
     {% else %}
         <p class="empty">
             No spec yet. It is written from this slice's journey and this repository's

@@ -396,9 +396,26 @@ mod tests {
     /// parallel and each writes `attempt-01.json`; a shared directory let one
     /// test read another's log, which failed in CI and passed locally by
     /// ordering luck.
+    /// The log directories this process has already cleared, by name.
+    static CLEARED: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+
     fn config(name: &str) -> LoopConfig {
         let log_dir =
             std::env::temp_dir().join(format!("facty-author-{}-{name}", std::process::id()));
+        // A pid is recycled, so a directory from a dead run can be this run's:
+        // its `attempt-01-proposer.json` then answers an assertion about this
+        // run's proposer. The first call for a name clears the directory and the
+        // later ones keep it, because a test reads its logs through a second
+        // `config(..)` call and must not delete what it is about to read.
+        {
+            let mut cleared = CLEARED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cleared.insert(name.to_string()) {
+                let _ = std::fs::remove_dir_all(&log_dir);
+            }
+        }
         std::fs::create_dir_all(&log_dir).ok();
         LoopConfig {
             case: "demo".into(),

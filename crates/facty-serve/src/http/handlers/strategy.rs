@@ -63,7 +63,7 @@ pub async fn slice_json(Params(id): Params<String>) -> Json<crate::strategy::Sli
 /// The branch is one indexed Postgres query
 /// ([`crate::services::strategy::subtree`]): the dashboard's own tree is a file
 /// it parses whole, but a client asking about one branch should not have to load
-/// every node to answer, and the answer is the vertical slice — problems, bets
+/// every node to answer, and the answer is the vertical slice — problems, solutions
 /// and slices together.
 pub async fn subtree_json(Params(id): Params<String>) -> laravel::Result<Json<serde_json::Value>> {
     let rows = crate::services::strategy::subtree(&id)
@@ -144,16 +144,16 @@ pub async fn create_problem(request: Request) -> laravel::Result<Redirect> {
 }
 
 #[laravel::input]
-struct BetForm {
+struct SolutionForm {
     opportunity: Option<String>,
     statement: Option<String>,
     bet: Option<String>,
 }
 
-pub async fn create_bet(request: Request) -> laravel::Result<Redirect> {
-    let form = request.parse::<BetForm>()?;
+pub async fn create_solution(request: Request) -> laravel::Result<Redirect> {
+    let form = request.parse::<SolutionForm>()?;
     let outcome = checkout().and_then(|dir| {
-        actions::add_bet(
+        actions::add_solution(
             &dir,
             form.opportunity.as_deref().unwrap_or_default(),
             form.statement.as_deref().unwrap_or_default(),
@@ -239,7 +239,7 @@ pub async fn attach_evidence(request: Request) -> laravel::Result<Redirect> {
 /// repository's ontology decide every word.
 pub async fn derive_spec(Params(id): Params<String>) -> laravel::Result<Redirect> {
     let outcome = checkout().and_then(|dir| actions::derive_spec(&dir, &id));
-    Ok(tell(outcome))
+    Ok(tell_back(outcome, &format!("/strategy/slices/{id}")))
 }
 
 #[laravel::input]
@@ -249,7 +249,7 @@ struct ProposalForm {
     live: Option<String>,
 }
 
-/// Ask the model for slices at one bet, from the page.
+/// Ask the model for slices at one solution, from the page.
 ///
 /// Queued rather than answered here: the client is blocking, and a request that
 /// waits on a provider is a request that times out on the day it matters. The
@@ -265,14 +265,40 @@ pub async fn propose_slices(Params(id): Params<String>, request: Request) -> lar
         Ok(dir) => dir,
         Err(error) => return Ok(tell(Err(error))),
     };
-    let job = crate::jobs::propose_slices::ProposeSlices {
-        root: dir.to_string_lossy().to_string(),
-        solution: id.clone(),
-        live,
-    };
-    let told = match job.dispatch().await {
-        Ok(_) => format!("Asked for slices at {id}. The draft appears on this page when the queue runs it."),
-        Err(error) => format!("the question was not answered: {error}"),
+    // A replay is a cache read, not a call: it is answered here, so a question
+    // with nothing pinned says so instead of queueing a job that can only fail.
+    // A live question takes as long as the provider does, so that one is queued.
+    let told = match live {
+        false => {
+            let (asked_root, asked_id) = (dir.clone(), id.clone());
+            let asked =
+                laravel::task::spawn_blocking(move || crate::proposals::ask(&asked_root, &asked_id, false)).await;
+            match asked {
+                Ok(Ok(draft)) => format!(
+                    "Answered {id} from the cache: {} slice(s) accepted, {} refused. Accept one below.",
+                    draft.judged.accepted.len(),
+                    draft.judged.refused.len()
+                ),
+                // The miss names a cache key, which is no use to a person: the
+                // sentence they can act on is that nothing is pinned yet.
+                Ok(Err(why)) if why.contains("claim not pinned") => {
+                    format!("Nothing is pinned for {id} yet, so a replay has no answer. Tick live to pay for a miss.")
+                }
+                Ok(Err(why)) => format!("The replay could not answer: {why}"),
+                Err(error) => format!("the question was not answered: {error}"),
+            }
+        }
+        true => {
+            let job = crate::jobs::propose_slices::ProposeSlices {
+                root: dir.to_string_lossy().to_string(),
+                solution: id.clone(),
+                live,
+            };
+            match job.dispatch().await {
+                Ok(_) => format!("Asked for slices at {id}. The draft appears on this page when the queue runs it."),
+                Err(error) => format!("the question was queued but not dispatched: {error}"),
+            }
+        }
     };
     Ok(tell(Ok(told)))
 }
@@ -320,12 +346,14 @@ pub async fn merge_slice(Params(id): Params<String>) -> laravel::Result<Redirect
 
 #[laravel::input]
 struct EvaluateForm {
-    experiment: Option<String>,
+    slice: Option<String>,
+    /// `slice` when the form was on one slice's page, absent on the tree.
+    back: Option<String>,
 }
 
 #[laravel::input]
 struct StageForm {
-    experiment: Option<String>,
+    slice: Option<String>,
     stage: Option<String>,
 }
 
@@ -335,29 +363,46 @@ pub async fn set_stage(request: Request) -> laravel::Result<Redirect> {
     let outcome = checkout().and_then(|dir| {
         actions::set_stage(
             &dir,
-            form.experiment.as_deref().unwrap_or_default(),
+            form.slice.as_deref().unwrap_or_default(),
             form.stage.as_deref().unwrap_or_default(),
         )
     });
-    Ok(tell(outcome))
+    Ok(tell_slice(outcome, form.slice.as_deref()))
 }
 
 #[laravel::input]
 struct TurnForm {
-    experiment: Option<String>,
+    slice: Option<String>,
 }
 
 /// Turn the loop: diverging becomes converging, and back.
 pub async fn turn_mode(request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<TurnForm>()?;
-    let outcome = checkout().and_then(|dir| actions::turn_mode(&dir, form.experiment.as_deref().unwrap_or_default()));
-    Ok(tell(outcome))
+    let outcome = checkout().and_then(|dir| actions::turn_mode(&dir, form.slice.as_deref().unwrap_or_default()));
+    Ok(tell_slice(outcome, form.slice.as_deref()))
 }
 
 pub async fn evaluate(request: Request) -> laravel::Result<Redirect> {
     let form = request.parse::<EvaluateForm>()?;
     let at = jiff::Timestamp::now().to_string();
-    let outcome =
-        checkout().and_then(|dir| actions::evaluate(&dir, form.experiment.as_deref().unwrap_or_default(), &at));
-    Ok(tell(outcome))
+    let outcome = checkout().and_then(|dir| actions::evaluate(&dir, form.slice.as_deref().unwrap_or_default(), &at));
+    // The same form sits on the tree and on one slice's page. `back` says which
+    // sent it, so the person who pressed the button stays where they were
+    // instead of being moved to a screen they did not ask for.
+    match form.back.as_deref() {
+        Some("slice") => Ok(tell_slice(outcome, form.slice.as_deref())),
+        _ => Ok(tell(outcome)),
+    }
+}
+
+/// Where a slice's own buttons go: back to that slice.
+///
+/// A form that changes one slice lives on the slice's page, so its answer belongs
+/// there. Sending it to the tree would leave the person who pressed it looking at
+/// a different screen than the one the message is about.
+fn tell_slice(message: Result<String, String>, slice: Option<&str>) -> Redirect {
+    match slice {
+        Some(id) => tell_back(message, &format!("/strategy/slices/{id}")),
+        None => tell(message),
+    }
 }

@@ -39,7 +39,7 @@ pub struct ReviewRow {
     pub url: Option<String>,
     /// The first seven characters of the judged commit, or a dash.
     pub head: String,
-    pub experiment: Option<String>,
+    pub slice: Option<String>,
 }
 
 /// One reason the verdict came out as it did.
@@ -89,9 +89,9 @@ pub struct ReviewCard {
     pub tokens: u64,
     /// The changeset, when the run kept one.
     pub diff: Option<String>,
-    /// What the experiment the record names says it is testing, when the tree
+    /// What the slice the record names says it is testing, when the tree
     /// still holds it. The id alone would be a code on a page about words.
-    pub experiment_statement: Option<String>,
+    pub slice_statement: Option<String>,
 }
 
 /// Every record on disk, newest first.
@@ -111,21 +111,21 @@ pub fn card(root: &Path, key: &str, number: u64) -> Result<ReviewCard, StoreErro
     let record = store.read_key(key, number)?;
     // The id the record names, in the words the tree states it in. A tree that
     // has moved on leaves the id rather than nothing.
-    let experiment_statement = record.experiment.as_deref().and_then(|id| {
+    let slice_statement = record.slice.as_deref().and_then(|id| {
         facty_store::strategy::StrategyStore::open(root)
             .load()
             .ok()
             .flatten()
             .and_then(|tree| {
-                tree.experiments
+                tree.slices
                     .into_iter()
-                    .find(|experiment| experiment.id == id)
-                    .map(|experiment| experiment.statement)
+                    .find(|slice| slice.id == id)
+                    .map(|slice| slice.statement)
             })
     });
     Ok(ReviewCard {
         row: row(&record),
-        experiment_statement,
+        slice_statement,
         checks: record.decision.checks.iter().map(check).collect(),
         explanations: record
             .decision
@@ -165,7 +165,7 @@ fn row(record: &ReviewRecord) -> ReviewRow {
         waiting: record.decision.verdict != "ready",
         url: facty_forge::web::pull_url(&record.repo, record.number),
         head: record.head.as_deref().map(short).unwrap_or_else(|| "—".into()),
-        experiment: record.experiment.clone(),
+        slice: record.slice.clone(),
     }
 }
 

@@ -106,41 +106,41 @@
 <p class="where"><a href="/strategy/interview/problems">Name another problem</a></p>
 {% endif %}
 
-{% if stage == "bets" and problem %}
-{{ rows(bets, "the bet") }}
+{% if stage == "solutions" and problem %}
+{{ rows(solutions, "the solution") }}
 <div class="goal-form">
-    <form method="post" action="/strategy/interview/bet">
+    <form method="post" action="/strategy/interview/solution">
         {{ csrf_field() }}
         <input type="hidden" name="problem" value="{{ problem }}">
         <label>What could you do about it
             <input name="statement" required placeholder="the app states the tree one node at a time">
         </label>
-        <label>What it bets will change (optional)
+        <label>What you expect it to change (optional)
             <input name="bet" placeholder="typing fewer ids means stating more of the tree">
         </label>
-        <button type="submit">Add this bet</button>
+        <button type="submit">Add this solution</button>
     </form>
 </div>
-{% if bets | length > 0 %}
-<p class="where"><a href="/strategy/interview/pick-bet/{{ problem }}">I have enough bets — choose one</a></p>
+{% if solutions | length > 0 %}
+<p class="where"><a href="/strategy/interview/pick-solution/{{ problem }}">I have enough solutions — choose one</a></p>
 {% endif %}
 {% endif %}
 
-{% if stage == "pick-bet" and bets | length > 0 %}
+{% if stage == "pick-solution" and solutions | length > 0 %}
 <div class="goal-form">
-    <form method="post" action="/strategy/interview/pick-bet">
+    <form method="post" action="/strategy/interview/pick-solution">
         {{ csrf_field() }}
         <input type="hidden" name="problem" value="{{ problem }}">
-        {% for row in bets %}
+        {% for row in solutions %}
         <label class="check">
             <input type="radio" name="solution" value="{{ row.id }}"{% if loop.first %} checked{% endif %}>
             {{ row.statement }} <span class="mono muted">{{ row.id }}</span>
         </label>
         {% endfor %}
-        <button type="submit">Try this bet</button>
+        <button type="submit">Try this solution</button>
     </form>
 </div>
-<p class="where"><a href="/strategy/interview/bets/{{ problem }}">Name another bet</a></p>
+<p class="where"><a href="/strategy/interview/solutions/{{ problem }}">Name another solution</a></p>
 {% endif %}
 
 {% if stage == "slices" and solution %}
@@ -172,7 +172,7 @@
 
 {% if stage == "done" %}
 {{ rows(problems, "status") }}
-{{ rows(bets, "the bet") }}
+{{ rows(solutions, "the solution") }}
 {{ rows(slices, "passes when") }}
 <p class="where">
     <a href="/strategy">The working tree</a> ·

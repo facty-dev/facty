@@ -82,7 +82,7 @@ fn a_bet_and_a_slice_enter_through_the_tool_surface() {
                 }
             }}),
             json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-                "name": "ost_experiment_create",
+                "name": "ost_slice_create",
                 "arguments": {
                     "solution": "SOL-1",
                     "statement": "a statement can be corrected where it is shown",
@@ -102,7 +102,7 @@ fn a_bet_and_a_slice_enter_through_the_tool_surface() {
             }}),
             json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
                 "name": "ost_slice",
-                "arguments": {"experiment": "EXP-1"}
+                "arguments": {"slice": "EXP-1"}
             }}),
         ],
     );
@@ -123,9 +123,9 @@ fn a_bet_and_a_slice_enter_through_the_tool_surface() {
     assert_eq!(tree.solutions.len(), 1);
     assert_eq!(tree.solutions[0].id, "SOL-1");
     assert_eq!(tree.solutions[0].opportunity, "OPP-1");
-    assert_eq!(tree.experiments.len(), 1);
-    assert_eq!(tree.experiments[0].id, "EXP-1");
-    assert_eq!(tree.experiments[0].solution, "SOL-1");
+    assert_eq!(tree.slices.len(), 1);
+    assert_eq!(tree.slices[0].id, "EXP-1");
+    assert_eq!(tree.slices[0].solution, "SOL-1");
     assert!(tree.problems().is_empty(), "{:?}", tree.problems());
 
     // And the slice a harness reads back carries the journey, the signal and the

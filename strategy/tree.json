@@ -255,7 +255,7 @@
       "id": "EXP-3",
       "solution": "SOL-2",
       "statement": "a slice is stated, specified and measured through the app's routes",
-      "journey": "open the app with an empty checkout, state the outcome, add a problem, a bet and a slice, derive the spec, read the signal",
+      "journey": "open the app with an empty checkout, state the outcome, add a problem, a solution and a slice, derive the spec, read the signal",
       "passSignal": {
         "measure": "blocked verdicts on the pull request that lands it",
         "threshold": {
@@ -272,7 +272,7 @@
     {
       "id": "EXP-4",
       "solution": "SOL-2",
-      "statement": "a bet and a slice enter through the MCP tool surface",
+      "statement": "a solution and a slice enter through the MCP tool surface",
       "journey": "a harness calls ost_solution_create and ost_experiment_create, attaches evidence, then reads ost_slice",
       "passSignal": {
         "measure": "blocked verdicts on the pull request that lands it",

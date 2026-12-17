@@ -75,7 +75,7 @@ pub async fn sync(root: &Path) -> Result<usize, String> {
                 repo: &record.repo,
                 number: record.number as i64,
                 head: &record.head,
-                experiment: &record.experiment,
+                slice: &record.slice,
                 verdict: &record.decision.verdict,
                 summary: &record.decision.summary,
                 calls: record.decision.calls as i32,
@@ -271,7 +271,7 @@ mod tests {
             repo: "facty-dev/facty".into(),
             number: 42,
             head: Some("abc1234".into()),
-            experiment: Some("EXP-1".into()),
+            slice: Some("EXP-1".into()),
             at: "2026-12-11T09:00:00Z".into(),
             decision: Decision {
                 verdict: "blocked".into(),

@@ -12,6 +12,13 @@ name = "app"
 
 [dependencies]
 laravel-rust = { version = "0.3", features = ["database-postgres"] }
+# The admin panel at /admin (ADR-0023, ADR-0025): resources declared as typed
+# code, guarded by policies, drawn by a renderer the crate embeds. The Rust
+# edition of the panel the Go spike adopted; 0.3 is the line built for
+# laravel-rust 0.3, which this crate pins. No default features: the workbook
+# import, the generators and passkeys are surfaces this dashboard does not offer.
+halogen = { version = "0.3", default-features = false }
+halogen-react = "0.3"
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,6 +40,12 @@ facty-gate = { path = "../facty-gate" }
 jiff = { workspace = true }
 
 [dev-dependencies]
+# Halogen's contract checks: every page, flash and JSON answer that a feature test
+# receives is validated against the crate's own schema, so a renderer that the
+# crate's pre-1.0 releases changed is a failing test here rather than a blank
+# screen in front of a person. Tests only: it is `jsonschema` and the schema of
+# every prop, which no request handler wants to pay for.
+halogen = { version = "0.3", default-features = false, features = ["contract-checks"] }
 # The drift test compares the tables against the schemas `facty-model` derives,
 # so a field added to an artifact without a migration fails the build.
 schemars = { workspace = true }
