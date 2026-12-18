@@ -414,9 +414,12 @@ Phase vocabularies differ by surface: the decision agent uses
 - **Docs-only changes go straight to main** — commit and push directly,
   no PR, no gate run (PO, 2026-12-02). The gate's sensing calls cost
   real tokens per run; spend them on changesets with behavior.
-- **Code changes go through the PR gate** (`auto-merge` label) — the
-  coverage, test, and description-vs-diff checks are the product
-  proving itself; that is where the ceremony earns its keep.
+- **Code changes have two supported paths.** Use the PR gate (`auto-merge`
+  label) when its features are implemented and their deterministic evidence is
+  useful; the coverage, test, and description-vs-diff checks are the product
+  proving itself. Direct changes with human review are also supported,
+  especially while a needed capability is still roadmap work. Do not add gate
+  ceremony solely to dogfood Facty.
 
 ### Per-workspace environments (`orca.yaml`)
 
@@ -756,6 +759,66 @@ thematic consolidation are in [docs/adr/README.md](docs/adr/README.md).
   `docs/CLEANROOM-METHOD.md`.
 - Audit entry shape (appended per run, success or failure):
   `{timestamp, type:"agent-run", role, phase, task, model, thinking, runtime, exit_code, duration_s}`.
+
+### Agent orchestration patterns (current loop and roadmap)
+
+`facty run` currently implements a sequential Manage -> Execute -> Audit loop.
+Multi-worker orchestration is not implemented, and the two-agent pattern in
+`docs/AGENTIC-RUNTIME.md` is retired design intent. Keep that distinction in
+every capability claim (rule 9). Direct changes with human review remain a
+supported development mode under Shipping changes; the patterns below govern
+Facty's runtime and dogfooding runs, not every contribution.
+
+| Role | Facty boundary today |
+|---|---|
+| Manage | `strategy/tree.json` and the derived spec freeze the goal, lineage and acceptance checks; `facty run` owns attempts and prior failure evidence. |
+| Execute | The external `--proposer` works in one slice worktree; each Vibe attempt starts a fresh session. |
+| Audit | Repository tests, mechanical facts and `facty_gate::decide` judge the diff; sensing is pinned and the engine decides. |
+
+- **Durable state uses the existing stores.** Strategy, spec and review
+  artifacts remain replayable documents. `.facty/runs` holds current local run
+  records and pid claims, and `.agentic/audit.jsonl` stays append-only. The next
+  attempt receives prior test and gate evidence, not a compacted transcript.
+  ADR-0021 assigns future high-churn supervisory state (runs, agents, sessions,
+  activity) to Postgres and replay artifacts to git; never double-track them.
+  Derived indexes and entailments are caches, not authoritative state (ADR-0027).
+- **Completion requires evidence.** Authoritative readiness requires the
+  repository's tests and clean gate evidence; a sensed `unproven` is not ready.
+  Offline mechanical-only acceptance is a weaker verdict and must be labelled
+  as such. A future reviewer agent can sense or propose typed evidence through
+  the ops layer, but the engine decides and the executor never marks its own
+  work complete.
+- **New orchestration decisions go through the engine.** Ready, next, blocked,
+  done and ask transitions go through typed facts and `facty-engine` wherever
+  rule 13 can express them; a hand-written exception needs its inline reason.
+  Extend the existing artifact model and `ops.rs` registry rather than creating
+  a parallel orchestration format.
+- **Parallel execution remains roadmap work.** OPP-4b ("concurrent agents stomp
+  each other") has no solution or experiment yet. When implemented, start only
+  independent ready slices with disjoint file scopes, separate branches and
+  worktrees, initially 2-3 workers. Facty creates the worktrees; workers must
+  not bypass the `git worktree add` guard. Integrate serially, retain earlier
+  checks as regression obligations, and run integrated tests plus the gate after
+  each merge. Read-only subagents are for exploration and review only.
+- **Continuation has explicit stop conditions.** Existing attempt, stall and
+  process timeouts are the baseline. Feed each retry new test or gate evidence
+  and stop when the evidence repeats; a timeout ends the run and is not retried.
+  A permitted re-run starts from recorded evidence and must not route around a
+  circuit breaker. Silence or unverifiable liveness is not proof of exit. The
+  outer-loop rule in Common commands stands: `/goal` is unavailable in
+  `vibe -p`. `/loop` and Orca automations require explicit authorization and
+  stay bounded to residual-work checks; Orca schedules also get a precheck.
+- **Spend has an aggregate ceiling.** The spend ledger and
+  `FACTY_MAX_MODEL_CALLS` stay in force. Parallel work also needs run-level
+  aggregate token and cost ceilings; a per-session limit multiplies with each
+  worker.
+- **Authority and isolation remain explicit.** `ost_run`, goal creation and
+  opportunity creation stay `mcp: false`; a model may propose typed slices or
+  evidence but does not start runs, set intent or merge. New operations are
+  declared once in `ops.rs`, reachable from the CLI, and model-callable only when
+  safe. Starting Orca workers or separate processes requires explicit user
+  authorization. Rules 2, 3 and 7 apply to every worker; auto-approve and a
+  worktree are not a sandbox.
 
 ## Environment quirks (sandboxed agent sessions on this host)
 
