@@ -14,7 +14,7 @@
 # All three rows carry the same window/threshold so switching models via
 # `/model` never changes the compaction headroom. No custom aliases: keys are
 # canonical catalogue ids. DeepSeek V4.1 Flash is kept as the second row.
-active_model = "deepseek-v4-1-flash-1017"
+active_model = "mistral-5-0-flash"
 
 # No co-authorship attribution in commit messages (PO, 2026-11-03).
 # Top-level key (env alt: VIBE_INCLUDE_COMMIT_SIGNATURE=false) — under [[models]]
@@ -30,6 +30,13 @@ include_commit_signature = false
 # Scope note: `--approval-policy` on the command line still wins, and a session
 # keeps the policy it started with.
 default_approval_policy = "auto-approve"
+
+[[models]]
+name = "mistral-5-0-flash"
+provider = "mistral"
+thinking = "max"
+max_context_length = 1048576
+auto_compact_threshold = 880000
 
 # GLM 5.3 — the PO's default dev model (served by Mistral's API, catalogue id
 # zai-glm-5-3). Same window/threshold as the other rows; thinking "max" is the
