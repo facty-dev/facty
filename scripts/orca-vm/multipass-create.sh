@@ -11,8 +11,10 @@
 # Env:     ORCA_VM_INSTANCE_ID  instance name, set by Orca (required)
 #          ORCA_REPO_PATH       the checkout Orca is creating a workspace for
 #          ORCA_VM_CPUS         overrides 4
-#          ORCA_VM_MEMORY       overrides 8G
-#          ORCA_VM_DISK         overrides 40G
+#          ORCA_VM_MEMORY       overrides 16G. The old 8G default OOM-killed rustc
+#                               and ld during Rust builds; 16G leaves headroom.
+#          ORCA_VM_DISK         overrides 80G. One worktree's target/ measured
+#                               20G here, so 40G filled up with two of them.
 #
 # Stdout:  exactly one recipe-result object. Everything else goes to stderr.
 #
@@ -38,8 +40,8 @@ root="/home/ubuntu/$project"
 name="$(orca_vm_name)"
 key="$(orca_multipass_ensure_key)"
 cpus="${ORCA_VM_CPUS:-4}"
-memory="${ORCA_VM_MEMORY:-8G}"
-disk="${ORCA_VM_DISK:-40G}"
+memory="${ORCA_VM_MEMORY:-16G}"
+disk="${ORCA_VM_DISK:-80G}"
 
 remotes="$(git -C "$repo_dir" remote)"
 grep -qx 'origin' <<<"$remotes" || die "the checkout at $repo_dir has no origin remote"
